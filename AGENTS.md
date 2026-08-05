@@ -1,0 +1,123 @@
+# AGENTS.md
+
+Living technical reference for this repository. Read this file before making
+changes; keep it updated whenever an important service, module, node, device,
+or architectural decision is added — this file and `README.md` accordingly.
+
+This project is a target project built on
+[nexus-edge](https://github.com/anatolii-semochko/iot-nexus-edge) (Core+Base)
+— see that repo's own `AGENTS.md` for the platform's architecture, tech
+stack, and extension points. This file covers only what is specific to this
+project.
+
+---
+
+## 1. Vision
+
+**AI-powered Autonomous Aquatic Systems Platform.**
+
+Global goal: maximum automation of maintenance and monitoring for a
+freshwater aquarium of the Dutch-style planted-tank ("Dutch aquascape") kind.
+
+The idea is a digital system for aquarium husbandry and equipment control
+that collects and analyzes the state of the system, and on that basis makes
+control decisions to reach the desired end state (in this case: a stable
+planted tank). Decisions can be made by a human, an automated control
+system, or an AI:
+
+```
+        Aquarium
+           |
+ Sensors / Servo Devices
+           |
+       Edge Net
+           |
+ Operations Validation
+           |
+           |- Smart Automated Control
+           |- UI <-> Human
+           |- AI
+```
+
+**Current status (2026-08-05): documentation/planning only.** No AI
+integration work has started, and this update does not change the project's
+development direction — it records the target physical topology and device
+list below so implementation can be scoped against it later. The list will
+be refined as hardware design progresses.
+
+## 2. Physical topology (target)
+
+The physical system is split across two nodes (STM32-based, physically
+separated):
+
+1. **Aquarium node** — inside the aquarium's cabinet/stand.
+2. **Service node** — remote from the aquarium. Connected to it by three
+   pipes (water outflow to service, water return to aquarium, drain to
+   sewage) plus a CAN bus.
+
+Water is drawn from the aquarium via the outflow line, runs through the
+inter-node plumbing to the Service node, where water parameters are
+measured, filtration happens, fresh water is topped up (on command), heating
+is applied, fertilizer is injected, and CO2 is dosed — then the water
+returns to the aquarium via the return line. Excess water displaced by the
+fresh-water top-up is drained to sewage automatically.
+
+## 3. Target device list — Aquarium node
+
+Not yet built; this is the target scope for the physical device inventory.
+
+**Sensors:**
+- Led Grow 1 — power consumption
+- Led Grow 2 — power consumption
+- Led White Warm — power consumption
+- Led White Cold — power consumption
+- Led Red — power consumption
+- Led Green — power consumption
+- Led Blue — power consumption
+- Water Surface Level (water pressure sensor)
+- Button "Light On/Off/Auto"
+- Button "Service Mode"
+- Camera — forms a high-quality panoramic image of the aquarium, for
+  AI-based analysis of plant and livestock condition
+
+**Actuators:**
+- Led Grow 1 — current control
+- Led Grow 2 — current control
+- Led White Warm — current control
+- Led White Cold — current control
+- Led Red — current control
+- Led Green — current control
+- Led Blue — current control
+- Led Design Red — current control
+- Led Design Green — current control
+- Led Design Blue — current control
+- Active Buzzer
+- Display Panel
+
+## 4. Target device list — Service node
+
+Not yet built; this is the target scope for the physical device inventory.
+
+**Sensors:**
+- Water flow rate in the main circulation line
+- Water temperature
+- Dissolved oxygen
+- pH
+- Fresh-water supply pressure (presence of supply)
+- Fresh-water supply flow rate
+- CO2 pressure (post-regulator — supply control)
+- CO2 pressure (pre-regulator — reserve/stock control)
+- Button "Service Mode"
+
+**Actuators:**
+- Fresh-water supply valve
+- CO2 supply valve
+- Heater relay
+- Liquid fertilizer dosing relay, channel 1
+- Liquid fertilizer dosing relay, channel 2
+- Liquid fertilizer dosing relay, channel 3
+- Liquid fertilizer dosing relay, channel 4
+- Liquid fertilizer dosing relay, channel 5
+- UV sterilizer relay
+- Active Buzzer
+- Display Panel
