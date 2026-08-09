@@ -121,3 +121,31 @@ Not yet built; this is the target scope for the physical device inventory.
 - UV sterilizer relay
 - Active Buzzer
 - Display Panel
+
+## 5. Implemented so far
+
+Everything in sections 3/4 above is still target-only vision - nothing
+built yet. One piece of infrastructure IS real, though, and orthogonal
+to the aquarium domain itself:
+
+**Control Node** (2026-08-09, AGENTS_TO_DO.md "НОДА КОНТРОЛЮ") - a
+Raspberry Pi watchdog board (STM32F103C8T6 + MCP2551, on this
+enclosure's own CAN bus), not an aquarium-domain device from the list
+above - it monitors the health of the control system itself (NexusEdge)
+and the enclosure's own ambient temperature/humidity, independent of
+whatever the Aquarium/Service nodes eventually do. Node + device
+*types* live in nexus-edge core's own Library
+(`devices/nodes/control-node/`, see that repo's `AGENTS.md` section 47
+for the full design); this project owns the real instance:
+
+- `migrations/001_seed_control_node.sql` - the node, its 9 devices
+  (`backend: virtual` for now - no physical board/CAN transceiver wired
+  yet), and the permanent `control-node` process.
+- `plugins/control-node/process.ts` - the process runner (pulse write,
+  heartbeat read/touch, temperature/humidity WEM thresholds).
+- `extra-res/devices/control-node-devices.yaml` - EdgeX device-list
+  entries for the 9 devices.
+
+Verified live (software/backend only - no physical board exists yet,
+see nexus-edge's own AGENTS.md section 47 for what's still
+build/flash-untested in the firmware).

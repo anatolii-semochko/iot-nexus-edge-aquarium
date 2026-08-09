@@ -1,0 +1,123 @@
+# The "control-node" watchdog board's device instances (AGENTS_TO_DO.md,
+# 2026-08-09 "НОДА КОНТРОЛЮ") - node type is defined in nexus-edge core's
+# own Library (devices/nodes/control-node/), this project only owns the
+# real instance below.
+#
+# `backend: virtual` for all 9 devices, deliberately, even though the
+# target hardware is real CAN - matches the same dev-first precedent
+# example-thermal-node/alarm-annunciator both used (virtual first, live-
+# verified, switched to `physical`/`transport: can` once the physical
+# bus actually exists). Switch each device's `protocols.backend.mode` to
+# "physical" and add a `protocols.transport` block (`type: can`, `bus`,
+# plus `canId`/`byteOffset` attributes matching the STM32 firmware's own
+# frame layout - see control-node's node docs) once the board and its
+# MCP2551 CAN transceiver are wired to the enclosure's real bus.
+deviceList:
+  - name: "control-node-led-green"
+    profileName: "NexusEdge-Led"
+    description: "Control Node - green (normal/pulse OK) status LED"
+    labels:
+      - "indicator"
+    protocols:
+      backend:
+        mode: "virtual"
+      virtual:
+        "initial.Led": false
+
+  - name: "control-node-led-yellow"
+    profileName: "NexusEdge-Led"
+    description: "Control Node - yellow (booting / pulse missing) status LED"
+    labels:
+      - "indicator"
+    protocols:
+      backend:
+        mode: "virtual"
+      virtual:
+        "initial.Led": false
+
+  - name: "control-node-led-red"
+    profileName: "NexusEdge-Led"
+    description: "Control Node - red (pulse lost after launch) status LED"
+    labels:
+      - "indicator"
+    protocols:
+      backend:
+        mode: "virtual"
+      virtual:
+        "initial.Led": false
+
+  - name: "control-node-buzzer"
+    profileName: "NexusEdge-ActiveBuzzer"
+    description: "Control Node's own escalation buzzer"
+    labels:
+      - "indicator"
+    protocols:
+      backend:
+        mode: "virtual"
+      virtual:
+        "initial.Buzzer": false
+
+  - name: "control-node-mute-button"
+    profileName: "NexusEdge-Button"
+    description: "Control Node's physical 'Mute Beeper' button"
+    labels:
+      - "input"
+    protocols:
+      backend:
+        mode: "virtual"
+      virtual:
+        "initial.Button": false
+
+  - name: "control-node-temperature"
+    profileName: "NexusEdge-Example-Temperature"
+    description: >
+      Control Node enclosure temperature - reuses the existing
+      NexusEdge-Example-Temperature profile (identical generic Float32/C
+      shape; the "Example" branding in its EdgeX profile name is
+      cosmetic only, not shown anywhere in nexus-edge's own UI). Target
+      hardware AHT10/AHT20 (I2C); a DS18B20 (1-Wire) stand-in reports
+      the same resource during early bring-up.
+    labels:
+      - "sensor"
+    protocols:
+      backend:
+        mode: "virtual"
+      virtual:
+        "initial.Temperature": 22.0
+
+  - name: "control-node-humidity"
+    profileName: "NexusEdge-Humidity"
+    description: >
+      Control Node enclosure humidity - target hardware AHT10/AHT20.
+      Absent entirely (not seeded) on a DS18B20-only bring-up instance;
+      this row exists now to exercise the full software stack ahead of
+      real hardware.
+    labels:
+      - "sensor"
+    protocols:
+      backend:
+        mode: "virtual"
+      virtual:
+        "initial.Humidity": 45.0
+
+  - name: "control-node-pulse"
+    profileName: "NexusEdge-Pulse"
+    description: "Written once/sec by the control-node process - NexusEdge -> node heartbeat"
+    labels:
+      - "actuator"
+    protocols:
+      backend:
+        mode: "virtual"
+      virtual:
+        "initial.Pulse": false
+
+  - name: "control-node-heartbeat"
+    profileName: "NexusEdge-Heartbeat"
+    description: "Firmware's own free-running counter - node -> NexusEdge heartbeat"
+    labels:
+      - "sensor"
+    protocols:
+      backend:
+        mode: "virtual"
+      virtual:
+        "initial.Heartbeat": 0

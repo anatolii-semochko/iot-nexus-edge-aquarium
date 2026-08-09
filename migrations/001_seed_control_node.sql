@@ -1,0 +1,111 @@
+-- "НОДА КОНТРОЛЮ" watchdog board (AGENTS_TO_DO.md, 2026-08-09) - node
+-- type + device types (led/active-buzzer/button/temperature/humidity/
+-- pulse/heartbeat, "control-node" node type) are nexus-edge core's own
+-- Library (devices/); this project owns the real instance: one node,
+-- 9 devices, one permanent process. Devices/process are `backend:
+-- virtual` for now (see extra-res/devices/control-node-devices.yaml's
+-- own header) - switch to `physical`/CAN once the board and its MCP2551
+-- transceiver are wired to the enclosure's real bus, no change needed
+-- here (this migration only references devices by name, not backend).
+--
+-- migrate-extra re-runs every *.sql file on every container start
+-- (AGENTS_TO_DO.md, smart-house's own 004_seed_alarm_annunciator_process.sql
+-- precedent) - every insert below is idempotent: `nodes.name` and
+-- `devices.edgex_device_name` both have real UNIQUE constraints (ON
+-- CONFLICT DO NOTHING), `processes` doesn't (WHERE NOT EXISTS instead).
+-- `edgex_device_name`, not `devices.name`, is the ON CONFLICT target -
+-- `name` is user-renameable via the UI, `edgex_device_name` isn't (the
+-- exact bug this avoids is documented in smart-house's own
+-- 001_seed_thermal.sql history: renaming broke `ON CONFLICT (name)`
+-- idempotency and crash-looped migrate-extra on every restart).
+
+-- heartbeat_control seeded directly (not left at the column's own empty
+-- `{}` default) - same 3-tick-warning/10-tick-error defaults nexus-edge
+-- core's own backfill migration (1690000000046) gave every pre-existing
+-- node, so "Відмова ноди контролюється існуючим процесом Heartbeating
+-- Control" (AGENTS_TO_DO.md, 2026-08-09) is actually live from the first
+-- tick, not silently disabled pending a manual Settings UI step nobody
+-- asked for. `stoppable: false` - only "Heartbeating control test"
+-- (core) is meant to be pausable.
+INSERT INTO nodes (type, name, bus_type, bus_config, heartbeat_control)
+VALUES (
+  'control-node', 'control-node-01', 'can', '{"bus": "can0"}'::jsonb,
+  '{"stoppable": false, "warning": {"numberSkippedTicks": 3, "level": 1}, "error": {"numberSkippedTicks": 10, "level": 1}}'::jsonb
+)
+ON CONFLICT (name) DO NOTHING;
+
+-- `capabilities.color` on the three LEDs (consumed by the new
+-- LedControl/LedSimulator components, devices/standalone/indicator/
+-- led/ui/) - the `led` device kind itself is still a generic single-
+-- color Bool with no color field of its own; this is optional per-
+-- instance data, defaulting to a neutral color when absent (existing
+-- LED instances elsewhere, e.g. Alarm Annunciator's 16, are unaffected).
+-- Hex values are CoreUI's own --cui-success/--cui-warning/--cui-danger
+-- (apps/ui/node_modules/@coreui/coreui/dist/css/coreui.css), matching
+-- this app's own light/dark palette rather than picking arbitrary ones.
+INSERT INTO devices (type, name, node_id, backend, edgex_device_name, capabilities)
+VALUES
+  ('led', 'control-node-led-green',
+    (SELECT id FROM nodes WHERE name = 'control-node-01'),
+    'virtual', 'control-node-led-green',
+    '{"edgexResource": "Led", "color": "#1b9e3e"}'::jsonb),
+  ('led', 'control-node-led-yellow',
+    (SELECT id FROM nodes WHERE name = 'control-node-01'),
+    'virtual', 'control-node-led-yellow',
+    '{"edgexResource": "Led", "color": "#f9b115"}'::jsonb),
+  ('led', 'control-node-led-red',
+    (SELECT id FROM nodes WHERE name = 'control-node-01'),
+    'virtual', 'control-node-led-red',
+    '{"edgexResource": "Led", "color": "#e55353"}'::jsonb),
+  ('active-buzzer', 'control-node-buzzer',
+    (SELECT id FROM nodes WHERE name = 'control-node-01'),
+    'virtual', 'control-node-buzzer',
+    '{"edgexResource": "Buzzer"}'::jsonb),
+  ('button', 'control-node-mute-button',
+    (SELECT id FROM nodes WHERE name = 'control-node-01'),
+    'virtual', 'control-node-mute-button',
+    '{"edgexResource": "Button"}'::jsonb),
+  ('temperature', 'control-node-temperature',
+    (SELECT id FROM nodes WHERE name = 'control-node-01'),
+    'virtual', 'control-node-temperature',
+    '{"edgexResource": "Temperature", "readOnly": true}'::jsonb),
+  ('humidity', 'control-node-humidity',
+    (SELECT id FROM nodes WHERE name = 'control-node-01'),
+    'virtual', 'control-node-humidity',
+    '{"edgexResource": "Humidity", "readOnly": true}'::jsonb),
+  ('pulse', 'control-node-pulse',
+    (SELECT id FROM nodes WHERE name = 'control-node-01'),
+    'virtual', 'control-node-pulse',
+    '{"edgexResource": "Pulse"}'::jsonb),
+  ('heartbeat', 'control-node-heartbeat',
+    (SELECT id FROM nodes WHERE name = 'control-node-01'),
+    'virtual', 'control-node-heartbeat',
+    '{"edgexResource": "Heartbeat", "readOnly": true}'::jsonb)
+ON CONFLICT (edgex_device_name) DO NOTHING;
+
+INSERT INTO process_groups (name) VALUES ('System') ON CONFLICT (name) DO NOTHING;
+
+-- Threshold defaults are generous placeholders for an equipment
+-- enclosure ambient reading, not measured/researched values - tune via
+-- Processes -> Control Node's own settings panel once real sensor data
+-- exists. `humidityDeviceId` is set (this project's own instance has
+-- one) - a future DS18B20-only bring-up would leave it out/null instead
+-- (controlNode.ts's plugin tolerates that).
+INSERT INTO processes (name, group_id, type, kind, actions, device_id, config)
+SELECT
+  'Control Node',
+  (SELECT id FROM process_groups WHERE name = 'System'),
+  'permanent',
+  'control-node',
+  ARRAY[]::text[],
+  NULL,
+  jsonb_build_object(
+    'nodeId', (SELECT id FROM nodes WHERE name = 'control-node-01'),
+    'pulseDeviceId', (SELECT id FROM devices WHERE edgex_device_name = 'control-node-pulse'),
+    'heartbeatDeviceId', (SELECT id FROM devices WHERE edgex_device_name = 'control-node-heartbeat'),
+    'temperatureDeviceId', (SELECT id FROM devices WHERE edgex_device_name = 'control-node-temperature'),
+    'humidityDeviceId', (SELECT id FROM devices WHERE edgex_device_name = 'control-node-humidity'),
+    'envTempMin', 10, 'envTempMax', 40, 'envTempWarnMin', 15, 'envTempWarnMax', 35,
+    'envHumidityMin', 10, 'envHumidityMax', 90, 'envHumidityWarnMin', 20, 'envHumidityWarnMax', 80
+  )
+WHERE NOT EXISTS (SELECT 1 FROM processes WHERE kind = 'control-node');
