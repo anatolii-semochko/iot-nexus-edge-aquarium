@@ -24,6 +24,24 @@ deviceList:
       virtual:
         "initial.Led": false
 
+  # Simulated twin (AGENTS_TO_DO.md, 2026-08-09/10 "часткова фізична
+  # мережа") - opt-in second EdgeX registration `devices.
+  # edgex_device_name_simulated` (Postgres, see the migration in this
+  # same project) redirects reads/writes to when this node's `simulated`
+  # flag is on. Initial value deliberately different from the primary
+  # slot above (true vs. false) purely so switching is visually obvious
+  # while live-verifying - not a meaningful default otherwise.
+  - name: "control-node-led-green-sim"
+    profileName: "NexusEdge-Led"
+    description: "Control Node - green LED's simulated twin (dev/bench-test redirect target)"
+    labels:
+      - "indicator"
+    protocols:
+      backend:
+        mode: "virtual"
+      virtual:
+        "initial.Led": true
+
   - name: "control-node-led-yellow"
     profileName: "NexusEdge-Led"
     description: "Control Node - yellow (booting / pulse missing) status LED"
@@ -84,6 +102,20 @@ deviceList:
         mode: "virtual"
       virtual:
         "initial.Temperature": 22.0
+
+  # Simulated twin - see control-node-led-green-sim's own comment above
+  # for what this is. 30.0 vs. the primary slot's 22.0, same "visibly
+  # different value" reasoning.
+  - name: "control-node-temperature-sim"
+    profileName: "NexusEdge-Example-Temperature"
+    description: "Control Node enclosure temperature's simulated twin (dev/bench-test redirect target)"
+    labels:
+      - "sensor"
+    protocols:
+      backend:
+        mode: "virtual"
+      virtual:
+        "initial.Temperature": 30.0
 
   - name: "control-node-humidity"
     profileName: "NexusEdge-Humidity"

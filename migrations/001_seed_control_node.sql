@@ -83,6 +83,19 @@ VALUES
     '{"edgexResource": "Heartbeat", "readOnly": true}'::jsonb)
 ON CONFLICT (edgex_device_name) DO NOTHING;
 
+-- Partial physical network (AGENTS_TO_DO.md, 2026-08-09/10) - opt-in
+-- simulated twins for two representative devices (one Bool, one
+-- Float32), enough to live-verify the redirect mechanism itself without
+-- needing every one of the 9 devices twinned. A plain UPDATE, not part
+-- of the INSERT above - naturally idempotent on re-run, and keeps the
+-- "which devices have a twin" decision independent of the base seed.
+-- See extra-res/devices/control-node-devices.yaml's own comments on the
+-- two `-sim` EdgeX entries this points at.
+UPDATE devices SET edgex_device_name_simulated = 'control-node-led-green-sim'
+  WHERE edgex_device_name = 'control-node-led-green';
+UPDATE devices SET edgex_device_name_simulated = 'control-node-temperature-sim'
+  WHERE edgex_device_name = 'control-node-temperature';
+
 INSERT INTO process_groups (name) VALUES ('System') ON CONFLICT (name) DO NOTHING;
 
 -- Threshold defaults are generous placeholders for an equipment
