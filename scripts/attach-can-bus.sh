@@ -31,8 +31,13 @@
 # (`docker restart nexus-edge-aquarium-device-service`) so it opens a
 # fresh socket against the now-stable interface.
 #
-# Needs sudo (ip link/nsenter against another process's namespace) -
-# run this yourself, Claude cannot supply a sudo password.
+# The actual privileged work (ip link/nsenter against another process's
+# namespace) lives in ./attach-can-bus-root.sh, run via a single `sudo`
+# call below - deliberately not several separate raw `sudo ip`/`sudo
+# nsenter` calls, so a NOPASSWD sudoers rule only needs to name that one
+# script path instead of wildcarding system utilities. See that file's
+# own header, and README.md's "Passwordless sudo" note, for how to set
+# that up if prompting every time gets old.
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
@@ -48,18 +53,5 @@ fi
 
 PID=$(docker inspect -f '{{.State.Pid}}' "$CONTAINER_ID")
 
-if ! ip link show "$CAN_IFACE" >/dev/null 2>&1; then
-  if sudo nsenter -t "$PID" -n ip link show "$CAN_IFACE" >/dev/null 2>&1; then
-    echo "attach-can-bus: $CAN_IFACE is already inside the device-service container's namespace - nothing to do."
-    exit 0
-  fi
-  echo "attach-can-bus: $CAN_IFACE not found on the host OR inside the container - is the USB-CAN adapter plugged in?" >&2
-  exit 1
-fi
-
-echo "attach-can-bus: moving $CAN_IFACE into device-service's network namespace (pid $PID)..."
-sudo ip link set "$CAN_IFACE" netns "$PID"
-sudo nsenter -t "$PID" -n ip link set "$CAN_IFACE" type can bitrate "$CAN_BITRATE"
-sudo nsenter -t "$PID" -n ip link set "$CAN_IFACE" up
-
-echo "attach-can-bus: done - $CAN_IFACE is up at ${CAN_BITRATE}bit/s inside the device-service container."
+echo "attach-can-bus: attaching $CAN_IFACE to device-service's network namespace (pid $PID)..."
+sudo "$(dirname "$0")/attach-can-bus-root.sh" "$CAN_IFACE" "$PID" "$CAN_BITRATE"
