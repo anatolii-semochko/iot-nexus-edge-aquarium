@@ -1,4 +1,4 @@
-.PHONY: up down up-all down-all build logs ps restart edgex-up edgex-down sh check-version check-ports
+.PHONY: up down up-all down-all build logs ps restart edgex-up edgex-down sh check-version check-ports attach-can-bus
 
 COMPOSE       := docker compose -f docker-compose.yml
 COMPOSE_FULL  := docker compose -f docker-compose.yml -f docker-compose.edgex.yml
@@ -68,3 +68,11 @@ sh:
 
 restart:
 	$(COMPOSE_FULL) restart
+
+## Move the host's real CAN interface into device-service's own network
+## namespace (see scripts/attach-can-bus.sh) - opt-in, not a dependency
+## of up-all/edgex-up since CAN hardware isn't present on every dev
+## machine. Needs sudo - run interactively, not from a non-interactive
+## shell. Usage: make attach-can-bus [IFACE=can0] [BITRATE=500000]
+attach-can-bus:
+	@./scripts/attach-can-bus.sh $(IFACE) $(BITRATE)

@@ -3,15 +3,17 @@
 # own Library (devices/nodes/control-node/), this project only owns the
 # real instance below.
 #
-# `backend: virtual` for all 9 devices, deliberately, even though the
-# target hardware is real CAN - matches the same dev-first precedent
-# example-thermal-node/alarm-annunciator both used (virtual first, live-
-# verified, switched to `physical`/`transport: can` once the physical
-# bus actually exists). Switch each device's `protocols.backend.mode` to
-# "physical" and add a `protocols.transport` block (`type: can`, `bus`,
-# plus `canId`/`byteOffset` attributes matching the STM32 firmware's own
-# frame layout - see control-node's node docs) once the board and its
-# MCP2551 CAN transceiver are wired to the enclosure's real bus.
+# `backend: virtual` was the starting point for all 9 devices,
+# deliberately, matching the same dev-first precedent example-thermal-
+# node/alarm-annunciator both used (virtual first, live-verified,
+# switched to `physical`/`transport: can` once the physical bus actually
+# exists). control-node-pulse and control-node-heartbeat switched to
+# `physical` on 2026-08-13, once the board and its WCMCU-230/VP230 CAN
+# transceiver were wired to a real bus and live-verified via candump
+# (AGENTS.md control-node section) - `canId` for each lives on the
+# NexusEdge-Pulse/NexusEdge-Heartbeat profiles themselves, not here. The
+# other 7 devices below stay `virtual` until their own physical wiring
+# (LEDs/buzzer/sensor/button) is bench-tested the same way.
 deviceList:
   - name: "control-node-led-green"
     profileName: "NexusEdge-Led"
@@ -132,6 +134,13 @@ deviceList:
       virtual:
         "initial.Humidity": 45.0
 
+  # First two devices on this node switched to the real bus (2026-08-13)
+  # - board + Y4126-CAN-PRO-2 USB-CAN adapter live-verified via candump
+  # (AGENTS.md control-node section). canId lives on the NexusEdge-Pulse/
+  # NexusEdge-Heartbeat profiles themselves (nexus-edge core Library),
+  # not here - see those profiles' own attribute comments for why. The
+  # other 7 devices below stay virtual until their own physical wiring
+  # (LEDs/buzzer/sensor/button) is bench-tested.
   - name: "control-node-pulse"
     profileName: "NexusEdge-Pulse"
     description: "Written once/sec by the control-node process - NexusEdge -> node heartbeat"
@@ -139,9 +148,10 @@ deviceList:
       - "actuator"
     protocols:
       backend:
-        mode: "virtual"
-      virtual:
-        "initial.Pulse": false
+        mode: "physical"
+      transport:
+        type: "can"
+        bus: "can0"
 
   - name: "control-node-heartbeat"
     profileName: "NexusEdge-Heartbeat"
@@ -150,6 +160,7 @@ deviceList:
       - "sensor"
     protocols:
       backend:
-        mode: "virtual"
-      virtual:
-        "initial.Heartbeat": 0
+        mode: "physical"
+      transport:
+        type: "can"
+        bus: "can0"

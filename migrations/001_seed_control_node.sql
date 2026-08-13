@@ -2,11 +2,19 @@
 -- type + device types (led/active-buzzer/button/temperature/humidity/
 -- pulse/heartbeat, "control-node" node type) are nexus-edge core's own
 -- Library (devices/); this project owns the real instance: one node,
--- 9 devices, one permanent process. Devices/process are `backend:
--- virtual` for now (see extra-res/devices/control-node-devices.yaml's
--- own header) - switch to `physical`/CAN once the board and its MCP2551
--- transceiver are wired to the enclosure's real bus, no change needed
--- here (this migration only references devices by name, not backend).
+-- 9 devices, one permanent process. `pulse`/`heartbeat` switched to
+-- `physical` (2026-08-13, once the board and its WCMCU-230/VP230 CAN
+-- transceiver were wired to a real bus and live-verified) - the other 7
+-- devices stay `virtual` here, matching
+-- extra-res/devices/control-node-devices.yaml's own current state.
+-- NOTE: this `backend` column is purely informational/UI-facing (the
+-- real EdgeX-side physical/virtual switch lives entirely in
+-- device-service's own protocols.backend.mode, pushed live via
+-- core-metadata's API - see nexus-edge's AGENTS.md section 50) - and
+-- because this migration is idempotent via `ON CONFLICT DO NOTHING`,
+-- editing this column here does NOT retroactively update an
+-- already-seeded row; do that with a direct UPDATE against the live
+-- DB, the same way section 50's CAN work did.
 --
 -- migrate-extra re-runs every *.sql file on every container start
 -- (AGENTS_TO_DO.md, smart-house's own 004_seed_alarm_annunciator_process.sql
@@ -75,11 +83,11 @@ VALUES
     '{"edgexResource": "Humidity", "readOnly": true}'::jsonb),
   ('pulse', 'control-node-pulse',
     (SELECT id FROM nodes WHERE name = 'control-node-01'),
-    'virtual', 'control-node-pulse',
+    'physical', 'control-node-pulse',
     '{"edgexResource": "Pulse"}'::jsonb),
   ('heartbeat', 'control-node-heartbeat',
     (SELECT id FROM nodes WHERE name = 'control-node-01'),
-    'virtual', 'control-node-heartbeat',
+    'physical', 'control-node-heartbeat',
     '{"edgexResource": "Heartbeat", "readOnly": true}'::jsonb)
 ON CONFLICT (edgex_device_name) DO NOTHING;
 
