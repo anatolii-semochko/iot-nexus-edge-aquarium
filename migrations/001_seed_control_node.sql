@@ -65,7 +65,13 @@ VALUES
     (SELECT id FROM nodes WHERE name = 'control-node-01'),
     'virtual', 'control-node-led-red',
     '{"edgexResource": "Led", "color": "#e55353"}'::jsonb),
-  ('active-buzzer', 'control-node-buzzer',
+  -- 'passive-buzzer', not 'active-buzzer' (corrected 2026-08-14, nexus-edge
+  -- AGENTS.md section 51/53) - firmware/src/buzzer.cpp genuinely drives
+  -- this via tone()/noTone() (PWM), not a built-in oscillator, confirmed
+  -- live when the tone()-every-loop() crackle bug was found and fixed.
+  -- EdgeX profile/canId (NexusEdge-ActiveBuzzer, 0x304) deliberately
+  -- unchanged - this is a NexusEdge-side taxonomy correction only.
+  ('passive-buzzer', 'control-node-buzzer',
     (SELECT id FROM nodes WHERE name = 'control-node-01'),
     'virtual', 'control-node-buzzer',
     '{"edgexResource": "Buzzer"}'::jsonb),
