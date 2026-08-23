@@ -18,14 +18,22 @@
 --
 -- migrate-extra re-runs every *.sql file on every container start
 -- (AGENTS_TO_DO.md, smart-house's own 004_seed_alarm_annunciator_process.sql
--- precedent) - every insert below is idempotent: `nodes.name` and
+-- precedent) - every insert below is idempotent: `nodes.seed_key` and
 -- `devices.edgex_device_name` both have real UNIQUE constraints (ON
 -- CONFLICT DO NOTHING), `processes` doesn't (WHERE NOT EXISTS instead).
--- `edgex_device_name`, not `devices.name`, is the ON CONFLICT target -
--- `name` is user-renameable via the UI, `edgex_device_name` isn't (the
--- exact bug this avoids is documented in smart-house's own
--- 001_seed_thermal.sql history: renaming broke `ON CONFLICT (name)`
--- idempotency and crash-looped migrate-extra on every restart).
+-- Neither `devices.name` nor `nodes.name` is ever the ON CONFLICT
+-- target - both are user-renameable via the UI (`PATCH /devices/:id/
+-- name`, `PATCH /nodes/:id/name`), so re-seeding after a rename would
+-- silently insert a fresh duplicate instead of recognizing the existing
+-- row (documented live: this exact bug hit `weather-node-01`/
+-- `control-node-01` after both got renamed, AGENTS_TO_DO.md 2026-08-23 -
+-- `nodes.seed_key` (nexus-edge core migration 1690000000053) is the
+-- Node-level equivalent of `devices.edgex_device_name` - a nullable,
+-- unique, UI-invisible anchor only this file's own `ON CONFLICT` ever
+-- touches). The one-time `UPDATE ... WHERE seed_key IS NULL` below
+-- backfills `seed_key` onto whatever's already the real, live
+-- `control-node` row today (however it's currently named) so this
+-- migration recognizes it correctly from here on.
 
 -- heartbeat_control seeded directly (not left at the column's own empty
 -- `{}` default) - same 3-tick-warning/10-tick-error defaults nexus-edge
@@ -35,12 +43,14 @@
 -- tick, not silently disabled pending a manual Settings UI step nobody
 -- asked for. `stoppable: false` - only "Heartbeating control test"
 -- (core) is meant to be pausable.
-INSERT INTO nodes (type, name, bus_type, bus_config, heartbeat_control)
+UPDATE nodes SET seed_key = 'control-node-01' WHERE type = 'control-node' AND seed_key IS NULL;
+
+INSERT INTO nodes (type, name, seed_key, bus_type, bus_config, heartbeat_control)
 VALUES (
-  'control-node', 'control-node-01', 'can', '{"bus": "can0"}'::jsonb,
+  'control-node', 'control-node-01', 'control-node-01', 'can', '{"bus": "can0"}'::jsonb,
   '{"stoppable": false, "warning": {"numberSkippedTicks": 3, "level": 1}, "error": {"numberSkippedTicks": 10, "level": 1}}'::jsonb
 )
-ON CONFLICT (name) DO NOTHING;
+ON CONFLICT (seed_key) DO NOTHING;
 
 -- `capabilities.color` on the three LEDs (consumed by the new
 -- LedControl/LedSimulator components, devices/standalone/indicator/
@@ -54,15 +64,15 @@ ON CONFLICT (name) DO NOTHING;
 INSERT INTO devices (type, name, node_id, backend, edgex_device_name, capabilities)
 VALUES
   ('led', 'control-node-led-green',
-    (SELECT id FROM nodes WHERE name = 'control-node-01'),
+    (SELECT id FROM nodes WHERE seed_key = 'control-node-01'),
     'virtual', 'control-node-led-green',
     '{"edgexResource": "Led", "color": "#1b9e3e"}'::jsonb),
   ('led', 'control-node-led-yellow',
-    (SELECT id FROM nodes WHERE name = 'control-node-01'),
+    (SELECT id FROM nodes WHERE seed_key = 'control-node-01'),
     'virtual', 'control-node-led-yellow',
     '{"edgexResource": "Led", "color": "#f9b115"}'::jsonb),
   ('led', 'control-node-led-red',
-    (SELECT id FROM nodes WHERE name = 'control-node-01'),
+    (SELECT id FROM nodes WHERE seed_key = 'control-node-01'),
     'virtual', 'control-node-led-red',
     '{"edgexResource": "Led", "color": "#e55353"}'::jsonb),
   -- 'passive-buzzer', not 'active-buzzer' (corrected 2026-08-14, nexus-edge
@@ -72,27 +82,27 @@ VALUES
   -- EdgeX profile/canId (NexusEdge-ActiveBuzzer, 0x304) deliberately
   -- unchanged - this is a NexusEdge-side taxonomy correction only.
   ('passive-buzzer', 'control-node-buzzer',
-    (SELECT id FROM nodes WHERE name = 'control-node-01'),
+    (SELECT id FROM nodes WHERE seed_key = 'control-node-01'),
     'virtual', 'control-node-buzzer',
     '{"edgexResource": "Buzzer"}'::jsonb),
   ('button', 'control-node-mute-button',
-    (SELECT id FROM nodes WHERE name = 'control-node-01'),
+    (SELECT id FROM nodes WHERE seed_key = 'control-node-01'),
     'virtual', 'control-node-mute-button',
     '{"edgexResource": "Button"}'::jsonb),
   ('temperature', 'control-node-temperature',
-    (SELECT id FROM nodes WHERE name = 'control-node-01'),
+    (SELECT id FROM nodes WHERE seed_key = 'control-node-01'),
     'virtual', 'control-node-temperature',
     '{"edgexResource": "Temperature", "readOnly": true}'::jsonb),
   ('humidity', 'control-node-humidity',
-    (SELECT id FROM nodes WHERE name = 'control-node-01'),
+    (SELECT id FROM nodes WHERE seed_key = 'control-node-01'),
     'virtual', 'control-node-humidity',
     '{"edgexResource": "Humidity", "readOnly": true}'::jsonb),
   ('pulse', 'control-node-pulse',
-    (SELECT id FROM nodes WHERE name = 'control-node-01'),
+    (SELECT id FROM nodes WHERE seed_key = 'control-node-01'),
     'physical', 'control-node-pulse',
     '{"edgexResource": "Pulse"}'::jsonb),
   ('heartbeat', 'control-node-heartbeat',
-    (SELECT id FROM nodes WHERE name = 'control-node-01'),
+    (SELECT id FROM nodes WHERE seed_key = 'control-node-01'),
     'physical', 'control-node-heartbeat',
     '{"edgexResource": "Heartbeat", "readOnly": true}'::jsonb)
 ON CONFLICT (edgex_device_name) DO NOTHING;
@@ -127,7 +137,7 @@ SELECT
   ARRAY[]::text[],
   NULL,
   jsonb_build_object(
-    'nodeId', (SELECT id FROM nodes WHERE name = 'control-node-01'),
+    'nodeId', (SELECT id FROM nodes WHERE seed_key = 'control-node-01'),
     'pulseDeviceId', (SELECT id FROM devices WHERE edgex_device_name = 'control-node-pulse'),
     'heartbeatDeviceId', (SELECT id FROM devices WHERE edgex_device_name = 'control-node-heartbeat'),
     'temperatureDeviceId', (SELECT id FROM devices WHERE edgex_device_name = 'control-node-temperature'),

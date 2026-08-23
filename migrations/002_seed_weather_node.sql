@@ -13,37 +13,43 @@
 -- way, since this node is still fully virtual.
 --
 -- Idempotent on every migrate-extra re-run, same convention as
--- 001_seed_control_node.sql: `nodes.name` and `devices.edgex_device_name`
--- both have real UNIQUE constraints (ON CONFLICT DO NOTHING),
--- `processes` doesn't (WHERE NOT EXISTS instead).
+-- 001_seed_control_node.sql: `nodes.seed_key` and
+-- `devices.edgex_device_name` both have real UNIQUE constraints (ON
+-- CONFLICT DO NOTHING), `processes` doesn't (WHERE NOT EXISTS instead).
+-- Neither `devices.name` nor `nodes.name` is ever the ON CONFLICT
+-- target - see 001_seed_control_node.sql's own header comment for why
+-- (`nodes.seed_key`, nexus-edge core migration 1690000000053, is the
+-- Node-level equivalent of `devices.edgex_device_name`).
 
-INSERT INTO nodes (type, name, bus_type, bus_config, heartbeat_control)
+UPDATE nodes SET seed_key = 'weather-node-01' WHERE type = 'weather-node' AND seed_key IS NULL;
+
+INSERT INTO nodes (type, name, seed_key, bus_type, bus_config, heartbeat_control)
 VALUES (
-  'weather-node', 'weather-node-01', 'can', '{"bus": "can1"}'::jsonb,
+  'weather-node', 'weather-node-01', 'weather-node-01', 'can', '{"bus": "can1"}'::jsonb,
   '{"stoppable": false, "warning": {"numberSkippedTicks": 3, "level": 1}, "error": {"numberSkippedTicks": 10, "level": 1}}'::jsonb
 )
-ON CONFLICT (name) DO NOTHING;
+ON CONFLICT (seed_key) DO NOTHING;
 
 INSERT INTO devices (type, name, node_id, backend, edgex_device_name, capabilities)
 VALUES
   ('heartbeat', 'weather-node-heartbeat',
-    (SELECT id FROM nodes WHERE name = 'weather-node-01'),
+    (SELECT id FROM nodes WHERE seed_key = 'weather-node-01'),
     'virtual', 'weather-node-heartbeat',
     '{"edgexResource": "Heartbeat", "readOnly": true}'::jsonb),
   ('temperature', 'weather-node-temperature',
-    (SELECT id FROM nodes WHERE name = 'weather-node-01'),
+    (SELECT id FROM nodes WHERE seed_key = 'weather-node-01'),
     'virtual', 'weather-node-temperature',
     '{"edgexResource": "Temperature", "readOnly": true, "step": 0.5, "min": -40, "max": 60}'::jsonb),
   ('humidity', 'weather-node-humidity',
-    (SELECT id FROM nodes WHERE name = 'weather-node-01'),
+    (SELECT id FROM nodes WHERE seed_key = 'weather-node-01'),
     'virtual', 'weather-node-humidity',
     '{"edgexResource": "Humidity", "readOnly": true, "step": 1, "min": 0, "max": 100}'::jsonb),
   ('pressure', 'weather-node-pressure',
-    (SELECT id FROM nodes WHERE name = 'weather-node-01'),
+    (SELECT id FROM nodes WHERE seed_key = 'weather-node-01'),
     'virtual', 'weather-node-pressure',
     '{"edgexResource": "Pressure", "readOnly": true, "step": 1}'::jsonb),
   ('light', 'weather-node-light',
-    (SELECT id FROM nodes WHERE name = 'weather-node-01'),
+    (SELECT id FROM nodes WHERE seed_key = 'weather-node-01'),
     'virtual', 'weather-node-light',
     '{"edgexResource": "Light", "readOnly": true, "step": 50, "min": 0, "max": 4095}'::jsonb)
 ON CONFLICT (edgex_device_name) DO NOTHING;
@@ -60,12 +66,12 @@ ON CONFLICT (edgex_device_name) DO NOTHING;
 -- insert a fresh duplicate on every migrate-extra re-run otherwise.
 INSERT INTO devices (type, name, node_id, backend, edgex_device_name, capabilities)
 SELECT 'light-level', 'weather-node-light-level',
-  (SELECT id FROM nodes WHERE name = 'weather-node-01'),
+  (SELECT id FROM nodes WHERE seed_key = 'weather-node-01'),
   'virtual', NULL,
   '{"readOnly": true}'::jsonb
 WHERE NOT EXISTS (
   SELECT 1 FROM devices
-  WHERE node_id = (SELECT id FROM nodes WHERE name = 'weather-node-01') AND type = 'light-level'
+  WHERE node_id = (SELECT id FROM nodes WHERE seed_key = 'weather-node-01') AND type = 'light-level'
 );
 
 INSERT INTO process_groups (name) VALUES ('System') ON CONFLICT (name) DO NOTHING;
@@ -85,13 +91,13 @@ SELECT
   ARRAY[]::text[],
   NULL,
   jsonb_build_object(
-    'nodeId', (SELECT id FROM nodes WHERE name = 'weather-node-01'),
+    'nodeId', (SELECT id FROM nodes WHERE seed_key = 'weather-node-01'),
     'heartbeatDeviceId', (SELECT id FROM devices WHERE edgex_device_name = 'weather-node-heartbeat'),
     'temperatureDeviceId', (SELECT id FROM devices WHERE edgex_device_name = 'weather-node-temperature'),
     'humidityDeviceId', (SELECT id FROM devices WHERE edgex_device_name = 'weather-node-humidity'),
     'pressureDeviceId', (SELECT id FROM devices WHERE edgex_device_name = 'weather-node-pressure'),
     'lightDeviceId', (SELECT id FROM devices WHERE edgex_device_name = 'weather-node-light'),
-    'lightLevelDeviceId', (SELECT id FROM devices WHERE node_id = (SELECT id FROM nodes WHERE name = 'weather-node-01') AND type = 'light-level'),
+    'lightLevelDeviceId', (SELECT id FROM devices WHERE node_id = (SELECT id FROM nodes WHERE seed_key = 'weather-node-01') AND type = 'light-level'),
     'zones', jsonb_build_array(
       jsonb_build_object('key', 'dark', 'color', '#212529'),
       jsonb_build_object('key', 'dusk', 'color', '#495057', 'min', 683),
