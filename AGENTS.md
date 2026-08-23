@@ -176,3 +176,49 @@ EdgeX/hardware backend at all); this project owns the real instance:
 Not yet verified live (seeded this session, not yet exercised against a
 running stack) - and, same as Control Node, no physical board exists
 yet either.
+
+**Aquarium Light Control** (2026-08-23, AGENTS_TO_DO.md "Node Aquarium
+Light"/"Node Aquarium Light Control Panel") - the first genuinely
+Aquarium-domain node from sections 3/4's own target list, not
+infrastructure. One physical light-control assembly, split across TWO
+node instances sharing ONE orchestrator process: `aquarium-light-
+control-01` (8 main channels × target+actual Device pair, 4 external
+dimmer channels, heartbeat - 21 devices) and `aquarium-light-control-
+panel-01` (display, buzzer, 3 button-press counters, heartbeat - 6
+devices). Node + device types, firmware, and the process's own full
+design (button state machine, tolerance/grace-period WEM checks, the new
+`light_templates` CRUD entity, the two real DevSimulator bugs this
+surfaced) all live in nexus-edge core's own `AGENTS.md` section 68 - this
+project owns the real instance:
+
+- `migrations/003_seed_aquarium_light.sql` - both nodes, all 27 devices
+  (`backend: virtual` - components not yet ordered), and the permanent
+  `aquarium-light-control` process, seeded with real channel names/colors
+  (Plant 1/2, Cold/Warm White, Red/Green/Blue, Spare for main; Red/Green/
+  Blue/Spare for external) and the spec's own numeric defaults
+  (`powerTolerancePercent: 5`, `powerErrorGraceSeconds: 5`,
+  `powerCheckIntervalSeconds: 5`, `buttonIdleTimeoutMinutes: 5`).
+- `plugins/aquarium-light-control/process.ts` - the process runner (dual-
+  node heartbeat touch, button state machine, template resolution +
+  channel writes, tolerance-check WEM, external-channel blink reaction,
+  buzzer mute/alarm, display text composition).
+- `extra-res/devices/aquarium-light-control-devices.yaml` and
+  `aquarium-light-control-panel-devices.yaml` - EdgeX device-list entries
+  for both nodes. The panel's buzzer reuses the `NexusEdge-ActiveBuzzer`
+  EdgeX profile (not a `NexusEdge-PassiveBuzzer`, which doesn't exist -
+  `passive-buzzer`'s own device type deliberately shares active-buzzer's
+  identical contract, hardware/firmware is the only distinction).
+
+Live-verified end to end - Docker rebuild across all 4 services, clean
+migration, all 27 devices registered in EdgeX with zero errors, process
+ticks with zero errors of its own. Browser-verified: Devices list (both
+node filters), Dev Simulator (after fixing the two bugs documented in
+core's section 68), the Processes page's 3-tab panel, full Templates CRUD
+(create/edit/set-default/delete, including the "can't delete the last
+template" guard), and the Settings popup's channel-config section
+(saved, confirmed via the API). Button-press simulation (`event-counter`
+devices, via Dev Simulator) correctly drove the Auto→Manual→template-
+cycling state machine, and the idle-timeout auto-revert back to Auto
+fired on its own several minutes later - the AGENTS_TO_DO.md thread's own
+after-the-fact addition to the spec, confirmed live, not just coded. No
+physical hardware exists yet, same as the other two nodes above.

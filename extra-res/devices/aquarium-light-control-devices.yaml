@@ -1,0 +1,166 @@
+# The "aquarium-light-control" node's device instances (Node Aquarium
+# Light.txt, AGENTS_TO_DO.md 2026-08-23) - node type + device types are
+# defined in nexus-edge core's own Library (devices/), this project only
+# owns the real instance below. `backend: virtual` for all 21 devices -
+# same dev-first precedent every other node this session followed
+# (components not yet ordered).
+deviceList:
+  - name: "aquarium-light-heartbeat"
+    profileName: "NexusEdge-Heartbeat"
+    description: "Firmware's own free-running counter - node -> NexusEdge heartbeat"
+    labels:
+      - "sensor"
+    protocols:
+      backend:
+        mode: "virtual"
+      virtual:
+        "initial.Heartbeat": 0
+
+  - name: "aquarium-light-main-0-target"
+    profileName: "NexusEdge-LightPowerTarget"
+    description: "Main channel 0 (Plant 1) - target power, Watts"
+    labels: [ "actuator" ]
+    protocols:
+      backend: { mode: "virtual" }
+      virtual: { "initial.PowerTarget": 0.0 }
+  - name: "aquarium-light-main-0-actual"
+    profileName: "NexusEdge-LightPowerActual"
+    description: "Main channel 0 (Plant 1) - measured power, Watts"
+    labels: [ "sensor" ]
+    protocols:
+      backend: { mode: "virtual" }
+      virtual: { "initial.PowerActual": 0.0 }
+
+  - name: "aquarium-light-main-1-target"
+    profileName: "NexusEdge-LightPowerTarget"
+    description: "Main channel 1 (Plant 2) - target power, Watts"
+    labels: [ "actuator" ]
+    protocols:
+      backend: { mode: "virtual" }
+      virtual: { "initial.PowerTarget": 0.0 }
+  - name: "aquarium-light-main-1-actual"
+    profileName: "NexusEdge-LightPowerActual"
+    description: "Main channel 1 (Plant 2) - measured power, Watts"
+    labels: [ "sensor" ]
+    protocols:
+      backend: { mode: "virtual" }
+      virtual: { "initial.PowerActual": 0.0 }
+
+  - name: "aquarium-light-main-2-target"
+    profileName: "NexusEdge-LightPowerTarget"
+    description: "Main channel 2 (Cold White) - target power, Watts"
+    labels: [ "actuator" ]
+    protocols:
+      backend: { mode: "virtual" }
+      virtual: { "initial.PowerTarget": 0.0 }
+  - name: "aquarium-light-main-2-actual"
+    profileName: "NexusEdge-LightPowerActual"
+    description: "Main channel 2 (Cold White) - measured power, Watts"
+    labels: [ "sensor" ]
+    protocols:
+      backend: { mode: "virtual" }
+      virtual: { "initial.PowerActual": 0.0 }
+
+  - name: "aquarium-light-main-3-target"
+    profileName: "NexusEdge-LightPowerTarget"
+    description: "Main channel 3 (Warm White) - target power, Watts"
+    labels: [ "actuator" ]
+    protocols:
+      backend: { mode: "virtual" }
+      virtual: { "initial.PowerTarget": 0.0 }
+  - name: "aquarium-light-main-3-actual"
+    profileName: "NexusEdge-LightPowerActual"
+    description: "Main channel 3 (Warm White) - measured power, Watts"
+    labels: [ "sensor" ]
+    protocols:
+      backend: { mode: "virtual" }
+      virtual: { "initial.PowerActual": 0.0 }
+
+  - name: "aquarium-light-main-4-target"
+    profileName: "NexusEdge-LightPowerTarget"
+    description: "Main channel 4 (Red) - target power, Watts"
+    labels: [ "actuator" ]
+    protocols:
+      backend: { mode: "virtual" }
+      virtual: { "initial.PowerTarget": 0.0 }
+  - name: "aquarium-light-main-4-actual"
+    profileName: "NexusEdge-LightPowerActual"
+    description: "Main channel 4 (Red) - measured power, Watts"
+    labels: [ "sensor" ]
+    protocols:
+      backend: { mode: "virtual" }
+      virtual: { "initial.PowerActual": 0.0 }
+
+  - name: "aquarium-light-main-5-target"
+    profileName: "NexusEdge-LightPowerTarget"
+    description: "Main channel 5 (Green) - target power, Watts"
+    labels: [ "actuator" ]
+    protocols:
+      backend: { mode: "virtual" }
+      virtual: { "initial.PowerTarget": 0.0 }
+  - name: "aquarium-light-main-5-actual"
+    profileName: "NexusEdge-LightPowerActual"
+    description: "Main channel 5 (Green) - measured power, Watts"
+    labels: [ "sensor" ]
+    protocols:
+      backend: { mode: "virtual" }
+      virtual: { "initial.PowerActual": 0.0 }
+
+  - name: "aquarium-light-main-6-target"
+    profileName: "NexusEdge-LightPowerTarget"
+    description: "Main channel 6 (Blue) - target power, Watts"
+    labels: [ "actuator" ]
+    protocols:
+      backend: { mode: "virtual" }
+      virtual: { "initial.PowerTarget": 0.0 }
+  - name: "aquarium-light-main-6-actual"
+    profileName: "NexusEdge-LightPowerActual"
+    description: "Main channel 6 (Blue) - measured power, Watts"
+    labels: [ "sensor" ]
+    protocols:
+      backend: { mode: "virtual" }
+      virtual: { "initial.PowerActual": 0.0 }
+
+  - name: "aquarium-light-main-7-target"
+    profileName: "NexusEdge-LightPowerTarget"
+    description: "Main channel 7 (Spare) - target power, Watts"
+    labels: [ "actuator" ]
+    protocols:
+      backend: { mode: "virtual" }
+      virtual: { "initial.PowerTarget": 0.0 }
+  - name: "aquarium-light-main-7-actual"
+    profileName: "NexusEdge-LightPowerActual"
+    description: "Main channel 7 (Spare) - measured power, Watts"
+    labels: [ "sensor" ]
+    protocols:
+      backend: { mode: "virtual" }
+      virtual: { "initial.PowerActual": 0.0 }
+
+  - name: "aquarium-light-external-0"
+    profileName: "NexusEdge-LightDimmer"
+    description: "External channel 0 (Red) - PWM level, 0-100%"
+    labels: [ "actuator" ]
+    protocols:
+      backend: { mode: "virtual" }
+      virtual: { "initial.Level": 0.0 }
+  - name: "aquarium-light-external-1"
+    profileName: "NexusEdge-LightDimmer"
+    description: "External channel 1 (Green) - PWM level, 0-100%"
+    labels: [ "actuator" ]
+    protocols:
+      backend: { mode: "virtual" }
+      virtual: { "initial.Level": 0.0 }
+  - name: "aquarium-light-external-2"
+    profileName: "NexusEdge-LightDimmer"
+    description: "External channel 2 (Blue) - PWM level, 0-100%"
+    labels: [ "actuator" ]
+    protocols:
+      backend: { mode: "virtual" }
+      virtual: { "initial.Level": 0.0 }
+  - name: "aquarium-light-external-3"
+    profileName: "NexusEdge-LightDimmer"
+    description: "External channel 3 (Spare) - PWM level, 0-100%"
+    labels: [ "actuator" ]
+    protocols:
+      backend: { mode: "virtual" }
+      virtual: { "initial.Level": 0.0 }

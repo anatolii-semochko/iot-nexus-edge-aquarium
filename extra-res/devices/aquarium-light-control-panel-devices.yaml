@@ -1,0 +1,79 @@
+# The "aquarium-light-control-panel" node's device instances (Node
+# Aquarium Light Control Panel.txt, AGENTS_TO_DO.md 2026-08-23) - node
+# type + device types are defined in nexus-edge core's own Library
+# (devices/), this project only owns the real instance below.
+# `backend: virtual` for all 6 devices - same dev-first precedent every
+# other node this session followed.
+deviceList:
+  - name: "aquarium-light-panel-heartbeat"
+    profileName: "NexusEdge-Heartbeat"
+    description: "Firmware's own free-running counter - node -> NexusEdge heartbeat"
+    labels:
+      - "sensor"
+    protocols:
+      backend:
+        mode: "virtual"
+      virtual:
+        "initial.Heartbeat": 0
+
+  - name: "aquarium-light-panel-display"
+    profileName: "NexusEdge-Display"
+    description: "Two-line OLED text, process-composed - firmware renders verbatim"
+    labels:
+      - "actuator"
+    protocols:
+      backend:
+        mode: "virtual"
+      virtual:
+        "initial.Text": ""
+
+  - name: "aquarium-light-panel-buzzer"
+    # passive-buzzer device type reuses the existing NexusEdge-
+    # ActiveBuzzer EdgeX profile as-is (same "Buzzer" Bool resource) -
+    # the type distinction (active vs. passive) is firmware/hardware
+    # only, the EdgeX contract is intentionally unchanged (see
+    # devices/standalone/speaker/passive-buzzer's own contract.schema.ts
+    # comment, and control-node's own real instance, which does the
+    # same).
+    profileName: "NexusEdge-ActiveBuzzer"
+    description: "Process-driven on/off buzzer - Warnings/Errors signal"
+    labels:
+      - "actuator"
+    protocols:
+      backend:
+        mode: "virtual"
+      virtual:
+        "initial.Buzzer": false
+
+  - name: "aquarium-light-panel-button1-presses"
+    profileName: "NexusEdge-EventCounter"
+    description: "Button 1 (Auto/Mute) press counter"
+    labels:
+      - "sensor"
+    protocols:
+      backend:
+        mode: "virtual"
+      virtual:
+        "initial.Count": 0
+
+  - name: "aquarium-light-panel-button2-short"
+    profileName: "NexusEdge-EventCounter"
+    description: "Button 2 (Manual/cycle) SHORT-press counter"
+    labels:
+      - "sensor"
+    protocols:
+      backend:
+        mode: "virtual"
+      virtual:
+        "initial.Count": 0
+
+  - name: "aquarium-light-panel-button2-long"
+    profileName: "NexusEdge-EventCounter"
+    description: "Button 2 (Manual/cycle) LONG-press counter"
+    labels:
+      - "sensor"
+    protocols:
+      backend:
+        mode: "virtual"
+      virtual:
+        "initial.Count": 0
