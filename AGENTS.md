@@ -149,3 +149,30 @@ for the full design); this project owns the real instance:
 Verified live (software/backend only - no physical board exists yet,
 see nexus-edge's own AGENTS.md section 47 for what's still
 build/flash-untested in the firmware).
+
+**Weather Node** (2026-08-23, AGENTS_TO_DO.md "Node Weather Control") -
+another STM32F103C8T6 board, same non-aquarium-domain category as
+Control Node above: an outdoor weather station (temperature, humidity,
+pressure, raw + classified light level), independent of the
+Aquarium/Service nodes' own eventual scope. Node + device types live in
+nexus-edge core's own Library (`devices/nodes/weather-node/`, see that
+repo's `AGENTS.md` section 66 for the full design, including why
+`light-level` is the first Device type in the whole platform with no
+EdgeX/hardware backend at all); this project owns the real instance:
+
+- `migrations/002_seed_weather_node.sql` - the node, its 6 devices
+  (`backend: virtual` for now - components ordered, not yet in hand),
+  and the permanent `weather-control` process, seeded with a default
+  even 6-way split of zone boundaries (retune once real day/night raw
+  readings exist).
+- `plugins/weather-control/process.ts` - the process runner (classifies
+  the raw light reading against `config.zones` into the `light-level`
+  Device via the new `PUT /devices/:id/reading`, touches node
+  heartbeat on change). No Pulse/watchdog concept, unlike Control Node -
+  this board only transmits, never receives.
+- `extra-res/devices/weather-node-devices.yaml` - EdgeX device-list
+  entries for the 5 hardware-backed devices (`light-level` has none).
+
+Not yet verified live (seeded this session, not yet exercised against a
+running stack) - and, same as Control Node, no physical board exists
+yet either.

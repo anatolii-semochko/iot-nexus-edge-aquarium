@@ -56,6 +56,8 @@ edgex-down:
 build: check-version check-ports
 	$(COMPOSE_FULL) build
 
+rebuild: build up-all attach-can-bus
+
 logs:
 	$(COMPOSE_FULL) logs -f
 
