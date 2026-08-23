@@ -33,19 +33,19 @@ VALUES
   ('temperature', 'weather-node-temperature',
     (SELECT id FROM nodes WHERE name = 'weather-node-01'),
     'virtual', 'weather-node-temperature',
-    '{"edgexResource": "Temperature", "readOnly": true}'::jsonb),
+    '{"edgexResource": "Temperature", "readOnly": true, "step": 0.5, "min": -40, "max": 60}'::jsonb),
   ('humidity', 'weather-node-humidity',
     (SELECT id FROM nodes WHERE name = 'weather-node-01'),
     'virtual', 'weather-node-humidity',
-    '{"edgexResource": "Humidity", "readOnly": true}'::jsonb),
+    '{"edgexResource": "Humidity", "readOnly": true, "step": 1, "min": 0, "max": 100}'::jsonb),
   ('pressure', 'weather-node-pressure',
     (SELECT id FROM nodes WHERE name = 'weather-node-01'),
     'virtual', 'weather-node-pressure',
-    '{"edgexResource": "Pressure", "readOnly": true}'::jsonb),
+    '{"edgexResource": "Pressure", "readOnly": true, "step": 1}'::jsonb),
   ('light', 'weather-node-light',
     (SELECT id FROM nodes WHERE name = 'weather-node-01'),
     'virtual', 'weather-node-light',
-    '{"edgexResource": "Light", "readOnly": true}'::jsonb)
+    '{"edgexResource": "Light", "readOnly": true, "step": 50, "min": 0, "max": 4095}'::jsonb)
 ON CONFLICT (edgex_device_name) DO NOTHING;
 
 -- `light-level` deliberately has NO `edgex_device_name` at all (NULL) -
