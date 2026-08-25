@@ -1,0 +1,5 @@
+{
+  "id": "device-light-power-actual",
+  "name": "Light power actual",
+  "description": "Measured power (Watts, INA226) for one main aquarium lighting channel - read-only."
+}

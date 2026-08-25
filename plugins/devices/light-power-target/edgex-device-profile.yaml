@@ -1,0 +1,26 @@
+# Source of truth for this device type's EdgeX-facing shape. The copy
+# actually loaded by apps/device-service lives at
+# apps/device-service/res/profiles/NexusEdge-LightPowerTarget.yaml -
+# there is no provisioning flow yet that reads this file directly
+# (AGENTS.md section 7), so the two must be kept in sync by hand.
+# Identical content.
+apiVersion: "v2"
+name: "NexusEdge-LightPowerTarget"
+manufacturer: "NexusEdge"
+model: "light-power-target"
+labels:
+  - "actuator"
+description: "Target power for one main aquarium lighting channel (PT4115-driven)"
+
+deviceResources:
+  - name: "PowerTarget"
+    isHidden: false
+    description: "Target power in Watts - firmware ramps toward this, does not jump"
+    properties:
+      valueType: "Float32"
+      readWrite: "RW"
+      units: "W"
+      minimum: 0
+      defaultValue: "0"
+
+deviceCommands: []

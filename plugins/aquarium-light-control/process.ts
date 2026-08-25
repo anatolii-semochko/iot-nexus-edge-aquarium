@@ -218,7 +218,11 @@ export default function registerAquariumLightControl(
     }
 
     // --- 4. Templates (for Manual mode's own cycling) -------------------
-    const templates = await apiClient.listLightTemplates();
+    // Own private route (plugins/aquarium-light-control/api.ts) via
+    // apiClient's own generic request() escape hatch (AGENTS.md section
+    // 31) - light_templates is this project's own CRUD entity, not part
+    // of nexus-edge core's shared apiClient.
+    const templates = await apiClient.request<any[]>("/light-templates");
     const sortedTemplates = [...templates].sort((a: any, b: any) => a.name.localeCompare(b.name));
     // "Scheduled" and "full" both resolve to the same list today - see
     // file header's own Scope note (no Program exists yet to define a

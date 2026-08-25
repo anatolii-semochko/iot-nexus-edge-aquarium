@@ -1,0 +1,68 @@
+// All tunable values live here, same convention as every other node
+// this platform has built ("ВСІ часові таймери, затримки, частоти та
+// інше ПРОПИШИ В КОНСТАНТИ!", AGENTS_TO_DO.md 2026-08-09).
+//
+// UNTESTED on real hardware as of writing (components not yet ordered)
+// - written against the STM32duino + PlatformIO toolchain, logic
+// reasoned through but not yet build/flash-verified. See ../README.md
+// before flashing.
+#pragma once
+
+// ---------------------------------------------------------------------
+// Pin assignments (Blue Pill / STM32F103C8T6) - see ../README.md and
+// ../../docs/wiring.md for the full schematic-in-text.
+// ---------------------------------------------------------------------
+
+// CAN1 uses fixed hardware pins PA11 (RX) / PA12 (TX) - not configurable.
+
+// I2C1 (SSD1306 OLED) - default I2C1 pins.
+#define PIN_I2C1_SCL PB6
+#define PIN_I2C1_SDA PB7
+
+#define PIN_BUTTON_1 PA0  // "Auto"/"Mute"
+#define PIN_BUTTON_2 PA1  // "Manual"/cycle
+#define PIN_BUZZER PA3    // TIM2_CH4-capable, same as control-node's own passive buzzer
+
+// ---------------------------------------------------------------------
+// CAN bus - arbitration IDs and bus speed.
+// ---------------------------------------------------------------------
+
+// Matches every other node's own default - see ../../docs/wiring.md
+// for the "own segment vs. shared bus" note.
+#define CAN_BITRATE 500000
+
+// 0x340-0x34F reserved for this node type (../../docs/wiring.md).
+#define CAN_ID_HEARTBEAT 0x340           // node -> Raspberry (TX). Uint32.
+#define CAN_ID_BUTTON1_PRESSES 0x341     // node -> Raspberry (TX). Uint32.
+#define CAN_ID_BUTTON2_SHORT_PRESSES 0x342  // node -> Raspberry (TX). Uint32.
+#define CAN_ID_BUTTON2_LONG_PRESSES 0x343   // node -> Raspberry (TX). Uint32.
+#define CAN_ID_BUZZER 0x344               // Raspberry -> node (RX). Bool.
+// Display text (String) has no CAN ID assigned yet - see
+// ../../docs/wiring.md's own "NOT YET DESIGNED" note. 0x345 reserved.
+
+// ---------------------------------------------------------------------
+// Timing.
+// ---------------------------------------------------------------------
+
+#define HEARTBEAT_TX_INTERVAL_MS 1000
+
+// Button debounce - short, same reasoning as control-node's own Mute
+// Beeper button (simple momentary switch, not a noisy sensor).
+#define BUTTON_DEBOUNCE_MS 30
+
+// A press held longer than this counts as LONG, not SHORT - Button 2
+// only (Button 1 has no long-press variant per the spec).
+#define BUTTON2_LONG_PRESS_MS 1000
+
+// Idle timeout: if Button 2 hasn't been pressed for this long while in
+// Manual mode, the process reverts lighting to Auto automatically -
+// lives in the shared process's own config
+// (`buttonIdleTimeoutMinutes`, default 5 - AGENTS_TO_DO.md's own Q&A),
+// NOT here. This firmware doesn't track idle time at all - it only
+// ever reports press events, the process owns the timeout decision.
+
+// Buzzer tone - single frequency is enough here (no multi-stage
+// escalation like control-node's own buzzer - this one is a plain
+// process-driven on/off signal, tone pattern/timing owned by
+// apps/orchestrator/src/soundOutput.ts on the software side).
+#define BUZZER_TONE_HZ 2500

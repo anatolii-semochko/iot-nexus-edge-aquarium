@@ -1,0 +1,29 @@
+# Source of truth for this device type's EdgeX-facing shape. The copy
+# actually loaded by apps/device-service lives at
+# apps/device-service/res/profiles/NexusEdge-LightPowerActual.yaml -
+# there is no provisioning flow yet that reads this file directly
+# (AGENTS.md section 7), so the two must be kept in sync by hand.
+# Identical content.
+name: "NexusEdge-LightPowerActual"
+manufacturer: "NexusEdge"
+model: "light-power-actual"
+labels:
+  - "sensor"
+description: "Measured power (INA226) for one main aquarium lighting channel"
+
+deviceResources:
+  - name: "PowerActual"
+    isHidden: false
+    description: "Measured power reading"
+    properties:
+      valueType: "Float32"
+      # RW at the EdgeX/core-command level even though this is conceptually
+      # read-only - same reasoning as every other sensor profile in this
+      # library: Devices API enforces "no ordinary command surface" via
+      # capabilities.readOnly, and marking this "R" here would make it
+      # impossible for the Dev Simulator's .../simulate endpoint (or a
+      # physical CAN write) to ever push a reading through core-command.
+      readWrite: "RW"
+      units: "W"
+
+deviceCommands: []

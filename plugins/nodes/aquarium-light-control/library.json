@@ -1,0 +1,5 @@
+{
+  "id": "node-aquarium-light-control",
+  "name": "Aquarium Light Control",
+  "description": "Aquarium lighting - 8 main channels (PT4115 + INA226, target/actual Watts) and 4 external design channels (PWM %), STM32 on the aquarium's own CAN bus."
+}

@@ -1,0 +1,5 @@
+{
+  "id": "node-aquarium-light-control-panel",
+  "name": "Aquarium Light Control Panel",
+  "description": "Manual control panel for aquarium lighting - OLED display, 2 buttons, passive buzzer, STM32 on its own CAN presence, shares aquarium-light-control's own process."
+}
