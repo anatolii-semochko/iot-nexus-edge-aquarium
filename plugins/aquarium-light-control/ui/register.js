@@ -11,7 +11,7 @@ import AquariumLightControlSettingsSection from './AquariumLightControlSettingsS
 
 processTypeRegistry.registerPanel('aquarium-light-control', AquariumLightControlPanel)
 // '*' - this section stages an object of several top-level config fields
-// at once (mainChannels, externalChannels, messageGroupId, ...), not one
+// at once (mainChannels, externalChannels, messageGroupIds, ...), not one
 // - see processTypeRegistry.js's own doc comment on what that means to
 // ProcessSettingsModal.jsx's handleSave.
 processTypeRegistry.registerSettingsSection(

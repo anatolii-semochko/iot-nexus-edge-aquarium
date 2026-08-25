@@ -1,5 +1,17 @@
 import React, { useState } from 'react'
-import { CCol, CFormCheck, CFormInput, CFormSelect, CRow } from '@coreui/react'
+import {
+  CButton,
+  CCol,
+  CFormCheck,
+  CFormInput,
+  CRow,
+  CTable,
+  CTableBody,
+  CTableDataCell,
+  CTableHead,
+  CTableHeaderCell,
+  CTableRow,
+} from '@coreui/react'
 import NumericStepper from 'src/views/devices/NumericStepper'
 
 const MAIN_CHANNEL_COUNT = 8
@@ -39,10 +51,25 @@ const defaultExternalChannel = (i) => ({
  * AquariumLightControlSettingsSection, '*')` for exactly that reason -
  * see processTypeRegistry.js's own doc comment on what `'*'` means to
  * ProcessSettingsModal.jsx's handleSave.
+ *
+ * `settingsTabs` (AGENTS_TO_DO.md 2026-08-25 "cosmetic improvements") -
+ * this form had grown into one long flat scroll; ProcessSettingsModal.jsx
+ * reads this static property to split its popup into a "System" tab (its
+ * own Tabs/Message Casting Groups, unchanged) plus "Configuration"/
+ * "Messages"/"Main Channels"/"External Channels" here, passing which one
+ * is active via `activeSettingsTab` (the label lowercased) - this
+ * component stays mounted across every tab (including System) so `state`
+ * survives the round-trip, only choosing which quarter of its own JSX to
+ * render.
  */
-const AquariumLightControlSettingsSection = ({ process, groups, extraConfigRef }) => {
+const AquariumLightControlSettingsSection = ({ process, groups, extraConfigRef, activeSettingsTab }) => {
   const [state, setState] = useState(() => ({
-    messageGroupId: process.config.messageGroupId ?? null,
+    // `messageGroupIds` (2026-08-25, multi-select) - was a single
+    // `messageGroupId`; an already-saved single value migrates into a
+    // one-element array on load, no separate backfill needed.
+    messageGroupIds:
+      process.config.messageGroupIds ??
+      (process.config.messageGroupId != null ? [process.config.messageGroupId] : []),
     siestaEnabled: process.config.siestaEnabled ?? false,
     powerTolerancePercent: process.config.powerTolerancePercent ?? 5,
     powerErrorGraceSeconds: process.config.powerErrorGraceSeconds ?? 5,
@@ -62,6 +89,13 @@ const AquariumLightControlSettingsSection = ({ process, groups, extraConfigRef }
     extraConfigRef.current = next
   }
 
+  const toggleMessageGroup = (id) => {
+    const next = state.messageGroupIds.includes(id)
+      ? state.messageGroupIds.filter((existing) => existing !== id)
+      : [...state.messageGroupIds, id]
+    update({ messageGroupIds: next })
+  }
+
   const updateMainChannel = (i, patch) => {
     const next = state.mainChannels.map((c, idx) => (idx === i ? { ...c, ...patch } : c))
     update({ mainChannels: next })
@@ -76,172 +110,214 @@ const AquariumLightControlSettingsSection = ({ process, groups, extraConfigRef }
 
   return (
     <div className="mb-3">
-      <div className="text-body-secondary small mb-2">Aquarium lighting</div>
+      {activeSettingsTab === 'configuration' && (
+        <>
+          <div className="mb-3">
+            <div className="text-body-secondary small mb-1">Power check tuning</div>
+            <CRow className="g-3">
+              <CCol xs="auto">
+                <div className="text-body-secondary small">Tolerance %</div>
+                <NumericStepper
+                  value={state.powerTolerancePercent}
+                  step={1}
+                  min={0}
+                  max={100}
+                  editable
+                  onCommit={(v) => update({ powerTolerancePercent: v })}
+                />
+              </CCol>
+              <CCol xs="auto">
+                <div className="text-body-secondary small">Error grace (s)</div>
+                <NumericStepper
+                  value={state.powerErrorGraceSeconds}
+                  step={1}
+                  min={0}
+                  editable
+                  onCommit={(v) => update({ powerErrorGraceSeconds: v })}
+                />
+              </CCol>
+              <CCol xs="auto">
+                <div className="text-body-secondary small">Check interval (s)</div>
+                <NumericStepper
+                  value={state.powerCheckIntervalSeconds}
+                  step={1}
+                  min={1}
+                  editable
+                  onCommit={(v) => update({ powerCheckIntervalSeconds: v })}
+                />
+              </CCol>
+              <CCol xs="auto">
+                <div className="text-body-secondary small">Button idle timeout (min)</div>
+                <NumericStepper
+                  value={state.buttonIdleTimeoutMinutes}
+                  step={1}
+                  min={1}
+                  editable
+                  onCommit={(v) => update({ buttonIdleTimeoutMinutes: v })}
+                />
+              </CCol>
+            </CRow>
+          </div>
 
-      <div className="mb-3">
-        <div className="text-body-secondary small">React to message group (Warnings/Errors)</div>
-        <CFormSelect
-          size="sm"
-          value={state.messageGroupId ?? ''}
-          onChange={(e) =>
-            update({ messageGroupId: e.target.value === '' ? null : Number(e.target.value) })
-          }
-        >
-          <option value="">Not bound</option>
-          {groups.map((group) => (
-            <option key={group.id} value={group.id}>
-              {group.name}
-            </option>
-          ))}
-        </CFormSelect>
-      </div>
-
-      <div className="mb-3">
-        <div className="text-body-secondary small mb-1">Power check tuning</div>
-        <CRow className="g-3">
-          <CCol xs="auto">
-            <div className="text-body-secondary small">Tolerance %</div>
-            <NumericStepper
-              value={state.powerTolerancePercent}
-              step={1}
-              min={0}
-              max={100}
-              editable
-              onCommit={(v) => update({ powerTolerancePercent: v })}
+          {hasPlantChannel && (
+            <CFormCheck
+              className="mb-3"
+              label="Siesta"
+              checked={state.siestaEnabled}
+              onChange={(e) => update({ siestaEnabled: e.target.checked })}
             />
-          </CCol>
-          <CCol xs="auto">
-            <div className="text-body-secondary small">Error grace (s)</div>
-            <NumericStepper
-              value={state.powerErrorGraceSeconds}
-              step={1}
-              min={0}
-              editable
-              onCommit={(v) => update({ powerErrorGraceSeconds: v })}
-            />
-          </CCol>
-          <CCol xs="auto">
-            <div className="text-body-secondary small">Check interval (s)</div>
-            <NumericStepper
-              value={state.powerCheckIntervalSeconds}
-              step={1}
-              min={1}
-              editable
-              onCommit={(v) => update({ powerCheckIntervalSeconds: v })}
-            />
-          </CCol>
-          <CCol xs="auto">
-            <div className="text-body-secondary small">Button idle timeout (min)</div>
-            <NumericStepper
-              value={state.buttonIdleTimeoutMinutes}
-              step={1}
-              min={1}
-              editable
-              onCommit={(v) => update({ buttonIdleTimeoutMinutes: v })}
-            />
-          </CCol>
-        </CRow>
-      </div>
-
-      {hasPlantChannel && (
-        <CFormCheck
-          className="mb-3"
-          label="Siesta"
-          checked={state.siestaEnabled}
-          onChange={(e) => update({ siestaEnabled: e.target.checked })}
-        />
+          )}
+        </>
       )}
 
-      <div className="text-body-secondary small mb-1">Main channels (Watts)</div>
-      {state.mainChannels.map((channel, i) => (
-        <CRow key={i} className="align-items-center g-2 mb-2">
-          <CCol xs="2">
-            <CFormInput
-              size="sm"
-              value={channel.name}
-              onChange={(e) => updateMainChannel(i, { name: e.target.value })}
-            />
-          </CCol>
-          <CCol xs="auto">
-            <CFormInput
-              type="color"
-              size="sm"
-              style={{ width: '3rem', padding: '0.15rem' }}
-              value={channel.color}
-              onChange={(e) => updateMainChannel(i, { color: e.target.value })}
-            />
-          </CCol>
-          <CCol xs="auto">
-            <CFormCheck
-              label="Plant"
-              checked={channel.isPlant}
-              onChange={(e) => updateMainChannel(i, { isPlant: e.target.checked })}
-            />
-          </CCol>
-          <CCol xs="auto">
-            <div className="text-body-secondary small">Max power</div>
-            <NumericStepper
-              value={channel.maxPowerWatts}
-              step={0.5}
-              min={0}
-              editable
-              onCommit={(v) => updateMainChannel(i, { maxPowerWatts: v })}
-            />
-          </CCol>
-          <CCol xs="auto">
-            <CFormCheck
-              label="Enabled"
-              checked={channel.enabled}
-              onChange={(e) => updateMainChannel(i, { enabled: e.target.checked })}
-            />
-          </CCol>
-        </CRow>
-      ))}
+      {activeSettingsTab === 'messages' && (
+        <div className="mb-3">
+          <div className="text-body-secondary small mb-2">
+            React to message group (Warnings/Errors)
+          </div>
+          {groups.length === 0 ? (
+            <div className="text-body-secondary">Nothing here yet - add some in Settings.</div>
+          ) : (
+            groups.map((group) => (
+              <CFormCheck
+                key={group.id}
+                id={`aquarium-light-control-message-group-${group.id}`}
+                label={group.name}
+                checked={state.messageGroupIds.includes(group.id)}
+                onChange={() => toggleMessageGroup(group.id)}
+              />
+            ))
+          )}
+        </div>
+      )}
 
-      <div className="text-body-secondary small mb-1 mt-3">External (design) channels</div>
-      {state.externalChannels.map((channel, i) => (
-        <CRow key={i} className="align-items-center g-2 mb-2">
-          <CCol xs="2">
-            <CFormInput
-              size="sm"
-              value={channel.name}
-              onChange={(e) => updateExternalChannel(i, { name: e.target.value })}
-            />
-          </CCol>
-          <CCol xs="auto">
-            <CFormInput
-              type="color"
-              size="sm"
-              style={{ width: '3rem', padding: '0.15rem' }}
-              value={channel.color}
-              onChange={(e) => updateExternalChannel(i, { color: e.target.value })}
-            />
-          </CCol>
-          <CCol xs="auto">
-            <CFormCheck
-              label="Warning React"
-              checked={channel.warningReact}
-              onChange={(e) => updateExternalChannel(i, { warningReact: e.target.checked })}
-            />
-          </CCol>
-          <CCol xs="auto">
-            <CFormCheck
-              label="Error React"
-              checked={channel.errorReact}
-              onChange={(e) => updateExternalChannel(i, { errorReact: e.target.checked })}
-            />
-          </CCol>
-          <CCol xs="auto">
-            <CFormCheck
-              label="Enabled"
-              checked={channel.enabled}
-              onChange={(e) => updateExternalChannel(i, { enabled: e.target.checked })}
-            />
-          </CCol>
-        </CRow>
-      ))}
+      {activeSettingsTab === 'main channels' && (
+        <CTable hover responsive small>
+          <CTableHead>
+            <CTableRow>
+              <CTableHeaderCell></CTableHeaderCell>
+              <CTableHeaderCell>Name</CTableHeaderCell>
+              <CTableHeaderCell>Color</CTableHeaderCell>
+              <CTableHeaderCell></CTableHeaderCell>
+              <CTableHeaderCell>Max power</CTableHeaderCell>
+            </CTableRow>
+          </CTableHead>
+          <CTableBody>
+            {state.mainChannels.map((channel, i) => (
+              <CTableRow key={i}>
+                <CTableDataCell>
+                  <CFormCheck
+                    aria-label="Enabled"
+                    checked={channel.enabled}
+                    onChange={(e) => updateMainChannel(i, { enabled: e.target.checked })}
+                  />
+                </CTableDataCell>
+                <CTableDataCell>
+                  <CFormInput
+                    size="sm"
+                    value={channel.name}
+                    disabled={!channel.enabled}
+                    onChange={(e) => updateMainChannel(i, { name: e.target.value })}
+                  />
+                </CTableDataCell>
+                <CTableDataCell>
+                  <CFormInput
+                    type="color"
+                    size="sm"
+                    style={{ width: '3rem', padding: '0.15rem' }}
+                    value={channel.color}
+                    disabled={!channel.enabled}
+                    onChange={(e) => updateMainChannel(i, { color: e.target.value })}
+                  />
+                </CTableDataCell>
+                <CTableDataCell>
+                  <CButton
+                    size="sm"
+                    color={channel.isPlant ? 'warning' : 'secondary'}
+                    variant={channel.isPlant ? undefined : 'ghost'}
+                    disabled={!channel.enabled}
+                    onClick={() => updateMainChannel(i, { isPlant: !channel.isPlant })}
+                  >
+                    Plant
+                  </CButton>
+                </CTableDataCell>
+                <CTableDataCell>
+                  <NumericStepper
+                    value={channel.maxPowerWatts}
+                    step={0.5}
+                    min={0}
+                    editable
+                    disabled={!channel.enabled}
+                    onCommit={(v) => updateMainChannel(i, { maxPowerWatts: v })}
+                  />
+                </CTableDataCell>
+              </CTableRow>
+            ))}
+          </CTableBody>
+        </CTable>
+      )}
+
+      {activeSettingsTab === 'external channels' && (
+        <>
+          {state.externalChannels.map((channel, i) => (
+            <CRow key={i} className="align-items-center g-2 mb-2">
+              <CCol xs="auto">
+                <CFormCheck
+                  aria-label="Enabled"
+                  checked={channel.enabled}
+                  onChange={(e) => updateExternalChannel(i, { enabled: e.target.checked })}
+                />
+              </CCol>
+              <CCol xs="2">
+                <CFormInput
+                  size="sm"
+                  value={channel.name}
+                  disabled={!channel.enabled}
+                  onChange={(e) => updateExternalChannel(i, { name: e.target.value })}
+                />
+              </CCol>
+              <CCol xs="auto">
+                <CFormInput
+                  type="color"
+                  size="sm"
+                  style={{ width: '3rem', padding: '0.15rem' }}
+                  value={channel.color}
+                  disabled={!channel.enabled}
+                  onChange={(e) => updateExternalChannel(i, { color: e.target.value })}
+                />
+              </CCol>
+              <CCol xs="auto">
+                <CFormCheck
+                  label="Warning React"
+                  checked={channel.warningReact}
+                  disabled={!channel.enabled}
+                  onChange={(e) => updateExternalChannel(i, { warningReact: e.target.checked })}
+                />
+              </CCol>
+              <CCol xs="auto">
+                <CFormCheck
+                  label="Error React"
+                  checked={channel.errorReact}
+                  disabled={!channel.enabled}
+                  onChange={(e) => updateExternalChannel(i, { errorReact: e.target.checked })}
+                />
+              </CCol>
+            </CRow>
+          ))}
+        </>
+      )}
     </div>
   )
 }
+
+// Read by core's ProcessSettingsModal.jsx (section on "Settings tabs" in
+// its own doc comment) to split its popup into System/Configuration/
+// Messages/Main Channels/External Channels instead of one flat scroll.
+AquariumLightControlSettingsSection.settingsTabs = [
+  'Configuration',
+  'Messages',
+  'Main Channels',
+  'External Channels',
+]
 
 export default AquariumLightControlSettingsSection

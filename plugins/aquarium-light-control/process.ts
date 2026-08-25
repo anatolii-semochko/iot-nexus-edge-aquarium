@@ -82,7 +82,7 @@ export default function registerAquariumLightControl(
       panelHeartbeatDeviceId,
       mainChannels,
       externalChannels,
-      messageGroupId,
+      messageGroupIds,
       powerTolerancePercent,
       powerErrorGraceSeconds,
       buttonIdleTimeoutMinutes,
@@ -133,14 +133,21 @@ export default function registerAquariumLightControl(
     // --- 2. This process's own reactive WE condition (Config's own
     // message-group selection - "Блок вибору груп повідомленнь для
     // реакції на помилки") - single source of truth, reused below for
-    // both the panel buzzer and the external-channel blink reaction. ---
+    // both the panel buzzer and the external-channel blink reaction.
+    // `messageGroupIds` (AGENTS_TO_DO.md 2026-08-25 "cosmetic
+    // improvements" - multi-select, was a single `messageGroupId`) - ORs
+    // hasActiveError/hasActiveWarning across every selected group, so
+    // reacting to more than one group's own WEM state at once means
+    // "any of them", not "only the last one". ---
     let hasActiveError = false;
     let hasActiveWarning = false;
-    if (messageGroupId !== undefined && messageGroupId !== null) {
+    if (Array.isArray(messageGroupIds) && messageGroupIds.length > 0) {
       const groups = await apiClient.getMessageGroupsActiveState();
-      const group = groups.find((g: any) => g.id === messageGroupId);
-      hasActiveError = group?.hasActiveError ?? false;
-      hasActiveWarning = group?.hasActiveWarning ?? false;
+      for (const id of messageGroupIds) {
+        const group = groups.find((g: any) => g.id === id);
+        if (group?.hasActiveError) hasActiveError = true;
+        if (group?.hasActiveWarning) hasActiveWarning = true;
+      }
     }
     const weSignature = `${hasActiveError}:${hasActiveWarning}`;
 
