@@ -1,0 +1,5 @@
+{
+  "id": "device-event-counter",
+  "name": "Event counter",
+  "description": "Free-running counter, increments once per discrete UI event (e.g. a button press) - only change matters, read-only."
+}

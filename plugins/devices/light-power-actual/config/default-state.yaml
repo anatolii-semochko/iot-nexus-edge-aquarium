@@ -1,0 +1,6 @@
+# Initial value for a `backend: virtual` instance of this device type
+# (seeded into apps/device-service's Virtual Node Runtime via the
+# "initial.PowerActual" protocol property). "При ініціалізації
+# (включення) ноди (без команд) всі значення - 0" - the spec's own
+# stated default.
+PowerActual: 0.0

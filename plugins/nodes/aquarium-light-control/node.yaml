@@ -1,0 +1,20 @@
+nodeType: aquarium-light-control
+description: >
+  Aquarium lighting control node (AGENTS_TO_DO.md, 2026-08-23 "Node
+  Aquarium Light", `Node Aquarium Light.txt`) - STM32F103C8T6 ("Blue
+  Pill") + CAN transceiver, driving 8 main internal lighting channels
+  (PT4115 constant-current LED drivers + INA226 power monitors, target
+  power in Watts) and 4 external design channels (plain PWM, 0-100%, no
+  sensing). 20 light devices + heartbeat. First real AQUARIUM-domain
+  node (not a utility/monitoring node like control-node/weather-node) -
+  see AGENTS.md (aquarium) section 3's own "Target device list" vision.
+  Shares its own control process with `aquarium-light-control-panel`
+  (a separate physical node, its own CAN presence/heartbeat) - see that
+  node type's own docs.
+bus:
+  type: can
+supports:
+  - light-power-target
+  - light-power-actual
+  - light-dimmer
+  - heartbeat

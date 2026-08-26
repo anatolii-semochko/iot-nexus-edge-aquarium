@@ -1,0 +1,26 @@
+# Source of truth for this device type's EdgeX-facing shape. The copy
+# actually loaded by apps/device-service lives at
+# apps/device-service/res/profiles/NexusEdge-LightDimmer.yaml - there is
+# no provisioning flow yet that reads this file directly (AGENTS.md
+# section 7), so the two must be kept in sync by hand. Identical content.
+apiVersion: "v2"
+name: "NexusEdge-LightDimmer"
+manufacturer: "NexusEdge"
+model: "light-dimmer"
+labels:
+  - "actuator"
+description: "PWM output level for one external aquarium lighting channel, 0-100%"
+
+deviceResources:
+  - name: "Level"
+    isHidden: false
+    description: "Output level, 0-100% - changes immediately, no firmware ramp"
+    properties:
+      valueType: "Float32"
+      readWrite: "RW"
+      units: "%"
+      minimum: 0
+      maximum: 100
+      defaultValue: "0"
+
+deviceCommands: []

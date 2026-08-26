@@ -1,0 +1,36 @@
+# Source of truth for this device type's EdgeX-facing shape. The copy
+# actually loaded by apps/device-service lives at
+# apps/device-service/res/profiles/NexusEdge-EventCounter.yaml - there is
+# no provisioning flow yet that reads this file directly (AGENTS.md
+# section 7), so the two must be kept in sync by hand. Identical content.
+#
+# No `canId` attribute here (unlike ../heartbeat's own profile) - not
+# needed yet since every instance of this device type stays
+# `backend: virtual` for now. When one eventually goes physical, note
+# that `../heartbeat`'s own profile already has a confirmed latent
+# multi-instance conflict this same shape would inherit: canId baked
+# into ONE shared library-level profile file only works for a single
+# physical instance across the whole platform (see that profile's own
+# "single-instance-only caveat" comment) - weather-node's own heartbeat
+# would collide with control-node's if both ever went physical using
+# the shared ../heartbeat profile unmodified. Not fixed here either -
+# real design work (per-instance canId override, not a profile-level
+# constant) deserving its own pass, out of scope for this feature.
+name: "NexusEdge-EventCounter"
+manufacturer: "NexusEdge"
+model: "event-counter"
+labels:
+  - "sensor"
+description: >
+  Free-running Uint32 counter, incremented by firmware once per discrete
+  UI event - atomic device, one Uint32 value
+
+deviceResources:
+  - name: "Count"
+    isHidden: false
+    description: "Firmware-side counter, increments once per event"
+    properties:
+      valueType: "Uint32"
+      readWrite: "RW"
+
+deviceCommands: []

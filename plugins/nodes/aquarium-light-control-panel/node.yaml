@@ -1,0 +1,22 @@
+nodeType: aquarium-light-control-panel
+description: >
+  Aquarium lighting manual control panel (AGENTS_TO_DO.md, 2026-08-23
+  "Node Aquarium Light Control Panel", `Node Aquarium Light Control
+  Panel.txt`) - STM32F103C8T6 ("Blue Pill") + CAN transceiver, meant to
+  be mounted in the aquarium cabinet design for manual template
+  browsing/mute of `aquarium-light-control`'s own main lighting. Own
+  physical CAN presence/heartbeat (a separate board from
+  aquarium-light-control), but shares that node's own process - see
+  AGENTS_TO_DO.md's Q&A on that split. OLED display (2-line text,
+  process-composed), two buttons (firmware classifies short vs. long
+  press, reports via event counters - not raw held-state, so a fast
+  press between orchestrator ticks is never missed), one passive buzzer
+  (process-driven Warnings/Errors signal, reusing the platform's
+  existing alarmPolicy/soundOutput infrastructure).
+bus:
+  type: can
+supports:
+  - display
+  - event-counter
+  - passive-buzzer
+  - heartbeat
