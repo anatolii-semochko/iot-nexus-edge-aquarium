@@ -110,6 +110,7 @@ services:
       - "${API_PORT}:${API_PORT}"
     volumes:
       - api-avatars:${AVATAR_UPLOAD_DIR}
+      - api-system-stamps:${SYSTEM_STAMPS_DIR}
       - ./plugins:/workspace/plugins:ro
       # Service->Commands (AGENTS_TO_DO.md, 2026-08-30) - lets systemCommands.ts
       # call org.freedesktop.login1 (systemd-logind) on the HOST bus to
@@ -209,3 +210,4 @@ networks:
 volumes:
   postgres-data:
   api-avatars:
+  api-system-stamps:
