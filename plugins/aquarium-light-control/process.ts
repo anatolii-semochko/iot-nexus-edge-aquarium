@@ -249,8 +249,12 @@ export default function registerAquariumLightControl(
 
     // --- 5. Main channels - compute + write targets, check tolerance ---
     let totalPowerW = 0;
-    let siestaPowerW = 0;
-    let nonSiestaPowerW = 0;
+    // Plant-channel power, tracked separately from the rest - the
+    // grower's own signal for how much light the planted substrate is
+    // actually getting, independent of accent/display channels
+    // (`isPlant`, Main Channels settings table's own "Plant" toggle).
+    let plantPowerW = 0;
+    let nonPlantPowerW = 0;
     const errorEntries: { code: string; level: number; text: string }[] = [];
 
     for (let i = 0; i < mainChannels.length; i++) {
@@ -275,8 +279,8 @@ export default function registerAquariumLightControl(
       await apiClient.setDeviceAuto(channel.targetDeviceId, targetW);
 
       totalPowerW += targetW;
-      if (channel.isPlant) siestaPowerW += targetW;
-      else nonSiestaPowerW += targetW;
+      if (channel.isPlant) plantPowerW += targetW;
+      else nonPlantPowerW += targetW;
 
       if (channel.actualDeviceId === undefined) continue;
       const actualW = Number((await apiClient.getDevice(channel.actualDeviceId)).value);
@@ -339,7 +343,7 @@ export default function registerAquariumLightControl(
       const modeLabel = mode === "auto" ? "AUTO" : "MANUAL";
       const templateLabel = activeTemplate?.name ?? (mode === "manual" ? "OFF" : "-");
       let line1 = `${modeLabel} ${templateLabel}`;
-      let line2 = `${totalPowerW.toFixed(1)}W (S:${siestaPowerW.toFixed(1)} N:${nonSiestaPowerW.toFixed(1)})`;
+      let line2 = `${totalPowerW.toFixed(1)}W (P:${plantPowerW.toFixed(1)} N:${nonPlantPowerW.toFixed(1)})`;
 
       if (hasActiveError || hasActiveWarning) {
         const ticker = `${hasActiveError ? "ERROR" : "WARNING"} - ${errorEntries.map((e) => e.text).join("  ")}   `;
@@ -361,8 +365,8 @@ export default function registerAquariumLightControl(
       mode,
       templateName: activeTemplate?.name ?? null,
       totalPowerW,
-      siestaPowerW,
-      nonSiestaPowerW,
+      plantPowerW,
+      nonPlantPowerW,
     });
   });
 }

@@ -328,7 +328,7 @@ from the process's own `mainChannels` config).
 `AquariumLightControlSettingsSection.jsx` - the Settings-popup section,
 using core's `EXTRA_CONFIG_FIELD[kind] === '*'` sentinel (section 71)
 since this section stages SEVERAL top-level config fields at once
-(`messageGroupId`, `siestaEnabled`, `powerTolerancePercent`,
+(`messageGroupId`, `powerTolerancePercent`,
 `powerErrorGraceSeconds`, `powerCheckIntervalSeconds`,
 `buttonIdleTimeoutMinutes`, `mainChannels`, `externalChannels`), unlike
 every other kind's single nested field.

@@ -36,12 +36,18 @@ const defaultExternalChannel = (i) => ({
 /**
  * "Config процесу" (Node Aquarium Light.txt, items 1-5) for the
  * "aquarium-light-control" process kind - message-group reaction (item
- * 2), 8-channel main lighting form (item 3), Siesta toggle (item 4,
- * visible only when at least one main channel has `isPlant` set - the
- * spec's own "видимий, якщо є канали Plant"), 4-channel external
+ * 2), 8-channel main lighting form (item 3), 4-channel external
  * lighting form (item 5), and the power-check tuning group (tolerance/
  * grace/interval - AGENTS_TO_DO.md's own Q&A, all three confirmed
- * configurable with computed defaults).
+ * configurable with computed defaults). The Siesta toggle (former item 4)
+ * was removed 2026-08-31 at the user's own request - it manipulated each
+ * channel's own spectrum ratio, which turned out to be the wrong
+ * approach; a future Siesta will instead be a whole-spectrum power dip
+ * scenario inside the (not yet built) Time-Level template editor. The
+ * per-channel `isPlant` flag (Main Channels table's own "Plant" toggle)
+ * was NOT part of that removal - it stays, and is used to track how much
+ * power is going to the planted substrate specifically (see
+ * `plantPowerW`/`nonPlantPowerW` in process.ts's own setMetrics call).
  *
  * Staged locally exactly like nexus-edge core's own WeatherZonesSection/
  * AnnunciatorSlotsSection (both registered into processTypeRegistry.js's
@@ -70,7 +76,6 @@ const AquariumLightControlSettingsSection = ({ process, groups, extraConfigRef, 
     messageGroupIds:
       process.config.messageGroupIds ??
       (process.config.messageGroupId != null ? [process.config.messageGroupId] : []),
-    siestaEnabled: process.config.siestaEnabled ?? false,
     powerTolerancePercent: process.config.powerTolerancePercent ?? 5,
     powerErrorGraceSeconds: process.config.powerErrorGraceSeconds ?? 5,
     powerCheckIntervalSeconds: process.config.powerCheckIntervalSeconds ?? 5,
@@ -105,8 +110,6 @@ const AquariumLightControlSettingsSection = ({ process, groups, extraConfigRef, 
     const next = state.externalChannels.map((c, idx) => (idx === i ? { ...c, ...patch } : c))
     update({ externalChannels: next })
   }
-
-  const hasPlantChannel = state.mainChannels.some((c) => c.isPlant)
 
   return (
     <div className="mb-3">
@@ -158,15 +161,6 @@ const AquariumLightControlSettingsSection = ({ process, groups, extraConfigRef, 
               </CCol>
             </CRow>
           </div>
-
-          {hasPlantChannel && (
-            <CFormCheck
-              className="mb-3"
-              label="Siesta"
-              checked={state.siestaEnabled}
-              onChange={(e) => update({ siestaEnabled: e.target.checked })}
-            />
-          )}
         </>
       )}
 

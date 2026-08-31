@@ -39,21 +39,21 @@ const ControlTab = ({ process }) => {
         </div>
       </CCol>
       <CCol xs="auto" className="text-center">
+        <div className="text-body-secondary small">Plant power</div>
+        <div style={{ fontSize: '1.5rem', fontWeight: 600, lineHeight: 1.6 }}>
+          {metrics.plantPowerW !== undefined ? `${metrics.plantPowerW.toFixed(1)}W` : '-'}
+        </div>
+      </CCol>
+      <CCol xs="auto" className="text-center">
         <div className="text-body-secondary small">Total power</div>
         <div style={{ fontSize: '1.5rem', fontWeight: 600, lineHeight: 1.6 }}>
           {metrics.totalPowerW !== undefined ? `${metrics.totalPowerW.toFixed(1)}W` : '-'}
         </div>
       </CCol>
       <CCol xs="auto" className="text-center">
-        <div className="text-body-secondary small">Siesta power</div>
+        <div className="text-body-secondary small">Non-plant power</div>
         <div style={{ fontSize: '1.5rem', fontWeight: 600, lineHeight: 1.6 }}>
-          {metrics.siestaPowerW !== undefined ? `${metrics.siestaPowerW.toFixed(1)}W` : '-'}
-        </div>
-      </CCol>
-      <CCol xs="auto" className="text-center">
-        <div className="text-body-secondary small">Non-siesta power</div>
-        <div style={{ fontSize: '1.5rem', fontWeight: 600, lineHeight: 1.6 }}>
-          {metrics.nonSiestaPowerW !== undefined ? `${metrics.nonSiestaPowerW.toFixed(1)}W` : '-'}
+          {metrics.nonPlantPowerW !== undefined ? `${metrics.nonPlantPowerW.toFixed(1)}W` : '-'}
         </div>
       </CCol>
     </CRow>

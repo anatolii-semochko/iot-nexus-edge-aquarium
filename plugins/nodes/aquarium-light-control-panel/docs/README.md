@@ -57,8 +57,8 @@ and the platform's normal alarm/message-level policy.
 
 **Display** (two lines):
 - No active Warning/Error - line 1: `AUTO`/`MANUAL` + current template
-  name (or `OFF`/`-`); line 2: total power, Siesta-channel power, and
-  non-Siesta-channel power, all in Watts.
+  name (or `OFF`/`-`); line 2: total power, Plant-channel power, and
+  non-Plant-channel power, all in Watts.
 - Active Warning/Error - line 1 unchanged; line 2 becomes a scrolling
   ticker of the active message text(s).
 

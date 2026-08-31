@@ -182,7 +182,6 @@ SELECT
     'button2ShortCounterDeviceId', (SELECT id FROM devices WHERE edgex_device_name = 'aquarium-light-panel-button2-short'),
     'button2LongCounterDeviceId', (SELECT id FROM devices WHERE edgex_device_name = 'aquarium-light-panel-button2-long'),
     'messageGroupId', NULL,
-    'siestaEnabled', false,
     'powerTolerancePercent', 5,
     'powerErrorGraceSeconds', 5,
     'powerCheckIntervalSeconds', 5,

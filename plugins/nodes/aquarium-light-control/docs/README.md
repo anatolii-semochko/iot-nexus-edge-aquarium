@@ -45,11 +45,10 @@ external-channel dimmer (%) + 1x heartbeat.
 
 - **Main channels** are the aquarium's real lighting - what a Template
   (see below) actually sets. A channel can be flagged **Plant**, meaning
-  it drives a specialized grow-light LED string; Plant channels are the
-  ones affected by **Siesta** (a midday pause in a channel's own level,
-  meant to split the active photosynthesis phase in two and slow algae
-  growth - not implemented in the control logic yet, only the flag and
-  its visibility rule exist so far).
+  it drives a specialized grow-light LED string over the planted
+  substrate; the process tracks Plant-channel power separately from the
+  rest (`plantPowerW`/`nonPlantPowerW`, see "Process detail" below), so
+  the grower can see how much light the aquascape itself is getting.
 - **External channels** carry no schedule of their own - they normally
   sit idle and only react to Warning/Error conditions (see below).
 
@@ -62,8 +61,7 @@ The shared process's Settings popup is organized into tabs: **System**
 - **Configuration** - power-check tuning (tolerance %, error grace
   period in seconds, check interval in seconds - see "Power-error
   detection" below), button idle timeout in minutes (how long the panel
-  can sit in Manual before auto-reverting to Auto), and a **Siesta**
-  toggle (only shown once at least one main channel is marked Plant).
+  can sit in Manual before auto-reverting to Auto).
 - **Messages** - which message group(s) this process reacts to. Their
   combined Warning/Error state drives both the external-channel blink
   reaction and the panel's buzzer.
@@ -90,7 +88,7 @@ LED driver, a blown fuse, or a miswired channel.
 ## Process detail (Processes page, expandable row)
 
 - **Control** - current mode (AUTO/MANUAL), current template name, and
-  live power totals (overall, Siesta channels, non-Siesta channels).
+  live power totals (overall, Plant channels, non-Plant channels).
 - **Programs** - placeholder. The daily light-schedule engine (the
   minute-by-channel "ADLT" table simulating a natural day) is a
   separate, not-yet-built task. Until it exists, AUTO mode simply holds
