@@ -1788,3 +1788,23 @@ own Light Profiles/Power Curves tables (which route through the same
 component for their own process's Type cell) - "source" now shows
 everywhere "link" used to, still opens the correct Library deep link
 in a new tab. No console errors.
+
+**Added an icon to each of the panel's own 4 tab title-links**
+(`AquariumLightControlPanel.jsx`, 2026-09-07) - Control ->
+`cilSpeedometer`, Programs -> `cilCalendar`, Light Profiles ->
+`cilLightbulb`, Power Curves -> `cilEqualizer` (semantic match: the
+curve editor component itself is named `EqualizerEditor`). All four
+from `@coreui/icons`' free set, rendered via `<CIcon>` from
+`@coreui/icons-react` placed before each `<CTab>`'s own label text.
+`cilSpeedometer` is also already used for the top-level sidebar's own
+"Dashboard" nav item (`_nav.jsx`) - a deliberate, harmless reuse since
+the two never appear together on screen. Vertical centering used this
+project's already-established `align-middle` convention (documented in
+`IconButton.jsx`'s own doc comment, also applied in
+`ResetFiltersButton.jsx`/`NotificationCenterModal.jsx`) - `className="me-2
+align-middle"` on the bare `<CIcon>` itself, no flex wrapper, so the
+tab's own height still comes from line-height like every sibling tab.
+Live-verified by zooming into the tab bar in the browser across all
+four tabs (both the active/blue and inactive states) - every icon sits
+level with its label's text, no baseline offset. No layout regression
+on the surrounding row (Actions column, Status/Power columns untouched).

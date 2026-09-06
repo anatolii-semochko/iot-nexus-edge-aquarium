@@ -1,5 +1,7 @@
 import React, { useEffect, useState } from 'react'
 import { CBadge, CCol, CRow, CTab, CTabList, CTabs } from '@coreui/react'
+import CIcon from '@coreui/icons-react'
+import { cilCalendar, cilEqualizer, cilLightbulb, cilSpeedometer } from '@coreui/icons'
 import { request } from 'src/api/client'
 import { useProcessLiveState } from 'src/api/useLiveProcess'
 import AquariumLightControlTemplatesTab from './AquariumLightControlTemplatesTab'
@@ -7,10 +9,10 @@ import AquariumLightControlPowerCurvesTab from './AquariumLightControlPowerCurve
 import AquariumLightControlProgramsTab from './AquariumLightControlProgramsTab'
 
 const TABS = [
-  { key: 'control', label: 'Control' },
-  { key: 'programs', label: 'Programs' },
-  { key: 'templates', label: 'Light Profiles' },
-  { key: 'power-curves', label: 'Power Curves' },
+  { key: 'control', label: 'Control', icon: cilSpeedometer },
+  { key: 'programs', label: 'Programs', icon: cilCalendar },
+  { key: 'templates', label: 'Light Profiles', icon: cilLightbulb },
+  { key: 'power-curves', label: 'Power Curves', icon: cilEqualizer },
 ]
 
 // "1. Control" (Node Aquarium Light.txt) - mode/template/power totals,
@@ -121,6 +123,7 @@ const AquariumLightControlPanel = ({ process }) => {
         <CTabList variant="tabs" className="mb-3">
           {TABS.map((tab) => (
             <CTab key={tab.key} itemKey={tab.key}>
+              <CIcon icon={tab.icon} className="me-2 align-middle" />
               {tab.label}
             </CTab>
           ))}
