@@ -30,6 +30,8 @@ import { BORDER_GREY } from './theme'
 // same borderGrey as the rest of these forms, not a separate gray.
 const channelRangeStyle = (color, percent) => ({
   background: `linear-gradient(to right, ${color} 0%, ${color} ${percent}%, ${BORDER_GREY} ${percent}%, ${BORDER_GREY} 100%)`,
+  borderRadius: '1rem',
+  height: '1rem'
 })
 
 // `channel_spectrum[i]` is stored as "% of the profile's own

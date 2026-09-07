@@ -68,7 +68,16 @@ const AquariumLightProfilePreview = ({ channelWatts, mainChannels }) => {
   const color = `rgb(${Math.round((1 - productR) * 255)}, ${Math.round((1 - productG) * 255)}, ${Math.round((1 - productB) * 255)})`
 
   return (
-    <div style={{ width: 200, height: 30, background: '#000', border: `1px solid ${BORDER_GREY}` }}>
+    <div
+      style={{
+        width: 200,
+        height: 30,
+        background: '#000',
+        border: `1px solid ${BORDER_GREY}`,
+        borderRadius: 4,
+        overflow: 'hidden',
+      }}
+    >
       <div style={{ width: '100%', height: '100%', background: color }} />
     </div>
   )

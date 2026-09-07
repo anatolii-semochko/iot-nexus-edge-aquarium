@@ -73,7 +73,7 @@ const AquariumProgramPreview = ({ periods, curve, mainChannels, profilesById, ma
   const curveTop = bandHeight
   const height = bandHeight + curveHeight
 
-  if (!curve) return <div style={{ width, height, background: '#000' }} />
+  if (!curve) return <div style={{ width, height, background: '#000', borderRadius: 4, overflow: 'hidden' }} />
 
   const sortedPoints = [...curve.points].sort((a, b) => a.minute - b.minute)
   const sortedPeriods = [...periods].sort((a, b) => a.start - b.start)
@@ -160,7 +160,12 @@ const AquariumProgramPreview = ({ periods, curve, mainChannels, profilesById, ma
   fillPath += ` L ${width},${curveTop + curveHeight} L 0,${curveTop + curveHeight} Z`
 
   return (
-    <svg width={width} height={height} viewBox={`0 0 ${width} ${height}`} style={{ background: '#000', display: 'block' }}>
+    <svg
+      width={width}
+      height={height}
+      viewBox={`0 0 ${width} ${height}`}
+      style={{ background: '#000', display: 'block', borderRadius: 4, overflow: 'hidden' }}
+    >
       <defs>
         <linearGradient id={gradientId} x1="0" x2="1" y1="0" y2="0">
           {gradientStops.map((s, i) => (

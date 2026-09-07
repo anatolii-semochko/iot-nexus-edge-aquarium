@@ -2765,3 +2765,39 @@ own Raw-mode diagram - every rising and falling edge now shows a
 clean vertical line touching the zero baseline, matching the internal
 risers' own look exactly. No console errors after a full reload;
 nothing was edited or saved.
+
+**Added rounded corners to the three row-level template previews and
+the Light Profile channel sliders** (2026-09-10) - "Додай радіуси до:
+1. Три малі стрічкові прев'ю в таблицях темплейтів 2. Регулятори
+потужності каналу в Light Profile формі." Four elements, four small
+edits, same `4px`-ish radius convention as the earlier "00:00" label
+fix (`rounded-1`/`--cui-border-radius-sm`):
+1. `AquariumLightProfilePreview.jsx` - `borderRadius: 4` +
+   `overflow: 'hidden'` on the outer bordered `<div>`, so the inner
+   solid-color fill div clips to the rounded shape instead of poking
+   square corners out past it.
+2. `AquariumPowerCurvePreview.jsx` - same `borderRadius: 4` +
+   `overflow: 'hidden'` added to the existing bordered `<svg>`'s own
+   style object.
+3. `AquariumProgramPreview.jsx` - same on both the "no curve" fallback
+   `<div>` and the main `<svg>` (this one has no border, unlike the
+   other two - left that as-is, only added the radius/clip).
+4. `AquariumLightControlTemplatesTab.jsx`'s own `channelRangeStyle`
+   (the per-channel regulator sliders' "left-of-thumb fill" gradient
+   helper) - added `borderRadius: '1rem'` to the same style object the
+   linear-gradient background already lives on. Bootstrap's own
+   `.form-range` apparently doesn't carry through its usual track
+   radius when the fill comes from a custom inline `background`
+   (confirmed live - the sliders rendered with hard square corners
+   before this change), so the radius needs to be set explicitly
+   alongside the gradient, on the same object, for the visible colored
+   bar to actually clip to a pill shape.
+Live-verified all four: zoomed screenshots of the three preview tables
+(Light Profiles/Power Curves/Programs) all show softly rounded corners
+where they were hard squares before; the channel sliders in an
+expanded Light Profile row (`Blue Sky`) show a clean pill-shaped fill
+end-to-end, confirmed by direct before/after comparison of the same
+zoomed region. No console errors after a full reload; nothing was
+edited or saved (fresh `/light-templates` fetch confirms `Blue Sky`'s
+own `base_power_watts` is still `50`, matching its own row display,
+Cancel discarded the test drag).
