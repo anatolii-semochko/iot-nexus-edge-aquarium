@@ -122,7 +122,7 @@ const AquariumPowerCurvePreview = ({ curve, maxPower }) => {
             в'ювері"), matching CurveViewer's own black-background
             palette. */}
         <path d={`${fillPath} L ${width},${height} L 0,${height} Z`} fill="#fff" fillOpacity={0.15} stroke="none" />
-        <path d={strokePath} fill="none" stroke="#fff" strokeWidth={1.5} strokeOpacity={0.85} />
+        <path d={strokePath} fill="none" stroke="red" strokeWidth={1.5} strokeOpacity={0.85} />
       </g>
     </svg>
   )

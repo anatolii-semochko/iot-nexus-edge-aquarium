@@ -329,16 +329,19 @@ const computeProgramMetrics = (periods, curve, mainChannels, profilesById) => {
 //    2026-09-07 - "Біла жирна лінія рівня потужності на нульовій
 //    позначці не повинна відображатися"), duplicated here rather than
 //    shared since each tab's diagram is meant to stand alone.
-// 3. Solid 2px red vertical lines at period boundaries (2026-09-07 -
+// 3. Solid 2px vertical lines at period boundaries (2026-09-07 -
 //    replaced the original dashed white lines, both for visibility
 //    against the colored band and to read unambiguously as "a boundary",
-//    not just another gridline).
+//    not just another gridline; originally red, swapped to blue in a
+//    2026-09-10 color experiment alongside the curve line itself
+//    swapping from white to red - see that round's own comment on the
+//    curve stroke below).
 //
 // Grid (2026-09-07) matches AquariumLightControlPowerCurvesTab.jsx's own
 // CurveViewer exactly - a 2-hour-spaced vertical grid (major every 6h,
 // minor every 2h, both labeled) plus a zero baseline, with hour labels
 // living in their own strip below the zero line rather than overlapping
-// the chart content. Both the gridlines and the red period-boundary
+// the chart content. Both the gridlines and the period-boundary
 // lines stop at `curveTop` (2026-09-07 - "роздільчі лінії повинні
 // закінчуватися зверху ДО ГРАДАЦІЇ") rather than running through the
 // gradient band, so the band stays a clean, uninterrupted color area
@@ -584,14 +587,14 @@ const ProgramDiagram = ({ periods, curve, mainChannels, profilesById, hoveredInd
   // `preserveAspectRatio="none"` scales X and Y independently, so a
   // vertical line's own on-screen thickness (purely an X-axis quantity)
   // grows with zoom even though its `strokeWidth` (in viewBox user
-  // units) never changes - at high zoom the red period-boundary lines
-  // got wide enough to visually merge back together, defeating the
+  // units) never changes - at high zoom the period-boundary lines got
+  // wide enough to visually merge back together, defeating the
   // whole point of zooming in to tell them apart (AGENTS_TO_DO.md
   // 2026-09-08). Dividing by the current X scale converts a target
   // on-screen pixel width back into the user-unit value that will
   // render at exactly that many screen pixels regardless of zoom.
   const xScale = svgWidthPx / width
-  const redLineStrokeWidth = 2 / xScale
+  const periodLineStrokeWidth = 2 / xScale
 
   return (
     <div ref={containerRef} className="mb-1" style={{ width: '100%', overflowX: 'auto' }} title="Scroll to pan, Ctrl+Scroll to zoom">
@@ -670,13 +673,18 @@ const ProgramDiagram = ({ periods, curve, mainChannels, profilesById, hoveredInd
             y1={curveTop}
             x2={x(p.start)}
             y2={plotHeight}
-            stroke="var(--cui-danger, red)"
-            strokeWidth={redLineStrokeWidth}
+            // Blue, swapped from red in the same 2026-09-10 color
+            // experiment that moved the curve line itself from white to
+            // red (AGENTS_TO_DO.md - "колір білої жирної кривої
+            // потужності на червоний... червоні розділові смуги між
+            // періодами на сині").
+            stroke="var(--cui-info, blue)"
+            strokeWidth={periodLineStrokeWidth}
           />
         ))}
         <g clipPath={`url(#${clipId})`}>
           <path d={fillPath} fill="#fff" fillOpacity={0.15} stroke="none" />
-          <path d={strokePath} fill="none" stroke="#fff" strokeWidth={2} strokeOpacity={0.85} />
+          <path d={strokePath} fill="none" stroke="red" strokeWidth={2} strokeOpacity={0.85} />
         </g>
         {/* Hovering a period row below highlights its own stretch of the
             diagram - "замалювати жовтим напівпрозорим кольором блок,

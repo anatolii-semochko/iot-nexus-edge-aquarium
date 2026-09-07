@@ -2543,3 +2543,28 @@ at 30-min step (the originally reported repro) shows the same full
 fill, verified both via screenshot and by re-checking that no
 degenerate segments remain. No console errors after a full reload;
 nothing was edited or saved.
+
+**Color experiment: curve line white -> red everywhere, Programs'
+period-divider lines red -> blue** (2026-09-10) - "Змінюємо всюди
+колір білої жирної кривої потужності на червоний (на всіх пров'ю).
+На діаграмі Programs замінюємо червоні розділові смуги між періодами
+на сині." Straight color swaps, hardcoded (not theme variables) same
+as the rest of these fixed-black diagrams: the curve's own `stroke`
+changed from `#fff` to plain `red` in all four places that draw it -
+`ProgramDiagram`, `CurveViewer`, `AquariumProgramPreview`,
+`AquariumPowerCurvePreview` - leaving the under-curve fill, grid, and
+labels untouched (only the line itself was in scope). `ProgramDiagram`'s
+period-boundary vertical lines switched from `var(--cui-danger, red)`
+to `var(--cui-info, blue)`; the zoom-invariant width variable backing
+them was renamed `redLineStrokeWidth` -> `periodLineStrokeWidth` since
+it no longer matches its own name, and the file's own historical
+overview comment (which described these lines as red, written
+2026-09-07 before this round existed) got a short addendum noting the
+swap rather than being silently left stale. `EqualizerEditor`'s own
+monochrome-white bars (a separate control, not "the curve") and the
+grid/label colors were deliberately left alone - out of scope for this
+request. Live-verified across every surface: Programs' row previews
+and its "test" program's own big diagram (red curve, blue period
+lines); Power Curves' row previews and its "Test" curve's own Viewer
+(red curve). No console errors after a full reload; nothing was
+edited or saved.

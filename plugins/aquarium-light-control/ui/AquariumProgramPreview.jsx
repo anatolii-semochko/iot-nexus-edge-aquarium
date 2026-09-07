@@ -178,7 +178,7 @@ const AquariumProgramPreview = ({ periods, curve, mainChannels, profilesById, ma
             2026-09-10 - "додай заливку під кривою в малому прев'ю
             програми"). */}
         <path d={fillPath} fill="#fff" fillOpacity={0.15} stroke="none" />
-        <path d={strokePath} fill="none" stroke="#fff" strokeWidth={1} />
+        <path d={strokePath} fill="none" stroke="red" strokeWidth={1} />
       </g>
     </svg>
   )

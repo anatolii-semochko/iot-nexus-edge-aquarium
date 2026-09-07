@@ -292,7 +292,7 @@ const CurveViewer = ({ points, stepMinutes, maxPower }) => {
         {/* White, bold - not the theme primary color (AGENTS_TO_DO.md
             2026-09-10 - "криву робимо білою жирною"), matching
             ProgramDiagram's own curve line exactly. */}
-        <path d={strokePath} fill="none" stroke="#fff" strokeWidth={2} strokeOpacity={0.85} />
+        <path d={strokePath} fill="none" stroke="red" strokeWidth={2} strokeOpacity={0.85} />
       </g>
     </svg>
   )
