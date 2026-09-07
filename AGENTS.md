@@ -2568,3 +2568,29 @@ and its "test" program's own big diagram (red curve, blue period
 lines); Power Curves' row previews and its "Test" curve's own Viewer
 (red curve). No console errors after a full reload; nothing was
 edited or saved.
+
+**Added a 1min step to Power Curves** (2026-09-10) - "Додай до кроків
+Power Curves крок 1хв. Не забудь за адаптацію кроків часової сітки."
+`STEP_OPTIONS` gained `1` at the front (`[1, 5, 10, 15, 20, 30, 60]`);
+`generateGrid`/`resampleToGrid` already worked generically for any
+step dividing 1440 evenly, so no changes needed there. Checked
+`EqualizerEditor`'s own adaptive axis-label logic
+(`labelIntervalMinutes`, AGENTS_TO_DO.md 2026-09-04) against the new
+step specifically because it was called out - it already generalizes
+correctly with zero code changes: `15` (the finest candidate in its
+own list) is still the first one that clears `minLabelSpacing` at
+step 1 (15 bars x 21px = 315px, well past the 40px floor), so a 1min
+curve gets one label every 15 minutes rather than one per bar, same
+as it already did for the previous finest step (5min). Updated three
+comments that quoted the OLD documented maximum (`24*60/5=288`
+segments) to note the new one (`24*60/1=1440`) without altering the
+original quoted user request they were built around. Live-verified:
+switched "Default" (a 15min/96-point curve) to 1min live - Viewer
+renders a clean staircase (each old 15min segment holding flat across
+its new sixteen 1min sub-segments, exactly matching `resampleToGrid`'s
+own step-function resampling), gridlines/labels unaffected; Editor
+mode renders all 1440 bars, scrolls smoothly, and labels every 15
+minutes with no overlap, confirmed by scrolling to the 08:00-09:00
+region and reading the axis. Cancelled the test edit, confirmed via a
+fresh `/power-curves` fetch that "Default" still has `step_minutes:
+15` and 96 points. No console errors after a full reload.

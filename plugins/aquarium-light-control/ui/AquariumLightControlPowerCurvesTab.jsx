@@ -20,7 +20,7 @@ import ConfirmDeleteButton from './ConfirmDeleteButton'
 import DefaultToggle from './DefaultToggle'
 import AquariumPowerCurvePreview from './AquariumPowerCurvePreview'
 
-const STEP_OPTIONS = [5, 10, 15, 20, 30, 60]
+const STEP_OPTIONS = [1, 5, 10, 15, 20, 30, 60]
 const MINUTES_PER_DAY = 1440
 // Shared by CurveViewer and EqualizerEditor so the two chart modes
 // always render at exactly the same total pixel height - without this,
@@ -302,8 +302,9 @@ const CurveViewer = ({ points, stepMinutes, maxPower }) => {
 // мати можливість кожну точку тягнути вверх-вниз, як на еквалайзері" /
 // "еквалайзер-редактор в широкому блоці з горизонтальним скролінгом в
 // парент блоці") - fixed-width bars (not percentage/viewBox-scaled like
-// the viewer - at up to 288 bars this is meant to overflow and scroll,
-// not compress to fit), one drag target per segment. Vertical drag range
+// the viewer - at up to 1440 bars (the 1min step, AGENTS_TO_DO.md
+// 2026-09-10) this is meant to overflow and scroll, not compress to
+// fit), one drag target per segment. Vertical drag range
 // is 0..maxPower, `maxPower` fixed (not auto-scaled to current data) so
 // the scale doesn't shift under the user's cursor mid-drag - the sum of
 // every enabled main channel's own `maxPowerWatts` (the system's real
@@ -315,7 +316,7 @@ const CurveViewer = ({ points, stepMinutes, maxPower }) => {
 // own viewBox unit width; CSS width is `max(100%, naturalWidth px)` -
 // whichever is larger wins, so a coarse step (few wide bars, e.g. 60min
 // -> 24 bars) stretches to fill the row, while a fine step (many bars,
-// e.g. 5min -> 288 bars) keeps its natural pixel width and scrolls
+// e.g. 1min -> 1440 bars) keeps its natural pixel width and scrolls
 // inside the wrapping `overflow-x: auto` div instead of inflating it.
 // `preserveAspectRatio="none"` lets that horizontal scale apply
 // independently of the (always 1:1) vertical scale, so drag math stays
@@ -339,7 +340,11 @@ const EqualizerEditor = ({ points, stepMinutes, maxPower, onChange, onDragChange
   // string needs), while a fine 5-15min step has bars to spare and gets
   // MORE labels than just the hour marks (e.g. 5min -> every 15min).
   // `candidate % stepMinutes === 0` keeps every label aligned exactly on
-  // a real grid point.
+  // a real grid point. Already generalizes correctly to the 1min step
+  // added 2026-09-10 ("не забудь за адаптацію кроків часової сітки")
+  // with no changes needed here - `15` is still the first candidate that
+  // clears `minLabelSpacing` (15 bars x 21px = 315px), so a 1min curve
+  // still gets one label every 15 minutes rather than one per bar.
   const minLabelSpacing = 40
   const labelIntervalMinutes =
     [15, 30, 60, 120, 240].find(
@@ -446,8 +451,10 @@ const draftFromRow = (c) => ({
 // on the Dashboard later, so this one gets real design attention rather
 // than a bare CRUD form. Points are a fixed-size, evenly-spaced array
 // (`length === 1440/stepMinutes`, "Максимум 24*60/5=288 відрізків.
-// Мінімум - 24" - the user's own words) - an equalizer's worth of bands,
-// not arbitrary freeform points. Changing the step resamples the curve
+// Мінімум - 24" - the user's own words, though the max grew to
+// 24*60/1=1440 once a 1min step was added, AGENTS_TO_DO.md 2026-09-10
+// - "Додай до кроків Power Curves крок 1хв") - an equalizer's worth of
+// bands, not arbitrary freeform points. Changing the step resamples the curve
 // via `resampleToGrid` (reads the OLD data as a step function, samples
 // it onto the new grid) - existing shape survives a resolution change.
 //
