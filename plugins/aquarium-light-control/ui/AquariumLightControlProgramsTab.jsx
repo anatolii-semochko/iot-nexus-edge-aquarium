@@ -1,4 +1,4 @@
-import React, { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import React, { useEffect, useId, useMemo, useRef, useState } from 'react'
 import {
   CAlert,
   CButton,
@@ -31,16 +31,26 @@ const MINUTES_PER_DAY = 1440
 // before save" precedent as this project's own Power Curves tab
 // (`mode: 'viewer'/'editor'`).
 const STEP_OPTIONS = [1, 2, 5, 10, 15, 20, 30, 60]
-// Ctrl(/Cmd)+Scroll to zoom the diagram, plain Scroll to pan it -
-// AGENTS_TO_DO.md 2026-09-07 ("хотів би мати горизонтальний
-// скролінг... якщо я вибираю крок 1хв я візуально не відділяю сусідні
-// червоні лінії"). Ctrl/Cmd is the standard modifier for this exact
-// interaction (Google Maps, Figma, image viewers all use it) precisely
-// because plain scroll is reserved for panning - it's also what a
-// trackpad's own pinch-zoom gesture already reports as `ctrlKey: true`
-// on its synthetic wheel events, so this one binding covers both mouse
-// wheel and trackpad pinch for free.
-const DIAGRAM_MAX_ZOOM = 20
+// A discrete zoom selector, not the continuous Ctrl+Scroll gesture this
+// diagram had before (AGENTS_TO_DO.md 2026-09-10 - "У нас погано
+// зумиться діаграма Program. Вона розтягується разом з текстами і
+// товщиною вертикальних ліній"): the old approach rendered the SVG's
+// own viewBox at a FIXED abstract width (600) then stretched it to a
+// variable CSS pixel width via `preserveAspectRatio="none"`, so every
+// stroke width and font size specified in that abstract coordinate
+// space grew (unevenly - X and Y scaled independently) as zoom
+// increased, and only the period-boundary lines had a manual per-
+// element correction for it. The new approach removes the abstract/
+// stretched distinction entirely - the viewBox width IS the real CSS
+// pixel width at every zoom level (`width = containerWidth * zoom`,
+// same formula the old code used, just no longer decoupled from the
+// rendered size), so 1 viewBox unit is always exactly 1 real pixel on
+// both axes and nothing needs manual compensation, matching
+// `AquariumLightControlPowerCurvesTab.jsx`'s own `EqualizerEditor`
+// convention (fixed-pixel dimensions, more/wider content scrolls
+// instead of stretching). `1` reproduces "fits the block, no scroll"
+// exactly as before.
+const ZOOM_OPTIONS = [1, 2, 4, 8, 16]
 
 const minuteToHHMM = (minute) => {
   const h = Math.floor(minute / 60) % 24
@@ -337,16 +347,21 @@ const computeProgramMetrics = (periods, curve, mainChannels, profilesById) => {
 //    swapping from white to red - see that round's own comment on the
 //    curve stroke below).
 //
-// Grid (2026-09-07) matches AquariumLightControlPowerCurvesTab.jsx's own
-// CurveViewer exactly - a 2-hour-spaced vertical grid (major every 6h,
-// minor every 2h, both labeled) plus a zero baseline, with hour labels
-// living in their own strip below the zero line rather than overlapping
-// the chart content. Both the gridlines and the period-boundary
+// Grid (2026-09-07) originally matched AquariumLightControlPowerCurvesTab
+// .jsx's own CurveViewer exactly - a fixed 2-hour-spaced vertical grid
+// (major every 6h, minor every 2h, both labeled) plus a zero baseline.
+// The major (6h) ticks still always show, but the minor ticks became
+// zoom-adaptive in the 2026-09-10 zoom-selector round (see that round's
+// own comment above `majorMinutes`/`minorMinutes`) - denser as the
+// diagram is zoomed in, rather than staying fixed at 2h regardless of
+// how much extra width zooming reveals. Hour labels live in their own
+// strip below the zero line rather than overlapping the chart content.
+// Both the gridlines and the period-boundary
 // lines stop at `curveTop` (2026-09-07 - "роздільчі лінії повинні
 // закінчуватися зверху ДО ГРАДАЦІЇ") rather than running through the
 // gradient band, so the band stays a clean, uninterrupted color area
 // against the black background.
-const ProgramDiagram = ({ periods, curve, mainChannels, profilesById, hoveredIndex }) => {
+const ProgramDiagram = ({ periods, curve, mainChannels, profilesById, hoveredIndex, zoom }) => {
   // Derived fresh from the live `periods` prop every render, not a
   // snapshot taken at hover time - `periods[i]`'s own `start`/`end` can
   // change afterward (the -/+ buttons or typing a new time) while the
@@ -362,9 +377,76 @@ const ProgramDiagram = ({ periods, curve, mainChannels, profilesById, hoveredInd
   // breaking every OTHER instance's own clip/fill.
   const gradientId = useId()
   const clipId = useId()
-  const width = 600
-  const axisHeight = 16
-  const bandGap = 4
+
+  // Real-pixel sizing (AGENTS_TO_DO.md 2026-09-10 - see `ZOOM_OPTIONS`'s
+  // own comment for the full "why" of this rewrite). `containerWidth` is
+  // the block's own measured width, unrelated to `zoom` - it's the
+  // reference the diagram fits exactly at `zoom === 1`, same measuring
+  // setup this diagram already had before zoom existed.
+  //
+  // Measuring `containerRef` directly only works because the two
+  // `<CTableDataCell colSpan={7} className="p-0">` cells that host this
+  // diagram (in the outer table below) wrap their content in a
+  // `<div style={{ display: 'grid', gridTemplateColumns: 'minmax(0,
+  // 1fr)' }}>` - the exact same fix already documented in this file's
+  // own history for `AquariumLightControlPowerCurvesTab.jsx`'s
+  // EqualizerEditor: CoreUI's `<CTable>` uses `table-layout: auto` by
+  // default, whose column-sizing algorithm still consults an
+  // `overflow: auto` descendant's own preferred (min-content) width -
+  // without the `minmax(0, 1fr)` grid track breaking that chain, a
+  // zoomed-in SVG here would inflate the surrounding table cell instead
+  // of scrolling inside itself, which in turn would make the NEXT
+  // ResizeObserver tick report an even bigger `containerWidth` -
+  // genuine runaway feedback caught live while this diagram's zoom was
+  // first built (reported widths in the tens of millions of pixels from
+  // a single wheel tick, before the grid wrapper was in place).
+  const containerRef = useRef(null)
+  const [containerWidth, setContainerWidth] = useState(900)
+
+  useEffect(() => {
+    const el = containerRef.current
+    if (!el) return undefined
+    const observer = new ResizeObserver((entries) => {
+      const entry = entries[0]
+      if (entry) setContainerWidth(entry.contentRect.width)
+    })
+    observer.observe(el)
+    return () => observer.disconnect()
+  }, [])
+
+  // Plain wheel scroll pans the (possibly zoomed-wide) diagram
+  // horizontally, same convenience as before - a native (non-React)
+  // listener is required here, not `onWheel`: React 17+ registers its
+  // own synthetic wheel listener as `passive: true` at the root, so
+  // `e.preventDefault()` inside a regular `onWheel` handler is silently
+  // ignored (with a console warning). Ctrl/Cmd+Scroll is left alone
+  // (no `preventDefault`) so the browser's own native page-zoom still
+  // works over this element, now that this diagram no longer hijacks
+  // that gesture for its own (removed) continuous zoom.
+  useEffect(() => {
+    const el = containerRef.current
+    if (!el) return undefined
+    const handleWheel = (e) => {
+      if (e.ctrlKey || e.metaKey) return
+      e.preventDefault()
+      el.scrollLeft += e.deltaY !== 0 ? e.deltaY : e.deltaX
+    }
+    el.addEventListener('wheel', handleWheel, { passive: false })
+    return () => el.removeEventListener('wheel', handleWheel)
+  }, [])
+
+  // The diagram's own on-screen WIDTH scales with `zoom`; nothing else
+  // does. `pxPerUnit` converts the design's original abstract units
+  // (tuned for a 600-wide canvas) into real pixels at the container's
+  // OWN natural density, same at every zoom level - the diagram simply
+  // gets wider (more of the day's own timeline per pixel-row) as zoom
+  // increases, never taller, and never distorted, matching
+  // `EqualizerEditor`'s own "more/wider content scrolls, nothing
+  // stretches unevenly" convention.
+  const width = containerWidth * zoom
+  const pxPerUnit = containerWidth / 600
+  const axisHeightUnits = 16
+  const bandGapUnits = 4
   // Band/curve split changed from 30/70 to 40/60 (AGENTS_TO_DO.md
   // 2026-09-08), then the band shrunk another 20% on top of that
   // (2026-09-10 - "зменши верхню частину діаграми... по висоті на
@@ -372,13 +454,20 @@ const ProgramDiagram = ({ periods, curve, mainChannels, profilesById, hoveredInd
   // what the old 40/60 split gave it, and only the band's own height
   // (and therefore the diagram's total height) shrinks - the request
   // was explicitly to shrink the band, not to re-split the same total.
-  const legacyPlotHeight = 180 - axisHeight
-  const legacyBandHeight = (legacyPlotHeight - bandGap) * 0.4
-  const curveHeight = legacyPlotHeight - bandGap - legacyBandHeight
-  const bandHeight = legacyBandHeight * 0.8
-  const curveTop = bandHeight + bandGap
-  const plotHeight = curveTop + curveHeight
-  const height = plotHeight + axisHeight
+  const legacyPlotHeightUnits = 180 - axisHeightUnits
+  const legacyBandHeightUnits = (legacyPlotHeightUnits - bandGapUnits) * 0.4
+  const curveHeightUnits = legacyPlotHeightUnits - bandGapUnits - legacyBandHeightUnits
+  const bandHeightUnits = legacyBandHeightUnits * 0.8
+  const curveTopUnits = bandHeightUnits + bandGapUnits
+  const plotHeightUnits = curveTopUnits + curveHeightUnits
+  const heightUnits = plotHeightUnits + axisHeightUnits
+  const axisHeight = axisHeightUnits * pxPerUnit
+  const bandGap = bandGapUnits * pxPerUnit
+  const curveHeight = curveHeightUnits * pxPerUnit
+  const bandHeight = bandHeightUnits * pxPerUnit
+  const curveTop = curveTopUnits * pxPerUnit
+  const plotHeight = plotHeightUnits * pxPerUnit
+  const height = heightUnits * pxPerUnit
   const sortedPoints = [...curve.points].sort((a, b) => a.minute - b.minute)
   // Fixed system ceiling, NOT auto-scaled to this curve's own peak -
   // same fixed-scale convention AquariumLightControlPowerCurvesTab.jsx's
@@ -487,8 +576,30 @@ const ProgramDiagram = ({ periods, curve, mainChannels, profilesById, hoveredInd
 
   const sortedPeriods = [...periods].sort((a, b) => a.start - b.start)
 
-  const majorHours = [0, 6, 12, 18, 24]
-  const minorHours = [2, 4, 8, 10, 14, 16, 20, 22]
+  // Major landmarks (quarter-day boundaries) always show, regardless of
+  // zoom - five labels always have room even at the smallest "fit"
+  // width. Minor ticks adapt to zoom instead of staying fixed at every
+  // 2 hours (AGENTS_TO_DO.md 2026-09-10 - "Адаптація кількості часових
+  // лейблів до масштабу"): same tightest-legible-interval search
+  // `EqualizerEditor` already uses for its own axis, scaled by
+  // `pxPerUnit` so the legibility floor tracks the container's own
+  // density rather than a flat pixel count. At `zoom === 1` this picks
+  // exactly the same 120min (2h) interval the diagram always used
+  // before zoom existed - `(120/1440)*width` there equals `50*pxPerUnit`
+  // precisely, since `width` and `pxPerUnit` both derive from the same
+  // `containerWidth`.
+  const majorMinutes = [0, 360, 720, 1080, 1440]
+  const minLabelSpacingPx = 50 * pxPerUnit
+  const minorIntervalMinutes =
+    [15, 30, 60, 120].find((candidate) => (candidate / MINUTES_PER_DAY) * width >= minLabelSpacingPx) ?? 120
+  const minorMinutes = []
+  for (let m = minorIntervalMinutes; m < MINUTES_PER_DAY; m += minorIntervalMinutes) {
+    if (!majorMinutes.includes(m)) minorMinutes.push(m)
+  }
+  // `minuteToHHMM` wraps 1440 back to "00:00", which would misread as
+  // the START of the day at the diagram's own far-right edge instead of
+  // its end.
+  const formatAxisLabel = (m) => (m === MINUTES_PER_DAY ? '24:00' : minuteToHHMM(m))
 
   // One gradient stop per grid cell, anchored at the cell's own center
   // minute (the same anchor point the curve line's own smoothing uses
@@ -504,105 +615,19 @@ const ProgramDiagram = ({ periods, curve, mainChannels, profilesById, hoveredInd
     }
   })
 
-  // Horizontal zoom/pan (2026-09-07) - the container tracks its own
-  // measured width (`containerWidth`, via ResizeObserver) so the SVG's
-  // own CSS width can be an explicit `containerWidth * zoom` pixel
-  // value instead of a responsive "100%" - `preserveAspectRatio="none"`
-  // then lets that width scale independently of height, which stays
-  // pinned to `containerWidth`'s own un-zoomed aspect ratio so zooming
-  // stretches the day horizontally without also growing the chart
-  // taller. `zoom === 1` reproduces the exact pre-zoom rendered size.
-  //
-  // Measuring `containerRef` directly only works because the two
-  // `<CTableDataCell colSpan={7} className="p-0">` cells that host this
-  // diagram (in the outer table below) wrap their content in a
-  // `<div style={{ display: 'grid', gridTemplateColumns: 'minmax(0,
-  // 1fr)' }}>` - the exact same fix already documented in this file's
-  // own history for `AquariumLightControlPowerCurvesTab.jsx`'s
-  // EqualizerEditor: CoreUI's `<CTable>` uses `table-layout: auto` by
-  // default, whose column-sizing algorithm still consults an
-  // `overflow: auto` descendant's own preferred (min-content) width -
-  // without the `minmax(0, 1fr)` grid track breaking that chain, a
-  // zoomed-in SVG here would inflate the surrounding table cell instead
-  // of scrolling inside itself, which in turn would make the NEXT
-  // ResizeObserver tick report an even bigger `containerWidth` -
-  // genuine runaway feedback caught live during this exact change
-  // (reported widths in the tens of millions of pixels from a single
-  // wheel tick, before the grid wrapper was in place).
-  const containerRef = useRef(null)
-  const zoomAnchorRef = useRef(null)
-  const [containerWidth, setContainerWidth] = useState(900)
-  const [zoom, setZoom] = useState(1)
-
-  useEffect(() => {
-    const el = containerRef.current
-    if (!el) return undefined
-    const observer = new ResizeObserver((entries) => {
-      const entry = entries[0]
-      if (entry) setContainerWidth(entry.contentRect.width)
-    })
-    observer.observe(el)
-    return () => observer.disconnect()
-  }, [])
-
-  // A native (non-React) listener is required here, not `onWheel` -
-  // React 17+ registers its own synthetic wheel listener as
-  // `passive: true` at the root, so `e.preventDefault()` inside a
-  // regular `onWheel` handler is silently ignored (with a console
-  // warning) and can't block the browser's own page-zoom/scroll.
-  useEffect(() => {
-    const el = containerRef.current
-    if (!el) return undefined
-    const handleWheel = (e) => {
-      e.preventDefault()
-      if (e.ctrlKey || e.metaKey) {
-        const rect = el.getBoundingClientRect()
-        const cursorX = e.clientX - rect.left
-        const contentX = el.scrollLeft + cursorX
-        const nextZoom = Math.min(Math.max(zoom * Math.exp(-e.deltaY * 0.0015), 1), DIAGRAM_MAX_ZOOM)
-        zoomAnchorRef.current = { contentX, cursorX, oldZoom: zoom }
-        setZoom(nextZoom)
-      } else {
-        el.scrollLeft += e.deltaY !== 0 ? e.deltaY : e.deltaX
-      }
-    }
-    el.addEventListener('wheel', handleWheel, { passive: false })
-    return () => el.removeEventListener('wheel', handleWheel)
-  }, [zoom])
-
-  // Keeps the point under the cursor stationary across a zoom change -
-  // applied after the width/scrollWidth from the new `zoom` has already
-  // committed to the DOM, not before.
-  useLayoutEffect(() => {
-    const el = containerRef.current
-    const anchor = zoomAnchorRef.current
-    if (!el || !anchor) return
-    const ratio = zoom / anchor.oldZoom
-    el.scrollLeft = anchor.contentX * ratio - anchor.cursorX
-    zoomAnchorRef.current = null
-  }, [zoom])
-
-  const svgWidthPx = containerWidth * zoom
-  const svgHeightPx = containerWidth * (height / width)
-  // `preserveAspectRatio="none"` scales X and Y independently, so a
-  // vertical line's own on-screen thickness (purely an X-axis quantity)
-  // grows with zoom even though its `strokeWidth` (in viewBox user
-  // units) never changes - at high zoom the period-boundary lines got
-  // wide enough to visually merge back together, defeating the
-  // whole point of zooming in to tell them apart (AGENTS_TO_DO.md
-  // 2026-09-08). Dividing by the current X scale converts a target
-  // on-screen pixel width back into the user-unit value that will
-  // render at exactly that many screen pixels regardless of zoom.
-  const xScale = svgWidthPx / width
-  const periodLineStrokeWidth = 2 / xScale
+  // Period-boundary line width and the grid/curve stroke widths and
+  // font sizes below are all `* pxPerUnit`, never `* zoom` - zoom only
+  // ever widens the timeline (`width`, above), it never thickens a line
+  // or grows a label, which is exactly the distortion this whole
+  // rewrite was meant to eliminate.
+  const periodLineStrokeWidth = 2 * pxPerUnit
 
   return (
-    <div ref={containerRef} className="mb-1" style={{ width: '100%', overflowX: 'auto' }} title="Scroll to pan, Ctrl+Scroll to zoom">
+    <div ref={containerRef} className="mb-1" style={{ width: '100%', overflowX: 'auto' }} title="Scroll to pan">
       <svg
-        width={svgWidthPx}
-        height={svgHeightPx}
+        width={width}
+        height={height}
         viewBox={`0 0 ${width} ${height}`}
-        preserveAspectRatio="none"
         style={{ background: '#000', display: 'block' }}
       >
         <defs>
@@ -625,44 +650,60 @@ const ProgramDiagram = ({ periods, curve, mainChannels, profilesById, hoveredInd
         {/* Divider between the color band and the curve area, same
             style as the zero baseline below (AGENTS_TO_DO.md 2026-09-09
             - "додай роздільну лінію між цими блоками, як на 0"). */}
-        <line x1={0} y1={curveTop} x2={width} y2={curveTop} stroke="var(--cui-border-color, #444)" strokeWidth={1} strokeOpacity={0.3} />
+        <line
+          x1={0}
+          y1={curveTop}
+          x2={width}
+          y2={curveTop}
+          stroke="var(--cui-border-color, #444)"
+          strokeWidth={pxPerUnit}
+          strokeOpacity={0.3}
+        />
         {/* Zero baseline, same convention as CurveViewer's own. */}
-        <line x1={0} y1={plotHeight} x2={width} y2={plotHeight} stroke="var(--cui-border-color, #444)" strokeWidth={1} strokeOpacity={0.3} />
-        {minorHours.map((h) => (
-          <g key={h}>
+        <line
+          x1={0}
+          y1={plotHeight}
+          x2={width}
+          y2={plotHeight}
+          stroke="var(--cui-border-color, #444)"
+          strokeWidth={pxPerUnit}
+          strokeOpacity={0.3}
+        />
+        {minorMinutes.map((m) => (
+          <g key={m}>
             <line
-              x1={x(h * 60)}
+              x1={x(m)}
               y1={curveTop}
-              x2={x(h * 60)}
+              x2={x(m)}
               y2={plotHeight}
               stroke="var(--cui-border-color, #444)"
-              strokeWidth={1}
+              strokeWidth={pxPerUnit}
               strokeOpacity={0.3}
             />
-            <text x={x(h * 60)} y={plotHeight + 11} fontSize={9} fill="#aaa" textAnchor="middle">
-              {h}:00
+            <text x={x(m)} y={plotHeight + 11 * pxPerUnit} fontSize={9 * pxPerUnit} fill="#aaa" textAnchor="middle">
+              {formatAxisLabel(m)}
             </text>
           </g>
         ))}
-        {majorHours.map((h) => (
-          <g key={h}>
+        {majorMinutes.map((m) => (
+          <g key={m}>
             <line
-              x1={x(h * 60)}
+              x1={x(m)}
               y1={curveTop}
-              x2={x(h * 60)}
+              x2={x(m)}
               y2={plotHeight}
               stroke="var(--cui-border-color, #444)"
-              strokeWidth={1}
+              strokeWidth={pxPerUnit}
               strokeOpacity={0.5}
             />
             <text
-              x={x(h * 60)}
-              y={plotHeight + 11}
-              fontSize={9}
+              x={x(m)}
+              y={plotHeight + 11 * pxPerUnit}
+              fontSize={9 * pxPerUnit}
               fill="#aaa"
-              textAnchor={h === 0 ? 'start' : h === 24 ? 'end' : 'middle'}
+              textAnchor={m === 0 ? 'start' : m === MINUTES_PER_DAY ? 'end' : 'middle'}
             >
-              {h}:00
+              {formatAxisLabel(m)}
             </text>
           </g>
         ))}
@@ -684,7 +725,7 @@ const ProgramDiagram = ({ periods, curve, mainChannels, profilesById, hoveredInd
         ))}
         <g clipPath={`url(#${clipId})`}>
           <path d={fillPath} fill="#fff" fillOpacity={0.15} stroke="none" />
-          <path d={strokePath} fill="none" stroke="red" strokeWidth={2} strokeOpacity={0.85} />
+          <path d={strokePath} fill="none" stroke="red" strokeWidth={2 * pxPerUnit} strokeOpacity={0.85} />
         </g>
         {/* Hovering a period row below highlights its own stretch of the
             diagram - "замалювати жовтим напівпрозорим кольором блок,
@@ -712,6 +753,7 @@ const emptyDraft = (curves) => ({
   description: '',
   powerCurveId: curves?.[0]?.id ?? null,
   stepMinutes: curves?.[0]?.step_minutes ?? 30,
+  zoom: 1,
   periods: [{ start: 0, end: 1440, lightProfileId: null }],
 })
 
@@ -720,6 +762,7 @@ const draftFromRow = (p, curves) => ({
   description: p.description ?? '',
   powerCurveId: p.power_curve_id,
   stepMinutes: curves.find((c) => c.id === p.power_curve_id)?.step_minutes ?? 30,
+  zoom: 1,
   periods: [...p.periods].sort((a, b) => a.start - b.start),
 })
 
@@ -816,7 +859,7 @@ const AquariumLightControlProgramsTab = ({ process }) => {
   const save = async (id) => {
     setBusyId(id)
     setError(null)
-    const { stepMinutes, ...body } = drafts[id]
+    const { stepMinutes, zoom, ...body } = drafts[id]
     try {
       if (id === 'new') {
         await request('/light-programs', { method: 'POST', body: JSON.stringify(body) })
@@ -1040,6 +1083,19 @@ const AquariumLightControlProgramsTab = ({ process }) => {
                   </option>
                 ))}
               </CFormSelect>
+              <CFormSelect
+                size="sm"
+                style={{ width: 'auto' }}
+                title="Diagram zoom"
+                value={draft.zoom}
+                onChange={(e) => updateDraft(id, { zoom: Number(e.target.value) })}
+              >
+                {ZOOM_OPTIONS.map((z) => (
+                  <option key={z} value={z}>
+                    {z === 1 ? 'Fit' : `${z}x`}
+                  </option>
+                ))}
+              </CFormSelect>
             </div>
           </div>
           <CFormTextarea
@@ -1058,6 +1114,7 @@ const AquariumLightControlProgramsTab = ({ process }) => {
             mainChannels={mainChannels}
             profilesById={profilesById}
             hoveredIndex={hoveredPeriod?.id === id ? hoveredPeriod.index : null}
+            zoom={draft.zoom}
           />
         )}
 

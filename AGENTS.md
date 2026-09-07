@@ -2594,3 +2594,89 @@ minutes with no overlap, confirmed by scrolling to the 08:00-09:00
 region and reading the axis. Cancelled the test edit, confirmed via a
 fresh `/power-curves` fetch that "Default" still has `step_minutes:
 15` and 96 points. No console errors after a full reload.
+
+**Replaced Program diagram's continuous Ctrl+Scroll zoom with a
+discrete zoom selector, and rewrote its sizing to be distortion-free
+at every zoom level** (2026-09-10) - "У нас погано зумиться діаграма
+Program. Вона розтягується разом з текстами і товщиною вертикальних
+ліній... може додати селектор масштабу (біля селектора кроку)... Так,
+реалізуй." Root cause of the distortion: the old `ProgramDiagram`
+rendered its SVG viewBox at a FIXED abstract width (`600`) then
+stretched it to a variable CSS pixel width via `width={svgWidthPx}` +
+`preserveAspectRatio="none"`, while `svgHeightPx` stayed pinned to
+`containerWidth` (not `svgWidthPx`) - so the X scale grew with zoom but
+the Y scale never did, and every stroke width/font size specified in
+that abstract coordinate space distorted unevenly as zoom increased
+(only the period-boundary lines had a manual per-element correction,
+via `redLineStrokeWidth`/`xScale`, both now removed).
+Rewrote the sizing model entirely, matching
+`AquariumLightControlPowerCurvesTab.jsx`'s own `EqualizerEditor`
+convention: `width` (viewBox width) now literally EQUALS
+`containerWidth * zoom` (same formula, no longer decoupled from the
+rendered CSS size) - 1 viewBox unit is always exactly 1 real pixel on
+the X axis. All the Y-axis quantities (`axisHeight`, `bandGap`,
+`curveHeight`, `bandHeight`, `curveTop`, `plotHeight`, `height`) are
+computed from the SAME abstract "design unit" formulas as before
+(renamed with an `Units` suffix internally) then multiplied ONCE by
+`pxPerUnit = containerWidth / 600` - a container-density factor that's
+completely independent of `zoom`, so the diagram's own height, stroke
+widths (`strokeWidth={1}`/`{2}` -> `{pxPerUnit}`/`{2 * pxPerUnit}`),
+and `fontSize={9}` -> `{9 * pxPerUnit}` stay pixel-identical at every
+zoom level - only the WIDTH (and therefore how much of the day's
+timeline fits per pixel) changes with zoom, never anything else.
+`preserveAspectRatio="none"` was dropped (no longer meaningful - both
+axes already match their own CSS size exactly, always).
+Also removed: the whole cursor-anchored continuous-zoom mechanism
+(`zoomAnchorRef`, the `useLayoutEffect` re-centering scroll position,
+the `Math.exp(-e.deltaY * 0.0015)` zoom-speed curve, `DIAGRAM_MAX_ZOOM`)
+- replaced by a plain `<CFormSelect>` next to the existing period-
+editing-granularity Step selector (same "d-flex gap-2" row, same
+`size="sm"`/`style={{width:'auto'}}` styling), backed by a new
+`ZOOM_OPTIONS = [1, 2, 4, 8, 16]` constant (`1` labeled "Fit", others
+"Nx"). `zoom` lives in the per-row `drafts[id]` object next to
+`stepMinutes` - the same established "UI-only field stripped before
+save" pattern already used for that field (`emptyDraft`/`draftFromRow`
+default it to `1`, `save()`'s destructure excludes it alongside
+`stepMinutes`) - not local state inside `ProgramDiagram` itself, since
+the selector needed to live in the PARENT's own JSX (next to Step) but
+`renderEditor` is a plain function called per-row, not a component, so
+it can't hold hooks (the same Rules-of-Hooks reasoning behind this
+file's own `PeriodStartInput`/lifted `hoveredPeriod` state). The wheel
+handler keeps its "plain scroll pans horizontally" convenience but no
+longer intercepts Ctrl/Cmd+Scroll at all, letting the browser's own
+native page-zoom work over the diagram again now that this component
+no longer needs that gesture for itself.
+Also implemented "Адаптація кількості часових лейблів до масштабу":
+the major (quarter-day, 0/6/12/18/24) gridlines still always show, but
+the minor ticks now use the same tightest-legible-interval search
+`EqualizerEditor`'s own `labelIntervalMinutes` already uses (candidates
+`[15, 30, 60, 120]`, scaled by `pxPerUnit` so the legibility floor
+tracks container density) instead of a fixed 2-hour spacing - at
+`zoom === 1` this reproduces the exact same 120min interval the
+diagram always had (verified algebraically: `(120/1440)*width` at
+zoom 1 equals `50*pxPerUnit` exactly, since both derive from the same
+`containerWidth`), then tightens to 60/30/15min as zoom increases.
+Labels switched from ad-hoc `{h}:00` string interpolation (which only
+ever worked for whole-hour ticks) to the file's own existing
+`minuteToHHMM` helper, with a `formatAxisLabel` wrapper so the
+diagram's own right edge reads "24:00" rather than `minuteToHHMM`'s
+own midnight-wraparound "00:00".
+Live-verified extensively: at "Fit" (default), diagram fills the
+block exactly as before, no scroll, 2h labels - confirmed pixel-exact
+via `elementsFromPoint`-style DOM reads (`viewBox`/`width` both equal
+measured `containerWidth`); switched to "4x" - confirmed `height`
+attribute UNCHANGED from the Fit case (336.07 both times), `width`
+scaled exactly 4x, `strokeWidth`/`fontSize` values all equal
+`pxPerUnit`-scaled constants (not zoom-scaled), label interval
+adapted to 30min with the exact predicted count (49 labels); at "16x",
+confirmed labels reach the finest 15min tier, width scaled 16x,
+diagram scrolls smoothly, curve/gradient/period-line render cleanly
+with no visible distortion when scrolled to an arbitrary region
+(08:00-09:00); re-tested the yellow hover-highlight rect after the
+rewrite - `x`/`width`/`height` all matched the expected `pxPerUnit`-
+scaled values exactly. No console errors after a full reload; nothing
+was edited or saved (all zoom-level changes cancelled). Noted in
+passing, unrelated to this change: the "test" program's own assigned
+curve ("Custom Day") now holds real 1min/1440-point data instead of
+its previously-empty state - not something this session touched, left
+untouched pending the user's own investigation.
