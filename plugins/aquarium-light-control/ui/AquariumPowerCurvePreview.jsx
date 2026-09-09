@@ -1,4 +1,5 @@
 import React from 'react'
+import { BORDER_GREY } from './theme'
 
 const MINUTES_PER_DAY = 1440
 
@@ -101,7 +102,7 @@ const AquariumPowerCurvePreview = ({ curve, maxPower }) => {
       // that was enough to visibly stop the curve short of the frame
       // (AGENTS_TO_DO.md 2026-09-04 - user found this by toggling the
       // reset in devtools and watching the gap disappear).
-      style={{ background: 'var(--cui-tertiary-bg)', border: '1px solid #dedede', boxSizing: 'content-box' }}
+      style={{ background: 'var(--cui-tertiary-bg)', border: `1px solid ${BORDER_GREY}`, boxSizing: 'content-box' }}
     >
       <clipPath id={`curve-preview-clip-${curve.id}`}>
         <rect x={0} y={0} width={width} height={height} />

@@ -1371,3 +1371,420 @@ happened to coincide.
   `832px` across all three states, and a screenshot confirms the
   "Custom Day" row below stays anchored in place while switching modes.
   No console errors.
+
+**Light Profiles editor redesign** (2026-09-06) - `AquariumLightControlTemplatesTab.jsx`'s
+own expanded-row editor, matching the Power Curves editor's own recent
+compact-form pass. New shared file `theme.js` exports `BORDER_GREY =
+'rgb(222, 222, 222)'` - the same gray already used by the Power Curve
+row preview's border, now a named constant instead of a repeated
+literal (both that preview and this one's own color-swatch now import
+it, rather than each hardcoding `#dedede`/`rgb(222, 222, 222)`
+separately).
+- Table: new "Default" column between Info and Actions - a small
+  circular toggle (`DefaultToggle.jsx`, new) - green circle + check
+  when this row IS the default, light-grey circle + X otherwise;
+  clicking a non-default row calls the existing `/set-default` route.
+  Replaces the old inline "(default)" text next to the name and the
+  editor's own "Set default" button (both removed - the row-level
+  toggle is now the only way to change it). Clicking the already-
+  default row is a no-op (`disabled` when `active`) - there is no
+  "unset", same as the existing delete-protection rule.
+- Editor row 1: Icon/Name/color-preview/Power now one row - Icon and
+  Name lost their labels in favor of placeholders (matching the Power
+  Curves compact-form convention), and a live color-preview block sits
+  between Name and the Power stepper. `AquariumLightProfilePreview.jsx`
+  changed its own prop signature from `{ profile, mainChannels }` to
+  `{ channelSpectrum, basePowerWatts, mainChannels }` (plain scalars,
+  not a server-row object) specifically so the same component renders
+  both the saved table-row preview AND the live in-progress editor
+  preview (from the row's own unsaved `draft`) - the color math itself
+  is untouched, only the plumbing.
+- Editor row 2: Description textarea lost its label, gained
+  `placeholder="Description"` - same convention.
+- Editor row 3 (channel regulators) - two changes: (a) filtered to
+  `mainChannels.filter(c => c.enabled)` only (previously showed all 8
+  regardless of enabled state) - disabled channels' own stored spectrum
+  values are left alone, just not shown/edited; (b) each row is now
+  color-swatch (18px circle, `BORDER_GREY` border, filled with the
+  channel's own config color) + plain-text name (no color fill, so
+  adjacent colors can't bleed into each other) + slider + right-aligned
+  `NN%` readout, instead of the old name-and-value-above-slider layout.
+- Regulator slider fill ("сіренький бар... замалювати кольором з
+  конфігу, але тільки зліва від повзунка") - implemented as the
+  standard cross-browser "filled range" technique: an inline
+  `background: linear-gradient(to right, color 0%, color N%,
+  borderGrey N%, borderGrey 100%)` computed per slider from its own
+  current value, with a new scoped class `.channel-power-range` (core's
+  `style.scss`) that clears the browser's own track/progress pseudo-
+  elements to transparent so that gradient is what's actually visible -
+  native `<input type="range">` has no built-in filled-track visual
+  otherwise. Scoped to this one class so every other `.form-range` in
+  the app keeps Bootstrap's default track.
+- Editor row 4: Save/Cancel only (the "Set default" button moved to the
+  row-level toggle above).
+- Live-verified: zoomed screenshot of the Default column (green
+  check/light-grey X, matches spec); clicked a channel slider's track
+  and confirmed both the visual fill and the `%` readout updated
+  together, then Cancel and re-confirmed via a fresh API fetch that the
+  edit was discarded; clicked a non-default row's toggle, confirmed it
+  became the sorted-first default and the previous default's own
+  circle switched to the gray X, then reversed it back to the original
+  default; confirmed via the process's own live config that exactly 6
+  of 8 `mainChannels` are `enabled` and exactly those 6 (not 8) render
+  in the editor. No console errors. The pre-existing color-preview
+  additive-mixing formula can saturate to solid white for some profiles
+  (e.g. "Blue Sky") - confirmed this is unchanged pre-existing behavior
+  (same formula, only its argument plumbing changed), not a regression
+  from this round.
+
+**Light Profiles editor: channel sliders drive Power, Power rescales
+channel sliders** (2026-09-06, same day) - `channel_spectrum[i]` stays
+stored as "% of the profile's own `basePowerWatts`" (unchanged - this
+is what `process.ts`/the Program diagram multiply against the CURRENT
+curve power elsewhere, so it must stay a ratio, not an absolute value).
+Only the EDITOR's own interaction model changed:
+- Each channel slider now drags/types in that channel's own absolute
+  Watts (`min=0`, `max=channel.maxPowerWatts`, `step=0.1`) instead of a
+  raw 0-100 spectrum number - `channelWattsOf(spectrum, basePowerWatts)`
+  is the one new helper that converts between the two, used both to
+  derive the slider's displayed `value` and its right-hand `NN.NW`
+  readout (replacing the old `NN%` readout - a % reading next to a
+  Watts-bounded slider would have been ambiguous about which 100% it's
+  relative to).
+- `setChannelWatts(id, i, rawWatts)` - clamps the dragged channel to its
+  own `[0, maxPowerWatts]`, recomputes the new total across all enabled
+  channels (leaving every OTHER channel's own absolute Watts untouched),
+  then re-derives `channelSpectrum` for every enabled channel against
+  that new total and writes the new total into `basePowerWatts`. This
+  is what makes "Power" recalculate live while dragging any slider.
+- `setTotalPower(id, newPower)` (the Power stepper's own `onCommit`) -
+  scales every enabled channel's current Watts by the same ratio
+  (`newPower / oldTotal`), which leaves their spectrum shares relative
+  to EACH OTHER unchanged, then clamps each individually to its own
+  `[0, maxPowerWatts]`. If any channel hits its ceiling/floor, the
+  achievable total is necessarily short of what was typed - `Power` is
+  then set to that ACTUAL clamped total, not the requested one, so it
+  never shows a number the sliders below it don't actually add up to.
+  `oldTotal === 0` (e.g. a brand new profile) falls back to splitting
+  the requested power evenly across enabled channels instead of a
+  division-by-zero ratio.
+- Both helpers only touch ENABLED channels' math (same rule as the
+  channel-filtering round earlier today) - a disabled channel's own
+  stored spectrum is left exactly as-is.
+- Live-verified: dragging a channel slider down updated the Power field
+  immediately (confirmed the new total is the true sum, not the old
+  independent value - pre-existing seed data actually had
+  `sum(spectrum% * basePowerWatts) != basePowerWatts`, so the very
+  first slider touch on a legacy row visibly "corrects" Power to the
+  real total, which is the intended new invariant, not a bug); typed
+  140 into Power on a profile where 3 of 6 channels were already at
+  their own ceiling - the three capped channels stayed pinned at their
+  own `maxPowerWatts`, the other three scaled up within their own
+  headroom, and Power itself settled at 85.2 (the true achievable sum),
+  not 140. Cancelled without saving - confirmed via a fresh API fetch
+  that the profile's own stored `channel_spectrum`/`base_power_watts`
+  were both untouched. No console errors.
+
+**Light Profiles editor: fixed slider oscillation, added Rule 3
+(refuse a Power increase while any channel is saturated), moved
+Default into Actions, extended Default to Power Curves** (2026-09-06,
+same day) - user-reported bug in the round above: dragging one channel
+slider visibly made every OTHER channel's own slider jitter.
+- Root cause: `setChannelWatts` rounded both the new total and every
+  OTHER channel's re-derived `channelSpectrum` to 1 decimal on every
+  single `onChange` (fired continuously during a drag). Each recompute
+  read the PREVIOUS render's already-rounded numbers as its own input,
+  so the round-trip (`watts -> spectrum% -> watts`) wasn't a true
+  no-op - the rounding error compounded across drag ticks into a
+  visible wiggle on sliders the user never touched. Fix: dropped ALL
+  intermediate rounding from both `setChannelWatts` and `setTotalPower`
+  - the draft now carries full float precision, `.toFixed(1)` only at
+  render time for display. The math itself was already correct (an
+  untouched channel's re-derived spectrum reconstructs its exact same
+  Watts) - only the premature rounding broke that identity.
+- Rule 3 (explicit user instruction, not implicit) - `setTotalPower`
+  now checks, before doing anything else, whether Power is being
+  INCREASED and some enabled channel is already at (or past, epsilon
+  `1e-6`) its own `maxPowerWatts`. If so, the whole operation is
+  refused - `setError` explains which channel and why, `updateDraft` is
+  never called. Rationale: a uniform proportional rescale can't grow a
+  channel that's already maxed, so honoring the request would mean
+  either silently clamping (distorting the spectrum ratio the user set
+  on purpose) or silently under-delivering - both are the kind of quiet
+  decision the user explicitly said this must never make on its own.
+  Decreasing Power is never blocked (always achievable, nothing to
+  protect against).
+- Found while testing Rule 3: `NumericStepper` (core) optimistically
+  displays whatever was typed as soon as it's committed, trusting the
+  round-trip to confirm it - true for every other existing caller, but
+  Rule 3's refusal never changes `draft.basePowerWatts`, so the input
+  kept showing the refused number (e.g. "120.00") forever instead of
+  snapping back to the real one. Fixed locally (not in the shared
+  `NumericStepper` itself) by bumping a per-row `powerEditNonce` on
+  every commit ATTEMPT (accepted or refused) and folding it into the
+  stepper's own `key` - forces a fresh instance that re-reads its
+  initial text straight from the current, true `value` prop.
+- Default toggle moved out of its own dedicated table column into the
+  Actions button group (first, before Delete) on BOTH Light Profiles
+  and Power Curves - `DefaultToggle.jsx` rewritten to render as an
+  `IconButton` (matching the visual convention of every other
+  Actions-column button) with a star icon (`cilStar`) instead of the
+  green-circle/check-or-X badge: filled `warning` color when active,
+  outline `secondary` otherwise, `title="Default"` always. Live bug hit
+  building this: passing `variant={undefined}` for the active case fell
+  through to `IconButton`'s own `variant = 'outline'` default parameter
+  (JS default params only skip on `undefined`) instead of rendering
+  solid - fixed by passing `variant={null}` instead, which isn't
+  `undefined` so the default never fires.
+- Power Curves gain `is_default` for the first time - reverses
+  migrations/008_create_power_curves.sql's own original note that
+  "default" would live only at the Program level (direct, later user
+  instruction: "Додай такий самй чекбокс до таблиці Power Curves").
+  `migrations/012_add_power_curve_default.sql` adds the column + the
+  same partial-unique-index pattern `light_templates.is_default` uses,
+  backfilling exactly one default (lowest id) on any DB migrated from
+  before this column existed. `api.ts` gained `POST /power-curves/:id/
+  set-default` (identical shape to light_templates') and the same
+  "can't delete the default - set a different one first" DELETE guard,
+  ordered before the existing "last remaining"/"used by a Program"
+  guards.
+- Live-verified: dragging a channel slider now leaves every OTHER
+  channel's own Watts numerically identical (confirmed via screenshot,
+  repeated across two separate drags in a row with no drift); typing a
+  Power increase while a channel was saturated showed the error AND
+  correctly reverted the displayed Power back to its true value (not
+  the refused number); lowering the saturated channels first and
+  retrying the SAME increase then succeeded, rescaling all channels
+  proportionally with no error; the star renders solid-amber for the
+  default row and outline for others on both tables; toggling default
+  on Power Curves re-sorts the table (`is_default DESC`) and the
+  previously-default row's own Delete button correctly disables with
+  the new tooltip once it's no longer default. No console errors.
+
+**Light Profiles editor: draft's own internal shape changed from
+spectrum-percent to absolute Watts** (2026-09-07) - user reported the
+jitter fix above wasn't actually enough: dragging one channel slider
+still visibly made every OTHER channel's own slider twitch, and typing
+Power=200 on a profile drove 4 different channels to their own 100%
+ceiling simultaneously, breaking the spectrum shape. Root cause of both:
+the draft still stored `channelSpectrum` (percent-of-`basePowerWatts`)
+as its live-editing source of truth, so touching ONE channel still
+required re-deriving EVERY enabled channel's own percent against the
+new total on every `onChange` - mathematically a no-op for untouched
+channels, but a real recompute nonetheless, and the DOM element for
+every other slider still received a freshly-computed (if numerically
+equal) value on every drag tick.
+
+Fix: `AquariumLightControlTemplatesTab.jsx`'s draft now keeps
+`channelWatts` (plain absolute Watts per channel, aligned to
+`mainChannels`) as its ONE live-editing source of truth, not a
+percentage of anything:
+- `setChannelWatts(id, i, rawWatts)` is now a plain `array.map`
+  single-index write - every other index is the literal same array
+  element, not a value re-derived to match it. There is structurally
+  nothing left that could recompute, let alone drift, an untouched
+  channel.
+- `setTotalPower` scales `channelWatts` directly by a ratio, with the
+  bug 2 fix folded in: instead of scaling by the FULL requested ratio
+  and then independently `Math.min`/`Math.max`-clamping each channel
+  afterward (which is what let 4 channels get squashed to their own
+  ceiling simultaneously, discarding their relative proportions), it
+  now computes `maxRatio = min across enabled channels of
+  (channel.maxPowerWatts / currentWatts)` FIRST - the single tightest
+  channel - and caps the entire scale-up at that one ratio. Every
+  channel then scales by the exact same factor; at most the ONE
+  limiting channel ends up exactly at its own ceiling, everyone else
+  stays strictly proportional and below their own max. Power itself
+  settles at the resulting achievable total, not the requested number,
+  with an informational message naming the limiting channel (distinct
+  from the pre-existing "already saturated, refuse outright" Rule 3
+  case, which fires BEFORE this and still hard-blocks with no state
+  change).
+- `channelSpectrum`/`basePowerWatts` (the DB's own stored shape,
+  unchanged - still what `process.ts`/Programs multiply against the
+  current curve power) are now only computed at the two boundaries:
+  `channelWattsFromRow`/`draftFromRow` convert INTO `channelWatts` when
+  a row is loaded into a draft, and the new `draftToPayload` converts
+  BACK OUT at save time. Disabled channels' own stored percent is
+  carried through this round-trip via a separate `disabledSpectrum`
+  array, untouched - re-expressing them against a new total they were
+  never meant to be a ratio of would silently change a value the user
+  never edited.
+- `AquariumLightProfilePreview.jsx` simplified to accept `channelWatts`
+  directly (dropped its own `channelSpectrum`/`basePowerWatts` props and
+  internal re-derivation) - both call sites (table-row preview and the
+  editor's own live preview) already have Watts on hand now.
+- Live-verified: dragging one channel left every other channel's own
+  displayed Watts pixel-identical (screenshot before/after); typing
+  Power=200 on the same profile that previously broke into 4 channels
+  at 100% now shows "Power capped at 54.0W to keep the spectrum intact -
+  'Blue' would exceed its maximum otherwise" with Blue alone at its
+  exact 20.0W ceiling and every other channel strictly below its own
+  max, correctly proportional. Cancelled without saving - confirmed via
+  a fresh API fetch the profile's own stored data was untouched. No
+  console errors.
+
+**Removed the "Power capped" info banner; rewrote the color preview to
+preserve hue at any power level** (2026-09-07, same day) - two direct
+follow-ups.
+- `setTotalPower`'s informational `setError` for the "capped, not
+  refused" case (bug 2's fix, previous round) is gone - the limiting
+  math itself is unchanged, it just no longer explains itself. Explicit
+  user instruction: correctly limiting it is enough, no banner needed
+  (distinct from Rule 3's own hard-refuse error, which still fires and
+  still explains itself - a different, more disruptive case that wasn't
+  in scope here). The now-unused `limitingChannel` tracking variable was
+  removed along with it.
+- `AquariumLightProfilePreview.jsx`'s own color formula rewritten -
+  live-verified the reported symptom first (fetched "Daytime TEST"'s
+  own `channel_spectrum`/`base_power_watts` and every enabled channel's
+  `maxPowerWatts`, hand-computed the old formula's output: additively
+  summing each channel's OWN alpha - relative to ITS OWN max - straight
+  into r/g/b let two or three moderately-loaded channels alone blow
+  every component past 255, exactly matching "30% -> greenish, 50% ->
+  white" and "most previews in the list are almost white"). Replaced
+  with hue/brightness computed separately: HUE is a weighted average of
+  the enabled channels' own colors (weighted by each channel's OWN
+  share of the profile's current total Watts - a blend, not a sum, so
+  it cannot oversaturate no matter how many channels contribute, and
+  stays constant as power scales uniformly); BRIGHTNESS is total Watts
+  as a fraction of the system's real ceiling (sum of every enabled
+  channel's own `maxPowerWatts`) - what makes a profile at 30-50% of
+  that ceiling read as visibly dimmer than one near 100%, instead of
+  both washing out to white.
+- Live-verified: "Daytime TEST" (34.55W of a 120W 6-channel ceiling) now
+  renders `rgb(36, 46, 38)` (dark, hue-tinted, matches a hand
+  calculation of the new formula exactly) instead of near-white;
+  dragging its own Power up to 59.06W (Blue's own cap, silently, no
+  banner) rendered `rgb(62, 79, 66)` in the live editor preview - the
+  SAME RGB ratios as the 34.55W state scaled by the same ~1.71x the
+  Watts increased by, confirming hue is preserved and only brightness
+  moved; every OTHER profile in the list's own row preview also went
+  from uniformly near-white to visually distinct dim colors. Cancelled
+  without saving, confirmed via a fresh API fetch. No console errors.
+
+**Removed the Rule 3 error banner entirely (disable the "+" button
+instead); fixed color preview brightness to key off the single
+most-loaded channel, not total-system fraction** (2026-09-07, same
+day) - two more direct follow-ups.
+- Rule 3's hard-refuse case (`setTotalPower`, "some channel already at
+  its own max") no longer calls `setError` at all - direct instruction:
+  "МИ НЕ ПОКАЗОЄМО ЦЬОГО БЛОКУ З ПОМИЛКАМИ. Тільки дісеблимо відповідну
+  кнопку (+)" (we do not show this error block - only disable the
+  corresponding "+" button). `NumericStepper` (core,
+  `apps/ui/src/views/devices/NumericStepper.jsx`) gained a new
+  `incrementDisabled` prop - disables just the "+" button/hold-repeat,
+  leaving "-" and the text input usable, for callers whose effective
+  ceiling isn't a single fixed `max` number but a dynamic runtime
+  constraint. `AquariumLightControlTemplatesTab.jsx`'s own
+  `canIncreasePower` (mirrors Rule 3's own saturation check) drives it.
+  Typing a value directly into the text field that Rule 3 would still
+  refuse is now a silent no-op (the `powerEditNonce` remount from the
+  previous round already snaps the displayed number back to the true
+  one with no banner).
+- Color preview: a SEPARATE bug from the hue-blending fix two rounds
+  ago - live-verified ("Daytime TEST", all channels at 0 except Blue at
+  its own 100%/20W) that this rendered nearly BLACK, not blue. Root
+  cause: brightness was total power as a fraction of the WHOLE system's
+  combined ceiling (sum of every enabled channel's own `maxPowerWatts`)
+  - a single channel's own 20W max is a small slice of a 6-channel,
+  120W combined system, so "one channel maxed out" read as only ~17%
+  system-wide brightness. Brightness is now the single MOST-LOADED
+  enabled channel's own ratio to ITS OWN max (`Math.max` across
+  channels of `watts/maxPowerWatts`) - a channel genuinely at its own
+  ceiling now reads at full brightness regardless of how many other
+  channels exist or sit idle, and moderately-loaded multi-channel
+  profiles still can't oversaturate (their own max ratio stays well
+  under 1 even though summing them additively would have blown past
+  255 - the original bug two rounds ago). Hue is still the same
+  weighted-average blend, untouched.
+- Live-verified across three scenarios on "Daytime TEST": (1) all
+  channels 0 except Blue at exactly its own 20W max - preview rendered
+  `rgb(59, 130, 246)`, an EXACT match to Blue's own configured
+  `#3b82f6`; (2) same state, confirmed the Power stepper's own "+"
+  button is `disabled: true` (`-` stays `false`) with no error banner
+  anywhere on the page, and typing "40" directly into the text field
+  silently snapped back to "20.00"; (3) added Red at 4.3W (21.5% of its
+  own max) alongside Blue still at its 20W ceiling - preview rendered
+  `rgb(89, 122, 217)`, matching a hand calculation exactly (blue-
+  dominant hue with a visible warm tint, brightness still 1.0 since
+  Blue remains the limiting/saturated channel). Cancelled without
+  saving each time, confirmed via a fresh API fetch. No console errors.
+
+**Color preview: switched the whole mixing model to "screen blend"**
+(2026-09-07, same day) - user follow-up after confirming the previous
+round's fixes look correct: "коли всі регулятори в 100%... очікую
+максимального заповнення prevew яскравістю" (when every regulator is
+at 100%, expected the preview to be at MAXIMUM brightness fill - not
+literally white, since these aren't pure R/G/B channels, but clearly
+not a muted mid-tone either). Live-verified the complaint first: all 6
+enabled channels forced to their own exact 100% rendered
+`rgb(174, 180, 146)` - a pale olive, because brightness (the single
+most-loaded channel's own ratio) WAS already exactly 1.0, but the hue
+(a weighted average of 6 fairly different channel colors) is
+inherently a muted, desaturated blend regardless of how bright it's
+scaled - averaging can never produce a vivid/bright result on its own.
+- Replaced the two-part "weighted-average hue + separate brightness
+  scalar" design with a single "screen blend" formula (the standard
+  technique for combining several LIGHT sources, as opposed to
+  paint/pigment): per RGB component, `1 - Π(1 - alpha_i *
+  colorNorm_i)` across every enabled channel, `alpha_i` = that
+  channel's own Watts / its own `maxPowerWatts`. This one formula
+  satisfies every case validated across this whole multi-round
+  investigation, with no separate brightness variable:
+  - A single active channel reduces to EXACTLY its own configured
+    color (the product degenerates to just that channel's own term).
+  - Several LOW/MODERATE alphas combine gently - each `(1 -
+    alpha_i*colorNorm_i)` factor stays close to 1, so the product
+    doesn't collapse toward 0 (and the result toward 255) nearly as
+    fast as a raw additive sum would - this is what keeps the
+    now-two-rounds-old original bug (2-3 moderately-loaded channels
+    alone clipping to solid white) fixed.
+  - Several channels ALL pushed toward their own 100% correctly trend
+    toward a bright, desaturated (often near-white) result - which IS
+    "maximum fill", not oversaturation, once multiple different-
+    colored channels are genuinely all near their own ceiling
+    simultaneously (physically how overlapping full-intensity light
+    sources actually look).
+- Live-verified four scenarios on "Daytime TEST": (1) single Blue
+  channel at its own 100%, others 0 - unchanged, still
+  `rgb(59, 130, 246)`, an exact match to Blue's own configured color;
+  (2) all 6 enabled channels at their own exact 100% (120W total) -
+  now `rgb(255, 255, 255)`, satisfying the "maximum fill" request; (3)
+  all 6 at a moderate 40% each (48W total) - `rgb(221, 222, 206)`, a
+  bright pale cream, noticeably brighter than the previous formula's
+  result for the same input but NOT clipped to solid white; (4) the
+  ORIGINAL reported-bug scenario (Daytime TEST's own real 34.55W-ish
+  distribution, individual channel ratios up to 0.585) - `rgb(161, 184,
+  177)`, a light teal-grey, brighter than the previous round's
+  `rgb(36, 46, 38)` but still well short of white, confirming the
+  original "clips to solid white at just ~50%" bug stays fixed under
+  the new formula too. Cancelled every test without saving, confirmed
+  via a fresh API fetch. No console errors. Note: this is a genuine,
+  visible behavior change for moderate multi-channel profiles (they now
+  render noticeably brighter than the immediately-prior round shipped) -
+  flagging this explicitly in case it needs revisiting once seen across
+  more real profiles, not just the ones tested here.
+
+**Light Profiles table: renamed "Info" to "Power", moved "Add profile"
+into the table header as "Create"** (2026-09-07) - matches Power
+Curves' own already-established table-header convention exactly (its
+own last header cell holds the Create button instead of a text label,
+replacing the standalone button row above the table). No behavior
+change, purely layout/label - live-verified the header button still
+opens the same "New profile" inline row.
+
+**Renamed the Library deep-link column's own displayed text from
+"link" to "source"** (2026-09-07, cross-cutting, unrelated to this
+aquarium project's own development but requested alongside it) -
+`LibraryTypeLink.jsx` (core, `apps/ui/src/components/table/`) is the
+one shared component behind the Type column on Nodes/Devices/Processes
+(and by extension Simulator, which reuses `ProcessesTable.jsx`) -
+found centralized via a codebase search, confirmed only one place
+needed editing. Only the rendered `<a>` text changed; the route
+(`#/library?kind=...&type=...`) and `target="_blank"` behavior are
+untouched. Live-verified on all three list pages plus this project's
+own Light Profiles/Power Curves tables (which route through the same
+component for their own process's Type cell) - "source" now shows
+everywhere "link" used to, still opens the correct Library deep link
+in a new tab. No console errors.

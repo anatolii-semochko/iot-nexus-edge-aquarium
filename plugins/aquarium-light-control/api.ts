@@ -39,6 +39,7 @@ interface PowerCurvePoint {
 interface PowerCurveRow {
   id: number;
   name: string;
+  is_default: boolean;
   step_minutes: number;
   points: PowerCurvePoint[];
   description: string | null;
@@ -253,12 +254,14 @@ export default async function (app: FastifyInstance, { pool }: { pool: Pool }): 
   // Power Curves ("Часово-Рівневий темплейт", AGENTS_TO_DO.md 2026-09-01
   // Light Program Editor roadmap step 2) - see
   // migrations/008_create_power_curves.sql's own header comment for the
-  // schema reasoning (points are `{minute, powerWatts}`, no `is_default`
-  // concept here - that lives at the Program level, step 5, not built
-  // yet). Same CRUD shape as light_templates above, minus set-default
-  // (nothing to set default of).
+  // schema reasoning (points are `{minute, powerWatts}`). `is_default`
+  // (migrations/012_add_power_curve_default.sql, 2026-09-06) reverses
+  // that same file's own original note that "default" would live only
+  // at the Program level - a direct, later user instruction extended
+  // the same concept from light_templates here too. Same CRUD shape as
+  // light_templates above, including set-default.
   app.get("/power-curves", async () => {
-    const result = await pool.query<PowerCurveRow>("SELECT * FROM power_curves ORDER BY name");
+    const result = await pool.query<PowerCurveRow>("SELECT * FROM power_curves ORDER BY is_default DESC, name");
     return result.rows;
   });
 
@@ -324,15 +327,37 @@ export default async function (app: FastifyInstance, { pool }: { pool: Pool }): 
     }
   });
 
+  // Reassigns which single row is `is_default` - same pattern as
+  // light_templates' own set-default above.
+  app.post<{ Params: { id: string } }>("/power-curves/:id/set-default", async (request, reply) => {
+    const target = await pool.query<PowerCurveRow>("SELECT id FROM power_curves WHERE id = $1", [
+      request.params.id,
+    ]);
+    if (!target.rows[0]) return reply.code(404).send({ error: "power curve not found" });
+
+    await pool.query("UPDATE power_curves SET is_default = false WHERE is_default = true");
+    const result = await pool.query<PowerCurveRow>(
+      "UPDATE power_curves SET is_default = true, updated_at = now() WHERE id = $1 RETURNING *",
+      [request.params.id],
+    );
+    return result.rows[0];
+  });
+
   // "мінімум один лишається" (AGENTS_TO_DO.md, delete-protection Q&A) -
   // same "last remaining row can't be deleted" guard as light_templates
   // above, plus the "used by a Program -> blocked" half of that same
-  // Q&A, now that light_programs exists (step 5) to check against.
+  // Q&A, now that light_programs exists (step 5) to check against, plus
+  // the same "can't delete the default - set a different one first"
+  // guard light_templates has always had.
   app.delete<{ Params: { id: string } }>("/power-curves/:id", async (request, reply) => {
-    const existing = await pool.query<PowerCurveRow>("SELECT id FROM power_curves WHERE id = $1", [
+    const existing = await pool.query<PowerCurveRow>("SELECT * FROM power_curves WHERE id = $1", [
       request.params.id,
     ]);
     if (!existing.rows[0]) return reply.code(404).send({ error: "power curve not found" });
+
+    if (existing.rows[0].is_default) {
+      return reply.code(409).send({ error: "cannot delete the default power curve - set a different default first" });
+    }
 
     const count = await pool.query<{ count: string }>("SELECT count(*) FROM power_curves");
     if (Number(count.rows[0].count) <= 1) {

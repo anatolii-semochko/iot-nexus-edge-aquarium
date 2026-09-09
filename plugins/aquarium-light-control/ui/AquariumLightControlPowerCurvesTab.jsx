@@ -17,6 +17,7 @@ import { request } from 'src/api/client'
 import ExpandToggleButton from 'src/components/table/ExpandToggleButton'
 import { useExpandableRows } from 'src/hooks/useExpandableRows'
 import ConfirmDeleteButton from './ConfirmDeleteButton'
+import DefaultToggle from './DefaultToggle'
 import AquariumPowerCurvePreview from './AquariumPowerCurvePreview'
 
 const STEP_OPTIONS = [5, 10, 15, 20, 30, 60]
@@ -455,6 +456,7 @@ const AquariumLightControlPowerCurvesTab = ({ process }) => {
   // delete-protection Q&A) - proactive UI half of the guards api.ts
   // already enforces server-side.
   const deleteBlockReason = (c) => {
+    if (c.is_default) return 'Cannot delete the default power curve - set a different default first'
     if (curves.length <= 1) return 'Cannot delete the last remaining power curve'
     const usedBy = programs?.find((p) => p.power_curve_id === c.id)
     if (usedBy) return `Used by Program "${usedBy.name}" - assign it a different curve first`
@@ -516,6 +518,19 @@ const AquariumLightControlPowerCurvesTab = ({ process }) => {
     setError(null)
     try {
       await request(`/power-curves/${id}`, { method: 'DELETE' })
+      reload()
+    } catch (err) {
+      setError(err.message)
+    } finally {
+      setBusyId(null)
+    }
+  }
+
+  const setDefault = async (id) => {
+    setBusyId(id)
+    setError(null)
+    try {
+      await request(`/power-curves/${id}/set-default`, { method: 'POST' })
       reload()
     } catch (err) {
       setError(err.message)
@@ -674,6 +689,7 @@ const AquariumLightControlPowerCurvesTab = ({ process }) => {
                 </CTableDataCell>
                 <CTableDataCell className="text-end">
                   <div className="d-flex justify-content-end gap-1">
+                    <DefaultToggle active={c.is_default} disabled={busyId === c.id} onClick={() => setDefault(c.id)} />
                     <ConfirmDeleteButton
                       itemLabel={c.name}
                       disabled={busyId === c.id || Boolean(deleteBlockReason(c))}
