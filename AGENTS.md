@@ -2801,3 +2801,118 @@ zoomed region. No console errors after a full reload; nothing was
 edited or saved (fresh `/light-templates` fetch confirms `Blue Sky`'s
 own `base_power_watts` is still `50`, matching its own row display,
 Cancel discarded the test drag).
+
+**Unified the axis-label font size between Programs' `ProgramDiagram`
+and Power Curves' `CurveViewer`** (2026-09-10) - "Часові лейбли (під
+нульовою горизонтальною лінією) на великих прев'ю: на діаграмі
+programs зависокі, на prevew Power Curve занизькі. Зроби їх
+однаковими по висоті на обох графіках з гармонічною висотою." Root
+cause of the mismatch: `ProgramDiagram`'s own labels used `fontSize={9
+* pxPerUnit}` (from the 2026-09-10 zoom-selector rewrite, deliberately
+scaling every stroke width/font with the container's own density so
+nothing distorts across zoom levels) - at a typical wide container
+(`pxPerUnit` around 2), that renders at ~18px, visibly larger than
+intended. `CurveViewer`, meanwhile, was never touched by that rewrite
+and still used a bare `fontSize={9}` in a viewBox whose own height
+maps 1:1 to its fixed `CHART_TOTAL_HEIGHT` CSS height (`plotHeight +
+axisHeight` there always equals `196` exactly) - so its label renders
+at a literal, container-width-independent 9px, on the small side.
+Fixed by making BOTH diagrams use the exact same fixed literal
+`fontSize={10}` (also fixing the label's own Y-offset in
+`ProgramDiagram` from `plotHeight + 11 * pxPerUnit` back to a plain
+`plotHeight + 11`, matching `CurveViewer`'s own convention exactly, so
+the label sits the same visual distance below the line in both too) -
+deliberately NOT scaled by `pxPerUnit` in `ProgramDiagram`, unlike its
+own grid-line stroke widths and curve stroke width (left untouched -
+this round's report was specifically about label height, not stroke
+weight). Live-verified via direct DOM measurement in both diagrams
+after expanding a row in each: both report `font-size="10"` on their
+own axis-label `<text>` elements, and `getBoundingClientRect().height`
+comes back effectively identical (~12px in both, the sub-pixel
+difference between `11.97` and `12` being ordinary sub-pixel text-
+metrics noise, not a real font-size difference) - confirmed the two
+diagrams' own labels are now visually harmonious regardless of
+context. No console errors after a full reload; nothing was edited or
+saved (fresh `/light-programs` and `/power-curves` fetches confirm
+"Default"'s own periods and step_minutes are both unchanged from
+their seeded baseline).
+
+**Fixed the leftover big black padding at the very bottom of
+`ProgramDiagram`, by making the rendered axis-strip height a fixed
+literal too** (2026-09-10) - "В діаграмі Program в самому низу з'явився
+великий чорний паддінг під лейблами... Чи могли би ми ці лейбли і
+розмір лейблів (стиль) зробити однаковим візуально на обох
+діаграмах?" A direct follow-on bug from the label-font-size unification
+above: the label itself became a fixed-size literal, but the diagram's
+own TOTAL height still reserved `axisHeightUnits * pxPerUnit` pixels
+below `plotHeight` for the axis strip (`axisHeightUnits = 16`, so
+~32px at a typical `pxPerUnit` of 2) - since the label only needs
+about 11-14px of that (`plotHeight + 11` down to the font's own
+baseline/descender), the remaining ~18-20px was pure unused black
+space at the very bottom edge. `axisHeightUnits` itself is NOT the
+rendered strip size - it only ever fed the abstract band/curve height-
+split proportion math (`legacyPlotHeightUnits = 180 - axisHeightUnits`),
+a design ratio wholly unrelated to how many actual pixels the
+(now-fixed-size) label needs at render time. Fixed by keeping
+`axisHeightUnits` exactly as-is for that proportion math, but replacing
+the RENDERED `axisHeight` with a plain fixed literal `14` (dropping the
+`* pxPerUnit` multiplication and the intermediate `heightUnits`
+variable entirely) - the exact same literal `CurveViewer`'s own
+`axisHeight` already uses, so the two diagrams' own reserved label
+strips are now pixel-for-pixel identical, not just visually similar.
+Live-verified via direct DOM reads on both diagrams after expanding a
+row in each: `ProgramDiagram` reports `viewBoxHeight: 317.912,
+textY: 314.912` (a `3px` gap below the label to the SVG's own bottom
+edge); `CurveViewer` reports `viewBoxHeight: 196, textY: 193` (also
+exactly `3px`) - both diagrams' own bottom margins match exactly,
+alongside the already-unified `fontSize: 10` on both. Zoomed
+screenshot of `ProgramDiagram`'s own bottom edge confirms the
+excess black gap is gone. No console errors after a full reload;
+nothing was edited or saved (fresh `/light-programs` and
+`/power-curves` fetches confirm "Default"'s own periods and
+step_minutes are unchanged).
+
+**Converted `CurveViewer` to real-pixel width, fixing its axis-label
+digit width to match `ProgramDiagram`/`EqualizerEditor`** (2026-09-10) -
+"Висота рівна. Супер. Може ще ширину лейблів (цифр вирівняємо)? В Power
+Curves Preview було би добре звузити. Бо в Power Curves Editor і
+Programs Preview цифри вужчі. Висота - OK." With label HEIGHT now
+unified (previous round), the one remaining mismatch was digit WIDTH:
+`CurveViewer` still used its original `width="100%"` (CSS-responsive)
+combined with a FIXED `viewBox` width of `600` and
+`preserveAspectRatio="none"` - a technique that decouples the X and Y
+scale factors on purpose (X stretches to fill the row responsively,
+Y stays locked to `CHART_TOTAL_HEIGHT`), but as a side effect stretches
+every `<text>` glyph's WIDTH by whatever that X/Y scale ratio happens
+to be at the container's current width (their height stays correct,
+since Y-scale was always 1) - the exact same class of distortion bug
+already diagnosed and fixed for `ProgramDiagram` earlier in this
+project's history (`AGENTS_TO_DO.md` 2026-09-09/10 zoom-selector
+rewrite), just never applied to `CurveViewer` since it was out of scope
+for that earlier request. Fixed by applying the identical
+real-pixel-width pattern `ProgramDiagram` and `EqualizerEditor` already
+use: added a `containerRef`/`width` state pair plus a `ResizeObserver`
+effect at the top of `CurveViewer` (mirroring `ProgramDiagram`'s own
+block, minus the `* zoom` term since `CurveViewer` has no zoom
+selector), wrapped the returned `<svg>` in a `<div ref={containerRef}
+style={{ width: '100%' }}>`, changed `const width = 600` to the
+measured `width` state, changed the SVG's own `width="100%"` to the
+literal `width={width}` (now equal to the viewBox width by
+construction), and removed `preserveAspectRatio="none"` entirely (no
+longer meaningful once both axes are already 1:1). Also fixed a stale
+comment left over from the earlier red/blue color-swap round that
+still said "White, bold" next to the now-red curve stroke. Live-
+verified via direct DOM measurement after expanding a row: before the
+fix, `CurveViewer`'s own `"2:00"` label measured `39px` wide at a
+`1206px`-wide container (viewBox still `600` - the stretch factor);
+after the fix, the same label measures `19.7px` wide with
+`width`/`viewBox` both reporting `1206` and no `preserveAspectRatio`
+attribute at all. Cross-checked per-character width against
+`ProgramDiagram`'s own `"02:00"` label in the same session
+(`25.35px / 5 chars = 5.07px/char` there vs. `19.74px / 4 chars =
+4.94px/char` in `CurveViewer` - the small residual difference is
+ordinary glyph-width variance between different digits, not a scale
+mismatch) - confirms both diagrams now render text at the same true,
+undistorted proportions. No console errors after a full reload;
+nothing was edited or saved (only expanded rows and switched
+Viewer/Editor toggles, no Save clicked).

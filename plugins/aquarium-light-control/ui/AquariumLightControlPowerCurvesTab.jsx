@@ -97,7 +97,37 @@ const computeTotalWh = (points, stepMinutes) =>
 // не тільки в кривій, а і в рівнях... потрібно показувати криву без
 // адаптації до висоти графіка").
 const CurveViewer = ({ points, stepMinutes, maxPower }) => {
-  const width = 600
+  // Real-pixel width, not a CSS percentage - `width` (the viewBox's own
+  // width) is set to the container's own measured pixel width directly,
+  // so 1 viewBox unit is always exactly 1 real pixel on X, matching the
+  // Y axis's own existing 1:1 scale (`height` already equals
+  // `CHART_TOTAL_HEIGHT` exactly). The OLD `width="100%"` +
+  // `preserveAspectRatio="none"` combination stretched X independently
+  // of Y to fill the row responsively while keeping height fixed - a
+  // reasonable way to get "responsive width, fixed height," but it also
+  // stretched every `<text>` glyph's own WIDTH by that same factor
+  // (their height stayed correct, since Y-scale was always 1), making
+  // digits visibly wider here than in `ProgramDiagram`/`EqualizerEditor`
+  // (AGENTS_TO_DO.md 2026-09-10 - "в Power Curves Preview... цифри
+  // ширші... в Power Curves Editor і Programs Preview цифри вужчі").
+  // Measuring the container directly (same `ResizeObserver` pattern
+  // `ProgramDiagram`/`EqualizerEditor` already use) and using that as a
+  // literal pixel `width` gets the same responsive-width/fixed-height
+  // behavior with NO axis mismatch, so text renders at its own natural,
+  // undistorted proportions - same fix, same reasoning as
+  // `ProgramDiagram`'s own 2026-09-10 zoom-selector rewrite.
+  const containerRef = useRef(null)
+  const [width, setWidth] = useState(900)
+  useEffect(() => {
+    const el = containerRef.current
+    if (!el) return undefined
+    const observer = new ResizeObserver((entries) => {
+      const entry = entries[0]
+      if (entry) setWidth(entry.contentRect.width)
+    })
+    observer.observe(el)
+    return () => observer.disconnect()
+  }, [])
   const axisHeight = 14
   const plotHeight = CHART_TOTAL_HEIGHT - axisHeight
 
@@ -215,11 +245,11 @@ const CurveViewer = ({ points, stepMinutes, maxPower }) => {
   const minorHours = [2, 4, 8, 10, 14, 16, 20, 22]
 
   return (
+    <div ref={containerRef} style={{ width: '100%' }}>
     <svg
-      width="100%"
+      width={width}
       height={CHART_TOTAL_HEIGHT}
       viewBox={`0 0 ${width} ${plotHeight + axisHeight}`}
-      preserveAspectRatio="none"
       // Black background regardless of theme, matching Programs tab's
       // own `ProgramDiagram` (AGENTS_TO_DO.md 2026-09-10 - "приведемо
       // Power Curves до стилів в Programs... чорний фон для редактора і
@@ -227,14 +257,16 @@ const CurveViewer = ({ points, stepMinutes, maxPower }) => {
       // white, so grid/label colors below are hardcoded rather than
       // theme-variable, same reasoning as that diagram's own comment.
       style={{ background: '#000', display: 'block' }}
-      // `height` is fixed (not responsive like `width`) and matches
-      // EqualizerEditor's own total height exactly, so switching
-      // Viewer/Editor doesn't shift the Save/Cancel row below it
-      // (AGENTS_TO_DO.md 2026-09-05). `preserveAspectRatio="none"`
-      // decouples the two axes - width still stretches responsively to
-      // fill the row, height stays exact (its own scale factor is
-      // always 1, since the viewBox's total height already equals
-      // `CHART_TOTAL_HEIGHT`).
+      // `width` is a literal pixel value equal to the container's own
+      // measured width (see the `ResizeObserver` above), not a CSS
+      // percentage - both `width` and the viewBox width are the same
+      // number, so the X scale factor is always exactly 1, matching Y
+      // (viewBox height already equals `CHART_TOTAL_HEIGHT`). No
+      // `preserveAspectRatio` override is needed since both axes are
+      // already 1:1 - text and strokes render at their true, undistorted
+      // proportions (AGENTS_TO_DO.md 2026-09-10 - "звузити... цифри
+      // ширші", same fix as `ProgramDiagram`'s own real-pixel-width
+      // rewrite).
       // Clip to the visible day - the phantom wrap points extend past
       // both edges purely to steer the spline's curvature, they're not
       // meant to be seen themselves.
@@ -269,7 +301,14 @@ const CurveViewer = ({ points, stepMinutes, maxPower }) => {
               same fix 2026-09-09) - this chart's background is always
               black regardless of theme, so a theme-variable label color
               can go near-invisible in light mode. */}
-          <text x={x(h * 60)} y={plotHeight + 11} fontSize={9} fill="#aaa" textAnchor="middle">
+          {/* `10`, matching ProgramDiagram's own axis labels exactly
+              (AGENTS_TO_DO.md 2026-09-10 - "на prevew Power Curve:
+              занизькі... зроби їх однаковими по висоті... з
+              гармонічною висотою") - this chart's own Y-axis already
+              renders at a literal 1:1 pixel scale (`height` equals
+              `CHART_TOTAL_HEIGHT` exactly), so a bare `fontSize` here
+              IS its final on-screen size, same as there. */}
+          <text x={x(h * 60)} y={plotHeight + 11} fontSize={10} fill="#aaa" textAnchor="middle">
             {h}:00
           </text>
         </g>
@@ -280,7 +319,7 @@ const CurveViewer = ({ points, stepMinutes, maxPower }) => {
           <text
             x={x(h * 60)}
             y={plotHeight + 11}
-            fontSize={9}
+            fontSize={10}
             fill="#aaa"
             textAnchor={h === 0 ? 'start' : h === 24 ? 'end' : 'middle'}
           >
@@ -289,12 +328,14 @@ const CurveViewer = ({ points, stepMinutes, maxPower }) => {
         </g>
       ))}
       <g clipPath="url(#curve-viewer-clip)">
-        {/* White, bold - not the theme primary color (AGENTS_TO_DO.md
-            2026-09-10 - "криву робимо білою жирною"), matching
-            ProgramDiagram's own curve line exactly. */}
+        {/* Red, bold - not the theme primary color (AGENTS_TO_DO.md
+            2026-09-10 - "змінюємо всюди колір білої жирної кривої
+            потужності на червоний"), matching ProgramDiagram's own curve
+            line exactly. */}
         <path d={strokePath} fill="none" stroke="red" strokeWidth={2} strokeOpacity={0.85} />
       </g>
     </svg>
+    </div>
   )
 }
 

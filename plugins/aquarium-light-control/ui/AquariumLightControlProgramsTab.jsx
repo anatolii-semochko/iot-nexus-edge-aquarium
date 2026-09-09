@@ -454,20 +454,33 @@ const ProgramDiagram = ({ periods, curve, mainChannels, profilesById, hoveredInd
   // what the old 40/60 split gave it, and only the band's own height
   // (and therefore the diagram's total height) shrinks - the request
   // was explicitly to shrink the band, not to re-split the same total.
+  // `axisHeightUnits` only ever feeds this abstract band/curve-height
+  // proportion math (via `legacyPlotHeightUnits`) - it is NOT the
+  // actual rendered axis-strip height below, see `axisHeight` there.
   const legacyPlotHeightUnits = 180 - axisHeightUnits
   const legacyBandHeightUnits = (legacyPlotHeightUnits - bandGapUnits) * 0.4
   const curveHeightUnits = legacyPlotHeightUnits - bandGapUnits - legacyBandHeightUnits
   const bandHeightUnits = legacyBandHeightUnits * 0.8
   const curveTopUnits = bandHeightUnits + bandGapUnits
   const plotHeightUnits = curveTopUnits + curveHeightUnits
-  const heightUnits = plotHeightUnits + axisHeightUnits
-  const axisHeight = axisHeightUnits * pxPerUnit
   const bandGap = bandGapUnits * pxPerUnit
   const curveHeight = curveHeightUnits * pxPerUnit
   const bandHeight = bandHeightUnits * pxPerUnit
   const curveTop = curveTopUnits * pxPerUnit
   const plotHeight = plotHeightUnits * pxPerUnit
-  const height = heightUnits * pxPerUnit
+  // Fixed pixel literal, NOT `* pxPerUnit` - same convention as the
+  // label's own `fontSize`/y-offset (2026-09-10 round), and the exact
+  // same value CurveViewer's own `axisHeight` uses, so the reserved
+  // strip below the zero line is pixel-for-pixel identical on both
+  // diagrams. Previously this scaled with `pxPerUnit` (container
+  // density) while the label above it didn't anymore, so on any
+  // reasonably wide/zoomed diagram the strip reserved far more room
+  // than the label actually needed, showing up as a big empty black
+  // gap at the very bottom (AGENTS_TO_DO.md 2026-09-10 - "великий
+  // чорний паддінг під лейблами... зробити [лейбли] однаковими
+  // візуально на обох діаграмах").
+  const axisHeight = 14
+  const height = plotHeight + axisHeight
   const sortedPoints = [...curve.points].sort((a, b) => a.minute - b.minute)
   // Fixed system ceiling, NOT auto-scaled to this curve's own peak -
   // same fixed-scale convention AquariumLightControlPowerCurvesTab.jsx's
@@ -758,7 +771,15 @@ const ProgramDiagram = ({ periods, curve, mainChannels, profilesById, hoveredInd
               strokeWidth={pxPerUnit}
               strokeOpacity={0.3}
             />
-            <text x={x(m)} y={plotHeight + 11 * pxPerUnit} fontSize={9 * pxPerUnit} fill="#aaa" textAnchor="middle">
+            {/* Fixed literal, not `* pxPerUnit` - deliberately NOT
+                scaled with container width like the rest of this
+                diagram's stroke widths/fonts are, so it renders at the
+                same literal size as `CurveViewer`'s own axis labels in
+                Power Curves regardless of either diagram's own context
+                (AGENTS_TO_DO.md 2026-09-10 - "на діаграмі programs:
+                зависокі... на prevew Power Curve: занизькі... зроби їх
+                однаковими по висоті... з гармонічною висотою"). */}
+            <text x={x(m)} y={plotHeight + 11} fontSize={10} fill="#aaa" textAnchor="middle">
               {formatAxisLabel(m)}
             </text>
           </g>
@@ -776,8 +797,8 @@ const ProgramDiagram = ({ periods, curve, mainChannels, profilesById, hoveredInd
             />
             <text
               x={x(m)}
-              y={plotHeight + 11 * pxPerUnit}
-              fontSize={9 * pxPerUnit}
+              y={plotHeight + 11}
+              fontSize={10}
               fill="#aaa"
               textAnchor={m === 0 ? 'start' : m === MINUTES_PER_DAY ? 'end' : 'middle'}
             >
