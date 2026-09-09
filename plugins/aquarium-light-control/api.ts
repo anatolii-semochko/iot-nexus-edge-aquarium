@@ -26,6 +26,7 @@ interface LightTemplateRow {
   base_power_watts: number;
   channel_spectrum: number[];
   icon: string | null;
+  description: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -40,6 +41,7 @@ interface PowerCurveRow {
   name: string;
   step_minutes: number;
   points: PowerCurvePoint[];
+  description: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -56,6 +58,7 @@ interface LightProgramRow {
   power_curve_id: number | null;
   is_active: boolean;
   periods: LightProgramPeriod[];
+  description: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -117,20 +120,27 @@ export default async function (app: FastifyInstance, { pool }: { pool: Pool }): 
   });
 
   app.post<{
-    Body: { name: string; basePowerWatts?: number; channelSpectrum?: number[]; icon?: string | null };
+    Body: {
+      name: string;
+      basePowerWatts?: number;
+      channelSpectrum?: number[];
+      icon?: string | null;
+      description?: string | null;
+    };
   }>("/light-templates", async (request, reply) => {
       const name = request.body.name?.trim();
       if (!name) return reply.code(400).send({ error: "name is required" });
 
       try {
         const result = await pool.query<LightTemplateRow>(
-          `INSERT INTO light_templates (name, base_power_watts, channel_spectrum, icon)
-           VALUES ($1, $2, $3, $4) RETURNING *`,
+          `INSERT INTO light_templates (name, base_power_watts, channel_spectrum, icon, description)
+           VALUES ($1, $2, $3, $4, $5) RETURNING *`,
           [
             name,
             request.body.basePowerWatts ?? 0,
             JSON.stringify(request.body.channelSpectrum ?? [0, 0, 0, 0, 0, 0, 0, 0]),
             request.body.icon?.trim() || null,
+            request.body.description?.trim() || null,
           ],
         );
         return reply.code(201).send(result.rows[0]);
@@ -145,7 +155,13 @@ export default async function (app: FastifyInstance, { pool }: { pool: Pool }): 
 
   app.patch<{
     Params: { id: string };
-    Body: { name?: string; basePowerWatts?: number; channelSpectrum?: number[]; icon?: string | null };
+    Body: {
+      name?: string;
+      basePowerWatts?: number;
+      channelSpectrum?: number[];
+      icon?: string | null;
+      description?: string | null;
+    };
   }>("/light-templates/:id", async (request, reply) => {
     const existing = await pool.query<LightTemplateRow>("SELECT * FROM light_templates WHERE id = $1", [
       request.params.id,
@@ -156,12 +172,16 @@ export default async function (app: FastifyInstance, { pool }: { pool: Pool }): 
     const basePowerWatts = request.body.basePowerWatts ?? existing.rows[0].base_power_watts;
     const channelSpectrum = request.body.channelSpectrum ?? existing.rows[0].channel_spectrum;
     const icon = request.body.icon !== undefined ? request.body.icon?.trim() || null : existing.rows[0].icon;
+    const description =
+      request.body.description !== undefined
+        ? request.body.description?.trim() || null
+        : existing.rows[0].description;
 
     try {
       const result = await pool.query<LightTemplateRow>(
-        `UPDATE light_templates SET name = $1, base_power_watts = $2, channel_spectrum = $3, icon = $4, updated_at = now()
-         WHERE id = $5 RETURNING *`,
-        [name, basePowerWatts, JSON.stringify(channelSpectrum), icon, request.params.id],
+        `UPDATE light_templates SET name = $1, base_power_watts = $2, channel_spectrum = $3, icon = $4, description = $5, updated_at = now()
+         WHERE id = $6 RETURNING *`,
+        [name, basePowerWatts, JSON.stringify(channelSpectrum), icon, description, request.params.id],
       );
       return result.rows[0];
     } catch (err) {
@@ -243,7 +263,7 @@ export default async function (app: FastifyInstance, { pool }: { pool: Pool }): 
   });
 
   app.post<{
-    Body: { name: string; stepMinutes?: number; points?: PowerCurvePoint[] };
+    Body: { name: string; stepMinutes?: number; points?: PowerCurvePoint[]; description?: string | null };
   }>("/power-curves", async (request, reply) => {
     const name = request.body.name?.trim();
     if (!name) return reply.code(400).send({ error: "name is required" });
@@ -256,9 +276,9 @@ export default async function (app: FastifyInstance, { pool }: { pool: Pool }): 
 
     try {
       const result = await pool.query<PowerCurveRow>(
-        `INSERT INTO power_curves (name, step_minutes, points)
-         VALUES ($1, $2, $3) RETURNING *`,
-        [name, stepMinutes, JSON.stringify(points)],
+        `INSERT INTO power_curves (name, step_minutes, points, description)
+         VALUES ($1, $2, $3, $4) RETURNING *`,
+        [name, stepMinutes, JSON.stringify(points), request.body.description?.trim() || null],
       );
       return reply.code(201).send(result.rows[0]);
     } catch (err) {
@@ -271,7 +291,7 @@ export default async function (app: FastifyInstance, { pool }: { pool: Pool }): 
 
   app.patch<{
     Params: { id: string };
-    Body: { name?: string; stepMinutes?: number; points?: PowerCurvePoint[] };
+    Body: { name?: string; stepMinutes?: number; points?: PowerCurvePoint[]; description?: string | null };
   }>("/power-curves/:id", async (request, reply) => {
     const existing = await pool.query<PowerCurveRow>("SELECT * FROM power_curves WHERE id = $1", [
       request.params.id,
@@ -281,15 +301,19 @@ export default async function (app: FastifyInstance, { pool }: { pool: Pool }): 
     const name = request.body.name?.trim() ?? existing.rows[0].name;
     const stepMinutes = request.body.stepMinutes ?? existing.rows[0].step_minutes;
     const points = request.body.points ?? existing.rows[0].points;
+    const description =
+      request.body.description !== undefined
+        ? request.body.description?.trim() || null
+        : existing.rows[0].description;
     if (!isValidPowerCurveGrid(points, stepMinutes)) {
       return reply.code(400).send({ error: "points must have exactly 1440/stepMinutes evenly-spaced entries" });
     }
 
     try {
       const result = await pool.query<PowerCurveRow>(
-        `UPDATE power_curves SET name = $1, step_minutes = $2, points = $3, updated_at = now()
-         WHERE id = $4 RETURNING *`,
-        [name, stepMinutes, JSON.stringify(points), request.params.id],
+        `UPDATE power_curves SET name = $1, step_minutes = $2, points = $3, description = $4, updated_at = now()
+         WHERE id = $5 RETURNING *`,
+        [name, stepMinutes, JSON.stringify(points), description, request.params.id],
       );
       return result.rows[0];
     } catch (err) {
@@ -338,7 +362,12 @@ export default async function (app: FastifyInstance, { pool }: { pool: Pool }): 
   });
 
   app.post<{
-    Body: { name: string; powerCurveId?: number | null; periods?: LightProgramPeriod[] };
+    Body: {
+      name: string;
+      powerCurveId?: number | null;
+      periods?: LightProgramPeriod[];
+      description?: string | null;
+    };
   }>("/light-programs", async (request, reply) => {
     const name = request.body.name?.trim();
     if (!name) return reply.code(400).send({ error: "name is required" });
@@ -353,9 +382,9 @@ export default async function (app: FastifyInstance, { pool }: { pool: Pool }): 
 
     try {
       const result = await pool.query<LightProgramRow>(
-        `INSERT INTO light_programs (name, power_curve_id, periods)
-         VALUES ($1, $2, $3) RETURNING *`,
-        [name, request.body.powerCurveId ?? null, JSON.stringify(periods)],
+        `INSERT INTO light_programs (name, power_curve_id, periods, description)
+         VALUES ($1, $2, $3, $4) RETURNING *`,
+        [name, request.body.powerCurveId ?? null, JSON.stringify(periods), request.body.description?.trim() || null],
       );
       return reply.code(201).send(result.rows[0]);
     } catch (err) {
@@ -368,7 +397,12 @@ export default async function (app: FastifyInstance, { pool }: { pool: Pool }): 
 
   app.patch<{
     Params: { id: string };
-    Body: { name?: string; powerCurveId?: number | null; periods?: LightProgramPeriod[] };
+    Body: {
+      name?: string;
+      powerCurveId?: number | null;
+      periods?: LightProgramPeriod[];
+      description?: string | null;
+    };
   }>("/light-programs/:id", async (request, reply) => {
     const existing = await pool.query<LightProgramRow>("SELECT * FROM light_programs WHERE id = $1", [
       request.params.id,
@@ -378,6 +412,10 @@ export default async function (app: FastifyInstance, { pool }: { pool: Pool }): 
     const name = request.body.name?.trim() ?? existing.rows[0].name;
     const powerCurveId = request.body.powerCurveId !== undefined ? request.body.powerCurveId : existing.rows[0].power_curve_id;
     const periods = request.body.periods ?? existing.rows[0].periods;
+    const description =
+      request.body.description !== undefined
+        ? request.body.description?.trim() || null
+        : existing.rows[0].description;
     if (!isValidPeriods(periods)) {
       return reply.code(400).send({ error: "periods must be contiguous and cover the full day (0 to 1440)" });
     }
@@ -387,9 +425,9 @@ export default async function (app: FastifyInstance, { pool }: { pool: Pool }): 
 
     try {
       const result = await pool.query<LightProgramRow>(
-        `UPDATE light_programs SET name = $1, power_curve_id = $2, periods = $3, updated_at = now()
-         WHERE id = $4 RETURNING *`,
-        [name, powerCurveId, JSON.stringify(periods), request.params.id],
+        `UPDATE light_programs SET name = $1, power_curve_id = $2, periods = $3, description = $4, updated_at = now()
+         WHERE id = $5 RETURNING *`,
+        [name, powerCurveId, JSON.stringify(periods), description, request.params.id],
       );
       return result.rows[0];
     } catch (err) {

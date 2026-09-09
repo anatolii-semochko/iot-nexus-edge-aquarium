@@ -822,3 +822,552 @@ actual runtime integration - `process.ts`'s own AUTO mode still just
 holds every channel at 0 (its own Scope note, unchanged this whole
 roadmap) rather than reading the active Program's own periods/curve -
 a deliberate, explicitly-scoped-out follow-up, not an oversight.
+
+**Light Program Editor polish round: table-with-expandable-rows
+redesign** (2026-09-04) - per the user's own instruction after the
+roadmap closed ("Наразі ми трохи допиляємо зроблене" - polish what's
+built before moving to runtime integration), all three tabs
+(`AquariumLightControlTemplatesTab.jsx` / `...PowerCurvesTab.jsx` /
+`...ProgramsTab.jsx`) rebuilt from the original side-by-side
+list+form layout into the same expandable-row `CTable` pattern
+`ProcessesTable.jsx` (core) already established - columns Icon (Light
+Profiles only) / Name / Description / Preview / Info / Actions, with
+each row's own editor now rendered inline, full width, in the row
+directly beneath it rather than in a side panel.
+- `migrations/011_add_entity_descriptions.sql` - a new nullable
+  `description text` column on all three tables (`light_templates`,
+  `power_curves`, `light_programs`), same "purely decorative, no
+  meaning to the process itself" role `icon` already has (migration
+  007's own precedent). `api.ts`'s POST/PATCH routes for all three
+  entities extended to read/write it (trimmed, empty string -> null,
+  same pattern `icon` uses).
+- Per-row editing, not a single shared editor: `drafts` (an object
+  keyed by row id, `'new'` for an in-progress unsaved row) holds each
+  currently-expanded row's own local edits, seeded from the confirmed
+  record the moment that row expands. More than one row can be
+  mid-edit at once without clobbering each other - a deliberate
+  upgrade over the old single-`draft`-state model, made possible by
+  the table's own per-row expand/collapse already being independent
+  (`useExpandableRows`, core).
+- Three new preview components
+  (`AquariumLightProfilePreview.jsx` / `AquariumPowerCurvePreview.jsx`
+  / `AquariumProgramPreview.jsx`), 200x40px each: Light Profiles show
+  the same additive-channel-mix-on-black formula the Program diagram
+  already uses (step 7), evaluated once at the profile's own full
+  `base_power_watts` since a standalone profile has no time axis;
+  Power Curves show a compact non-interactive version of the existing
+  Viewer-mode smoothed curve; Programs is a deliberate placeholder
+  stub per the user's own explicit instruction ("на цьому кроці
+  створи просто прев'ю компоненти... заповнимо пізніше, коли
+  виправимо program preview") - the real version will reuse
+  `ProgramDiagram` once Program preview itself gets revisited.
+- New generic primitives added to **core** (`nexus-edge`, a separate
+  git repo from this project): `useConfirmModal.jsx` (`src/hooks`) -
+  this codebase had no confirm-before-destructive-action dialog
+  anywhere before this (confirmed by grepping the whole UI source);
+  every existing delete button, including this project's own
+  Processes list, fired immediately with no confirmation. Generic
+  from day one, matching how `useExpandableRows`/`usePagination` were
+  already built - any future caller needing a yes/no gate can reuse
+  it instead of a bespoke modal. `IconButton.jsx` also gained a
+  `title` prop (tooltip pass-through) to support disabled-with-reason
+  delete buttons. Note the `.jsx` extension on the new hook file, not
+  `.js` - it contains JSX and this project's build (rolldown/vite)
+  only enables the JSX parser for `.jsx`/`.tsx`, not plain `.js`; got
+  caught by this once during the build and had to rename.
+- `ConfirmDeleteButton.jsx` (this project) wraps the above two into
+  the actual delete button all three tables use, wired to each
+  entity's already-existing `deleteBlockReason(...)` guard logic (is
+  default / is active / last-remaining / used-by-Program, from the
+  roadmap's own step 8) via `disabled`+`title` - unchanged logic, just
+  moved from the old inline Delete button onto this shared component.
+- Live-verified end to end in-browser: expanded/edited/saved a
+  description on "Blue Sky" (Light Profiles), confirmed it round-
+  tripped through `GET /light-templates` and rendered truncated in the
+  row, then reverted it to `null`; confirmed the delete-confirm modal
+  opens with the correct item name and Cancel leaves the record
+  untouched; confirmed the default profile's Delete button is
+  correctly disabled with its own tooltip; expanded a Power Curve row
+  (Viewer mode, Total Wh) and a Program row (full diagram, Plant/Total
+  Wh, period table) and confirmed both still render and function
+  exactly as before, just inline instead of in a side column.
+- One follow-up fix made during verification: `ConfirmDeleteButton`
+  wasn't passing an `ariaLabel` to the underlying `IconButton` (only
+  `title`), so the delete button had no accessible name - added
+  `ariaLabel={itemLabel ? `Delete ${itemLabel}` : 'Delete'}`.
+
+**Power Curves polish: Viewer gridlines + Editor width/scroll fix**
+(2026-09-04, same day, user feedback right after trying the redesigned
+tab) - three issues in `AquariumLightControlPowerCurvesTab.jsx`:
+1. `CurveViewer` only drew gridlines at 0/6/12/18/24 - added a second,
+   fainter, unlabeled set at the in-between even hours (2/4/8/10/...),
+   matching what the user asked for directly ("кожних дві години").
+2. `EqualizerEditor`'s horizontal scroll was broken - the wrapping div
+   had `overflowX: auto` but no `width` constraint, and more
+   importantly the two `<CTableDataCell colSpan={5} className="p-0">`
+   cells hosting it had no width ceiling either: CoreUI's `CTable` uses
+   `table-layout: auto` by default, and that algorithm still consults
+   an `overflow: auto` child's own *preferred* (min-content) width when
+   sizing columns - so a wide equalizer (up to 288 bars) was inflating
+   the whole table, and the whole page, instead of scrolling inside
+   itself. Fixed by wrapping each of those two cells' content in a
+   `<div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)' }}>`
+   - an explicit `minmax(0, ...)` grid track is the one sizing context
+     that actually ignores a descendant's intrinsic content width,
+     unlike plain block/table layout (where `min-width: 0` on the
+     overflow element itself doesn't propagate through a table
+     ancestor). This is the "без злих костилів" fix the user asked
+     for - a real CSS sizing primitive, not a hardcoded pixel cap.
+3. At a coarse step (60min, 24 bars) the editor rendered at its own
+   small natural pixel width (24 x 21px `~500px`) and looked "дуже
+   вузький" sitting inside a much wider row, with no cue where the day
+   actually ended. Fixed with one combined mechanism: the SVG now uses
+   `viewBox` + `preserveAspectRatio="none"` with CSS
+   `width: max(100%, naturalWidthPx)` - whichever is larger wins, so a
+   few wide bars stretch to fill the row, while many narrow bars (fine
+   steps, e.g. 5min -> 288 bars) keep their natural pixel width and
+   scroll inside the now-properly-constrained wrapper instead. Vertical
+   scale stays fixed at 1:1 (CSS height == viewBox height numerically),
+   so the existing `getBoundingClientRect()`-based drag-to-Y-Watts math
+   needed no changes. Also added an explicit end-of-day boundary line +
+   "24:00" label at the SVG's own right edge, since the last bar
+   previously just stopped with no cue that it *was* midnight rather
+   than a cut-off/scrolled-off view.
+   - Fixing the stretch surfaced a latent legibility bug the narrow
+     rendering had been hiding: at 60min step every single bar sits on
+     an hour boundary, so every bar wanted its own hour label, but
+     `barWidth+gap` (21 raw units) is narrower than a "HH:MM" string at
+     this font size (~27 units) - labels ran together illegibly once
+     actually stretched to full, readable width. Fixed the same way as
+     (1) above - thin labels to every 2 hours whenever the per-hour
+     raw-unit spacing (`60/stepMinutes x (barWidth+gap)`) drops below a
+     40-unit legibility floor; at 30min and finer this threshold is
+     never crossed, so those steps still label every hour exactly as
+     before ("на 30хв виглядає краще" - unchanged).
+- Live-verified in-browser: confirmed the Viewer now draws 13 gridlines
+  (5 major + 8 minor) at the 30min step; switched the Editor to 60min
+  and confirmed it stretches to the full row width (SVG client width
+  matched the wrapper's, both ~840px) with hour labels correctly thinned
+  to every 2 hours and no overlap at the new 24:00 boundary marker;
+  switched back to 30min and confirmed the SVG reverts to its natural
+  1008px width inside a genuinely scrollable (not page-inflating)
+  wrapper, with `document.body.scrollWidth <= window.innerWidth`
+  throughout. No Save was clicked during this pass (draft-only,
+  in-memory), so nothing needed reverting server-side afterward.
+
+**Power Curves, round 2: gridline visibility, zero-baseline, label
+density, drop the day-end marker** (2026-09-04, same day, immediate
+follow-up feedback on round 1) - four more fixes in the same file:
+1. The Viewer's 2-hour minor gridlines from round 1 existed in the DOM
+   (confirmed then) but were effectively invisible - they were drawn
+   BEFORE the semi-transparent fill polygon, so the fill's own
+   `fillOpacity` sat on top and muted their already-faint 0.15 opacity
+   further. Fixed by reordering: fill first (background), then
+   gridlines/labels (now visibly on top of it, bumped to 0.3/0.5 for
+   the minor/major sets), then the curve's own stroke line last (on
+   top of everything, unchanged visual prominence).
+2. The Viewer's fill always closed down to the SVG's absolute bottom
+   (`L width,height L 0,height Z`) regardless of the curve's own zero
+   level, which the old `y()` mapped to `height - padding` (8px short
+   of the true bottom) - so an actual 0W stretch (e.g. night) still
+   showed a permanent 8px-tall filled band, reading as "there's some
+   value here" when there wasn't. Fixed by removing the bottom padding
+   from `y()` - 0W now maps to `height` exactly, flush with the fill's
+   own closing edge, matching how the Editor's bars already show a true
+   0W segment (no bar at all, not a phantom sliver). Top padding is
+   unchanged, so a maxed-out segment still doesn't touch the frame.
+   Deliberately did NOT also hide/break the curve line itself during
+   zero stretches (a "should we omit 0-value points" question the user
+   raised) - recommended keeping a continuous line: the baseline fix
+   above already removes the misleading "there's a value" impression,
+   and a broken/gapped line risks reading as missing data rather than
+   "off," inconsistent with the Editor's own always-present-but-empty
+   bars. Open to revisiting if it still doesn't look right in practice.
+3. Removed the Editor's own end-of-day "24:00" boundary marker (line +
+   text) added in round 1 - per feedback it looked uneven and could
+   overlap the last real hour label depending on step. Now that the
+   width/scroll fix from round 1 means the SVG's own right edge always
+   reliably represents midnight (no more ambiguous cut-off/scrolled
+   view), a dedicated marker turned out to be redundant on top of being
+   visually awkward.
+4. Generalized the Editor's hour-label thinning (round 1: 60min only,
+   every-2-hours) into a two-directional "pick the tightest nice
+   interval that clears a legibility floor" rule covering ALL steps:
+   candidates `[15, 30, 60, 120, 240]` minutes, first one that's both a
+   multiple of `stepMinutes` (stays aligned to a real grid point) and
+   wide enough in raw units. This exactly reproduces round 1's behavior
+   at 30/60min (unchanged) while adding intermediate labels at fine
+   steps that have room to spare - 5min now labels every 15min, 10min
+   every 30min, 15min every 30min, 20min hourly - per the user's own
+   ask to "calculate the optimal amount for each step" rather than
+   hardcode one extra tier.
+- Live-verified in-browser: Viewer's 13 gridlines now visibly rendered
+  (screenshot-confirmed) and the zero-stretch before 06:00 shows bare
+  background instead of a filled band, curve flush with the bottom;
+  Editor step sweep 5/10/15/20/30/60min all produced exactly the
+  predicted label sets and counts, with no trailing "24:00" in any of
+  them.
+
+**Power Curves, round 3: hide the line during true zero stretches,
+label the minor gridlines, move labels below the baseline**
+(2026-09-04, same day, immediate follow-up on round 2) - the user
+overrode round 2's own recommendation on the open question ("виглядає,
+що немає даних. Власне так" - it looking like missing data is
+CORRECT, that's exactly what "light off" should look like) plus two
+more `CurveViewer` requests:
+1. **Line gap during 0W.** Split the single continuous stroke path into
+   independent runs: walking the same coordinate list used for the
+   smoothing, a segment between two consecutive points is only drawn if
+   at least one of its endpoints is non-zero - a pure 0-to-0 segment (a
+   real "lights off" stretch, not just one isolated zero sample) is
+   skipped entirely, and the run before it is properly closed with an
+   explicit `L` to the exact zero-baseline point rather than left
+   hanging at a mid-curve smoothing anchor. A ramp down to or up from
+   zero still draws all the way to the baseline (only the FLAT all-off
+   middle disappears), so "the light is fading out" and "the light is
+   off" both still read correctly. The FILL polygon keeps using the
+   original unbroken path - its own height is already ~0 during a zero
+   stretch (round 2's baseline fix), so it never needed gap logic of
+   its own, only the visible stroke line did. An all-zero curve (e.g.
+   the seeded "Custom Day") now renders an empty `d=""` stroke - no
+   line at all, verified it doesn't error, just draws nothing.
+2. **Minor gridlines gained labels.** The 2-hour ticks added in round 1
+   were unlabeled by design (to avoid crowding) - now every one of the
+   13 gridlines (2h minor + 6h major) has its own "H:00" label,
+   `textAnchor` set per position (`start` at 0:00, `end` at 24:00,
+   `middle` everywhere else) so no label overflows the chart edges.
+3. **Labels moved below the zero baseline.** Previously drawn inside
+   the plot area near its own bottom edge (`y = height - 2`), which
+   could sit close to or under the curve/fill near a low value. Added
+   a dedicated `axisHeight` strip below the plot (same convention the
+   Editor's own bars already use) and moved every label into it - the
+   plot area itself (fill/gridlines/curve) is now visually separate
+   from the time axis, matching the Editor's own layout.
+- Live-verified in-browser: stroke path's own `d` attribute now
+  contains 2 separate `M` (move-to) commands for a curve with a
+  genuine off-stretch (2 runs, gap in between) instead of 1 continuous
+  path; all 13 gridlines carry a visible label below the plot
+  (screenshot-confirmed); the all-zero "Custom Day" curve renders an
+  empty stroke with no console errors.
+
+**Power Curves, round 4: fix the row-preview drift, precise zero-
+crossing anchoring, un-jump the Editor's drag readout** (2026-09-04,
+same day) - three more issues, one of them a genuinely deeper bug the
+previous three rounds hadn't reached:
+1. **Row-level `AquariumPowerCurvePreview.jsx` was still on the pre-
+   round-2/3 algorithm.** The table's own "Preview" column thumbnail is
+   a separate component from `CurveViewer` (deliberately duplicated,
+   not shared, per the original design note) - it never got round 2's
+   zero-baseline fix or round 3's zero-gap fix, so it still showed a
+   phantom filled band and a flat line through 0W stretches. Ported
+   both fixes over.
+2. **The deeper bug: center-anchoring let a ramp overshoot the true
+   zero-crossing.** Porting round 2/3 alone wasn't enough - the user
+   caught a residual short line right after 00:00 on "Aquarium Day"
+   specifically, whose last point before midnight is a small but non-
+   zero 0.5W (not the more common exact-0 case). The "hide only if
+   BOTH endpoints are 0" rule from round 3 correctly keeps a 0.5W->0W
+   transition VISIBLE (it's a genuine ramp, not an off stretch) - but
+   every point's anchor sat at its own segment's CENTER (a deliberate
+   choice for nice smoothing between real values), so the visual ramp
+   from that 0.5W point doesn't fully resolve to 0 until roughly
+   halfway INTO the next (already-zero) segment, bleeding a sliver of
+   line into what should read as clean "off." Root-caused and fixed in
+   both `CurveViewer` and the row preview: a non-zero point still
+   anchors at its segment's center (unchanged), but a ZERO point now
+   contributes TWO anchors pinned to its own segment's true start and
+   end (both at the baseline) instead of one centered anchor - so a 0W
+   stretch renders flat across its exact real duration, and the
+   existing run-open/close logic (unchanged) naturally makes any ramp
+   touch down at the TRUE zero-crossing instant instead of a segment-
+   center approximation. Verified via the stroke path's own `d`
+   attribute: a run now closes with an explicit `L 0,<baseline>` (the
+   real minute-0 boundary) instead of continuing past it.
+3. **Editor's drag readout caused layout jank.** The "currently
+   editing" value/time used to render as its own block directly below
+   the equalizer SVG, appearing/disappearing as the user dragged -
+   shifting the Save/Cancel buttons (and everything else below) up and
+   down under the cursor. Lifted the drag state out of
+   `EqualizerEditor` (now reported via a new `onDragChange` callback
+   prop instead of being purely-internal state) up to the tab's own
+   top-level `dragInfo` state (`{ id, minute, powerWatts } | null`,
+   tagged with the row id since multiple rows can be expanded at once
+   but only one can be dragged at a time), and display it inline next
+   to "Total: X Wh" in the fixed header row instead. Changing TEXT
+   inside an existing single-line row doesn't reflow anything below it,
+   unlike a block appearing/disappearing.
+- Live-verified in-browser: row preview's own stroke `d` for "Aquarium
+  Day" now ends its first run with `L 0,30` (exact baseline, exact
+  minute-0) before a clean gap, matching the Viewer's own `L 0,110`;
+  synthetic `PointerEvent`s against a bar's own hit-target rect
+  confirmed the header shows "Editing 05:00: 84.0W" while dragging and
+  reverts to plain "Total: ...Wh" on release, with no leftover block
+  below the chart.
+
+**Power Curves, round 5: stop auto-scaling to each curve's own max**
+(2026-09-04, same day) - both `CurveViewer` and the row-level
+`AquariumPowerCurvePreview.jsx` computed `maxPower =
+Math.max(...points.map(p=>p.powerWatts), 1)` - each curve's OWN peak,
+independently. That made every curve fill the same visual height
+regardless of its real intensity - a curve peaking at 25W looked
+identical in shape/height to one peaking at 120W, defeating the whole
+point of showing several previews side by side in the table: comparing
+REAL relative levels, not just silhouettes ("сенс в цих графіках не
+тільки в кривій, а і в рівнях... потрібно показувати криву без
+адаптації до висоти графіка"). Fixed by threading the SAME fixed
+system ceiling `EqualizerEditor` already uses (every enabled main
+channel's own `maxPowerWatts`, summed) into both components as a
+`maxPower` prop, replacing their own per-curve `Math.max` computation -
+now a curve's rendered peak height directly reflects how close to the
+system's real total capacity it actually gets, consistently across the
+row preview, the Viewer, AND the Editor.
+- Live-verified in-browser: fetched the live process's own
+  `mainChannels` to compute the true ceiling (120W here) and each
+  curve's own real peak via the API (25W for "Low Light" up to 120W for
+  "High Light"), then extracted each row preview's rendered SVG path
+  coordinates and confirmed the rendered min-y matches the shared-scale
+  formula EXACTLY for multiple curves (e.g. "Low Light" 25W -> y=24.38,
+  "Winter Day" 40W -> y=21.00, both matching `plotHeight -
+  (power/systemMax)*(plotHeight-topPadding)` to the decimal) - visually
+  confirmed via screenshot that "High Light"/"Plant Growth"/"Summer
+  Day" now render tall (near the true ceiling) while "Low Light"/
+  "Short Day" stay visibly flat, instead of all curves looking equally
+  "full."
+
+**Power Curves table: Max column, Info renamed to Total** (2026-09-04,
+same day) - a new "Max" column between Preview and the renamed "Total"
+(was "Info") shows each curve's own real peak (`Math.max` of its own
+points' `powerWatts`), reading naturally alongside the round-5 fixed-
+scale previews right next to it - now the table shows both the actual
+number and a proportional visual for it in adjacent columns. `colSpan`
+on the "new row" and expanded-editor cells bumped from 5 to 6 to match
+the added column. Live-verified: header order (Name/Description/
+Preview/Max/Total/Actions), each row's Max value matches the API's own
+per-curve peak exactly (e.g. "High Light" 120.0W, "Low Light" 25.0W),
+and the "new power curve" placeholder row's `colspan` reads 6.
+
+**Power Curves table: "Add curve" button moved into the Actions header
+cell** (2026-09-04, same day) - the standalone "Add power curve" button
+that used to sit in its own row above the table now lives inside the
+`Actions` column's own header cell, replacing that label entirely (no
+more separate "Actions" text) - shortened to "Add curve" to fit.
+Live-verified: header's last cell reads "Add curve" (not "Actions"),
+the old standalone button text is gone from the page, and clicking it
+still opens the "New power curve" row exactly as before.
+
+**Power Curves: remove top padding so a curve at the true ceiling
+actually touches it** (2026-09-04, same day) - the seeded "Test"
+template (deliberately built with 120W blocks at the day's own edges,
+100% of the system ceiling here) exposed a leftover asymmetry from
+round 2: `y()` in both `CurveViewer` and the row-level
+`AquariumPowerCurvePreview.jsx` had `topPadding` (8px / 3px
+respectively) baked into the formula, so `y(maxPower)` always evaluated
+to `topPadding`, never `0` - a curve genuinely AT the system's real
+ceiling could never actually touch the drawing area's own top edge.
+Round 2 removed the equivalent BOTTOM padding for the exact same class
+of reason (0W never reaching the true bottom, leaving a permanent
+filled band) but left the top asymmetric. Fixed by removing top padding
+entirely - `y(power) = plotHeight - (power/maxPower)*plotHeight` (no
+`topPadding` term) - fully symmetric with the bottom now. This also
+explained the reported "margins on all sides" in the row preview: the
+permanent top gap made the whole thumbnail look inset even though the
+left/right edges were already technically flush (confirmed via
+coordinate inspection before the fix - `x=0`/`x=200` were already
+reached, only `y` was short of `0`).
+- Live-verified: row preview's own stroke `d` for "Test" now hits
+  `y=0` exactly at `x=0`, across each flat block, and at `x=200`
+  (previously capped at `y=3`); `CurveViewer`'s own stroke spans the
+  full `[0, 110]` y-range exactly (previously `[8, 110]`); screenshots
+  confirm the blocks now sit flush against the frame's top and both
+  side edges in both the row preview and the Editor's Viewer, with no
+  visible gap.
+
+**Power Curves: attempted flat-plateau redesign, REVERTED** (2026-09-04,
+same day) - the top-padding fix above turned out to be necessary but
+not sufficient: coordinate inspection showed the path passing exactly
+through `x=0,y=0`, but that touch point was only the END of a single
+quadratic-bezier segment (a momentary graze before the curve
+immediately curves away again), not a flat plateau - for the "Test"
+template's short 2-point 120W block this still read as "not touching
+the edge" to the eye despite the coordinate math checking out. Tried
+generalizing round 4's zero-only double-anchor treatment to EVERY
+point (each point rendering as a flat line across its own true segment
+width, with a small rounded corner - `stepMinutes/3` - only at genuine
+value transitions between differing neighbors) - implemented in both
+`CurveViewer` and `AquariumPowerCurvePreview.jsx`, and it DID fix
+"Test"'s own edges in isolated live checks at the time.
+- **Reverted anyway** - the user's own follow-up screenshot
+  (comparing before/after side by side) showed this traded one problem
+  for a worse one: smoothly-varying curves (the Gaussian-based starter
+  pack) came out visibly jagged/faceted - each rounded-corner segment
+  boundary showed as a small kink, breaking the smooth continuous line
+  those curves are supposed to have - while the original "Test"
+  padding complaint (visible in the same screenshot) was STILL not
+  fully resolved either. A live smoke-test right after implementing
+  (checking "Aquarium Day" still looked smooth) missed this because it
+  was eyeballed at normal zoom, not compared directly against a
+  reference image the way the user's own annotated screenshot did -
+  worth remembering: a "looks fine at a glance" check is not the same
+  bar as an explicit before/after comparison for a visual-quality
+  change.
+- `git revert --no-edit HEAD` (commit `47d2b10`) - clean revert, no
+  conflicts, both `CurveViewer` and `AquariumPowerCurvePreview.jsx`
+  back to the round-5/top-padding-fix state (still correct and kept).
+  The underlying "Test" edge-touching issue is open again - if
+  revisited, worth trying a technique that doesn't reduce every
+  segment to a literal flat-line-plus-corner (e.g. biasing the
+  existing quadratic-bezier control points more strongly toward each
+  point's own true value for SHORT runs specifically, rather than
+  changing the curve-building technique globally for every run
+  regardless of length).
+
+**Power Curves: the real cause of the row-preview edge gap was
+`box-sizing: border-box`, not curve math** (2026-09-04, same day) - the
+user found this directly in devtools by toggling the app-wide `*,
+:before, :after { box-sizing: border-box }` reset off and watching the
+gap disappear. Root cause: `AquariumPowerCurvePreview.jsx`'s own `<svg>`
+has a `border: 1px solid #dedede` (added on disk between rounds,
+independent of this whole investigation) - under `border-box` sizing,
+that border eats into the box the `width`/`height` attributes size the
+drawing surface to, pulling the viewBox's own mapped edges in from the
+visible frame by the border's own width on each side. On a canvas this
+small (200x30) that shift was enough to visibly clip the curve short of
+the frame - explaining the gap WITHOUT any of the curve-smoothing
+theories chased in the last several rounds (the deeper "quadratic-
+bezier-through-midpoints undershoots short runs" issue from the
+reverted flat-plateau attempt may still be real in principle, but
+wasn't the dominant cause of what was actually being seen here).
+- Fix: `boxSizing: 'content-box'` added to just this SVG's own inline
+  `style`, scoped to this one element rather than touching the global
+  reset (which the rest of the app relies on). `CurveViewer` (the large
+  Editor view) has no border, so it was never affected by this
+  specific interaction and needed no change.
+- Live-verified: with the fix, the row preview's own `<g clip-path>`
+  bounding rect (204.17px, includes the off-canvas phantom-wrap
+  portion) now slightly EXCEEDS the SVG's own visible box (202px,
+  200 content + 1px border each side under `content-box`) rather than
+  falling short of it as before - i.e. the drawn curve now overflows
+  past the true edges and gets clipped there, instead of stopping
+  short - confirmed visually via a zoomed screenshot of the "Test"
+  template's own blocks sitting flush against both the left and right
+  frame edges, with `Aquarium Day` and other Gaussian curves unchanged
+  (still the original smooth quadratic-bezier-through-midpoints path,
+  no jaggedness - this fix didn't touch curve-building logic at all).
+
+**History cleanup: dropped the failed flat-plateau attempt and its
+revert from git** (2026-09-04, same day) - `git rebase --onto 0817b17
+fa2e089 feat/development-2` (non-interactive, no `-i`) removed commits
+`47d2b10` (the reverted redesign) and `fa2e089` (its revert) entirely,
+replaying the AGENTS.md "reverted" write-up and the box-sizing fix on
+top of the commit right before the failed attempt. Verified safe first
+(`git diff 0817b17 fa2e089` on the affected files was empty - the
+revert was byte-identical to the pre-attempt state, so dropping the
+pair is a true no-op) and that nothing else referenced those commits
+(`git branch --contains`/`git tag --contains` both empty). `git diff`
+between the old and new HEAD is empty too - pure history cleanup, zero
+code change. Per the user's own instruction, NOT force-pushed - this
+repo's `feat/development-2` branch already exists on `origin` at the
+old (now-diverged) history, so a manual force-push is still needed
+before this local cleanup is reflected remotely.
+
+**Power Curves table: `table-no-last-border` utility class**
+(2026-09-04, same day) - Bootstrap/CoreUI draws a border under every
+table row including the last one, reading as a redundant double line
+directly above the table's own bottom edge. No such utility already
+existed anywhere in either this project or core (checked - the closest
+match, `noBorderWhenExpanded` in core's `ProcessesTable.jsx` and
+friends, is a different per-row pattern for merging an expanded row
+into raw content, not a last-row-of-table one). Added a new class,
+scoped narrowly to just the last `tbody` row (`.table-no-last-border >
+tbody > tr:last-child > *`, matching the specificity of CoreUI's own
+base table-border rule so it actually overrides it) to core's
+`apps/ui/src/scss/style.scss`, alongside the file's other small
+documented utility rules - reusable by any table in any project built
+on this platform, not aquarium-specific. Applied to the Power Curves
+table's own `<CTable>` via `className="table-no-last-border"`.
+- Live-verified: computed `border-bottom-width` is `0px` on the last
+  row's own cells and `1px` on every other row; screenshot confirms no
+  double-border line where the table meets the next block below it.
+
+**Light Profiles/Programs tables get `table-no-last-border` too, plus
+a Power Curves Viewer zero-line** (2026-09-04, same day) - the same
+utility class added for Power Curves now also on the Light Profiles
+and Programs tables' own `<CTable>`s. Live-verified `0px`/`1px` the
+same way on both.
+- `CurveViewer` gained a horizontal baseline at `y=plotHeight` (0W),
+  same style as the existing vertical hour gridlines - a stretch at or
+  near 0W is now a genuine gap in the line/fill (round 3's own fix),
+  which read as plain empty space with nothing marking it as "the
+  curve is at zero here," the same problem the vertical hour lines
+  already solve for the x-axis. Live-verified the line renders at
+  `y=110` spanning the full width, and confirmed visually via
+  screenshot that it fills the previously-blank stretch under a low-
+  power curve like "Low Light."
+- Documented in core's own `AGENTS.md` (§17, the expandable-rows
+  toolkit section): CoreUI's `hover` prop on a `<CTable>` with
+  expandable rows makes the row under the cursor and its separate
+  expanded-detail row light up/dim independently as the mouse crosses
+  between them, reading as the whole expanded panel's background
+  flickering - don't add it to a table built with `useExpandableRows`.
+  This is why the three Light Program Editor tables' own `hover` prop
+  disappeared earlier in this project's history (found and removed
+  independently, not documented until now).
+
+**Power Curves editor: right-align Save/Cancel** (2026-09-04, same
+day) - `justify-content-end` on the button row's own flex container,
+`AquariumLightControlPowerCurvesTab.jsx`. Live-verified.
+
+**Power Curves editor: compact form layout** (2026-09-05) - three
+changes to `renderEditor()` in `AquariumLightControlPowerCurvesTab.jsx`,
+all purely layout, no behavior change:
+1. Name/Step/Viewer-Editor moved from a stacked label-above-field
+   layout into a single row - `Name:` label, name input
+   (`flex-grow-1`, takes the remaining space), `Step:` label, step
+   select (`width: auto`, no longer stretching to fill its own column),
+   then the Viewer/Editor button group.
+2. Description's own label removed entirely - the textarea now carries
+   `placeholder="Description"` instead, saving a full row when there's
+   nothing to say yet.
+3. `Total`/`Editing` moved out of their own row above the diagram and
+   into the SAME row as Save/Cancel, right-aligned, in sequence
+   `Editing (when dragging) -> Total -> Save -> Cancel` -
+   `justify-content-end align-items-center gap-3`. `Editing` still only
+   renders while `dragInfo?.id === id` is true, unchanged logic, just
+   relocated.
+- Live-verified: screenshot of the collapsed-to-one-line header row
+  (Name/Step/Viewer-Editor); confirmed the description textarea shows
+  the "Description" placeholder when empty and no separate label row
+  above it; triggered a real drag via synthetic `PointerEvent`s and
+  confirmed the bottom row's own text reads exactly "Editing 05:00:
+  84.0WTotal: 832WhSaveCancel" in that order, then released and
+  cancelled without saving - confirmed via the API that the curve's
+  own point at that minute still held its original value, not the
+  dragged one.
+
+**Power Curves editor: Viewer/Editor height parity** (2026-09-05, same
+day) - switching modes shifted the Save/Cancel/Total row below the
+chart, because `CurveViewer` and `EqualizerEditor` rendered at
+different actual pixel heights. `EqualizerEditor` had an explicit fixed
+CSS `height` (196px total) regardless of container width, but
+`CurveViewer` had no CSS height at all - its `<svg>` fell back to the
+default aspect-ratio-preserving behavior, so its rendered height
+tracked the viewBox's aspect ratio against whatever width it was
+stretched to, and differed from `EqualizerEditor`'s own fixed height at
+any width other than the one exact width where the two aspect ratios
+happened to coincide.
+- Added a shared module-level constant, `CHART_TOTAL_HEIGHT = 196`, in
+  `AquariumLightControlPowerCurvesTab.jsx`. Both components now derive
+  their own internal `plotHeight`/`height` as `CHART_TOTAL_HEIGHT -
+  axisHeight` instead of hardcoding two independent totals that could
+  drift apart later.
+- `CurveViewer`'s own `<svg>` gained an explicit `height=
+  {CHART_TOTAL_HEIGHT}` attribute, `preserveAspectRatio="none"`, and
+  `display: 'block'` - `preserveAspectRatio="none"` decouples the two
+  axes, so `width="100%"` still stretches responsively to fill the row
+  while `height` stays exactly `CHART_TOTAL_HEIGHT` regardless of that
+  width.
+- Live-verified via `getBoundingClientRect()` on the Save button before
+  and after toggling Viewer -> Editor -> Viewer: `top` stayed at
+  `832px` across all three states, and a screenshot confirms the
+  "Custom Day" row below stays anchored in place while switching modes.
+  No console errors.

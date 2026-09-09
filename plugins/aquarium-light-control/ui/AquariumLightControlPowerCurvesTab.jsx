@@ -1,9 +1,32 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react'
-import { CAlert, CButton, CCol, CFormInput, CFormSelect, CListGroup, CListGroupItem, CRow, CSpinner } from '@coreui/react'
+import React, { useEffect, useRef, useState } from 'react'
+import {
+  CAlert,
+  CButton,
+  CFormInput,
+  CFormSelect,
+  CFormTextarea,
+  CSpinner,
+  CTable,
+  CTableBody,
+  CTableDataCell,
+  CTableHead,
+  CTableHeaderCell,
+  CTableRow,
+} from '@coreui/react'
 import { request } from 'src/api/client'
+import ExpandToggleButton from 'src/components/table/ExpandToggleButton'
+import { useExpandableRows } from 'src/hooks/useExpandableRows'
+import ConfirmDeleteButton from './ConfirmDeleteButton'
+import AquariumPowerCurvePreview from './AquariumPowerCurvePreview'
 
 const STEP_OPTIONS = [5, 10, 15, 20, 30, 60]
 const MINUTES_PER_DAY = 1440
+// Shared by CurveViewer and EqualizerEditor so the two chart modes
+// always render at exactly the same total pixel height - without this,
+// switching Viewer/Editor shifted everything below the chart, since
+// each mode's own natural height differed (AGENTS_TO_DO.md 2026-09-05
+// - "скачки змісту сторінки нижче діаграми").
+const CHART_TOTAL_HEIGHT = 196
 
 const minuteToHHMM = (minute) => {
   const h = Math.floor(minute / 60) % 24
@@ -57,58 +80,180 @@ const computeTotalWh = (points, stepMinutes) =>
 // earlier, first segment shifted a day later) give the smoothing
 // correct curvature right at the midnight edges, since the curve is
 // cyclic (the day repeats), then get clipped back to the visible range.
-const CurveViewer = ({ points, stepMinutes }) => {
+//
+// Axis labels live in a dedicated strip below the plot (`axisHeight`,
+// same convention as the Editor's own bars) rather than overlapping the
+// bottom of the chart area itself (AGENTS_TO_DO.md 2026-09-04 -
+// "можемо винести [лейбли] нижче нульової лінії?").
+//
+// `maxPower` is the caller's own fixed system ceiling (every enabled
+// main channel's own `maxPowerWatts`, summed), NOT auto-scaled to this
+// curve's own data - same fixed-scale convention `EqualizerEditor`
+// already uses. Auto-scaling per curve made every curve fill the same
+// visual height regardless of its real intensity, hiding exactly the
+// thing these previews are for: comparing REAL levels between curves,
+// not just shapes (AGENTS_TO_DO.md 2026-09-04 - "сенс в цих графіках
+// не тільки в кривій, а і в рівнях... потрібно показувати криву без
+// адаптації до висоти графіка").
+const CurveViewer = ({ points, stepMinutes, maxPower }) => {
   const width = 600
-  const height = 110
-  const padding = 8
-  const maxPower = Math.max(...points.map((p) => p.powerWatts), 1)
+  const axisHeight = 14
+  const plotHeight = CHART_TOTAL_HEIGHT - axisHeight
 
   const x = (minute) => (minute / MINUTES_PER_DAY) * width
-  const y = (power) => height - padding - (power / maxPower) * (height - 2 * padding)
+  // Zero maps to the exact bottom edge and maxPower maps to the exact
+  // top edge - no padding on either side. Bottom padding was removed
+  // earlier (a 0W stretch's fill would otherwise leave a permanently-
+  // filled band even during true 0W, AGENTS_TO_DO.md 2026-09-04 - "я
+  // бачу... блакитну заливку, так якби там є значення"); top padding
+  // had the exact same problem in reverse - a curve genuinely AT the
+  // system ceiling (e.g. the "Test" template's own 100% blocks) never
+  // actually reached the drawing area's own top edge, always stopping
+  // `topPadding` short of it (AGENTS_TO_DO.md 2026-09-04 - "цей графік
+  // не дістає до стелі діаграми"). Symmetric fix: no padding on either
+  // axis extreme.
+  const y = (power) => plotHeight - (power / maxPower) * plotHeight
 
-  const centered = points.map((p) => ({ minute: p.minute + stepMinutes / 2, powerWatts: p.powerWatts }))
-  const first = centered[0]
-  const last = centered[centered.length - 1]
-  const extended = [
-    { minute: last.minute - MINUTES_PER_DAY, powerWatts: last.powerWatts },
-    ...centered,
-    { minute: first.minute + MINUTES_PER_DAY, powerWatts: first.powerWatts },
+  // A non-zero point contributes ONE anchor at its own segment's center
+  // (unchanged - nice smooth curvature between real values). A zero
+  // point instead contributes TWO anchors, pinned to the baseline at
+  // its own segment's exact start and end - so a 0W stretch renders
+  // flat across its own true duration, matching the underlying step-
+  // function data precisely. Anchoring zero at a single center point
+  // (like every other point) let a ramp down from a nonzero neighbor
+  // visually overshoot past the true zero-crossing instant, bleeding a
+  // sliver of line into the start of the next real 0W segment
+  // (AGENTS_TO_DO.md 2026-09-04 - "я бачу коротку синю лінію (не
+  // нуль)" right at the start of a curve like "Aquarium Day", whose
+  // last point before midnight is a small but non-zero 0.5W).
+  const dayAnchors = points.flatMap((p) =>
+    p.powerWatts === 0
+      ? [
+          { minute: p.minute, py: plotHeight, zero: true },
+          { minute: p.minute + stepMinutes, py: plotHeight, zero: true },
+        ]
+      : [{ minute: p.minute + stepMinutes / 2, py: y(p.powerWatts), zero: false }],
+  )
+  const firstAnchor = dayAnchors[0]
+  const lastAnchor = dayAnchors[dayAnchors.length - 1]
+  const anchors = [
+    { ...lastAnchor, minute: lastAnchor.minute - MINUTES_PER_DAY },
+    ...dayAnchors,
+    { ...firstAnchor, minute: firstAnchor.minute + MINUTES_PER_DAY },
   ]
 
-  const coords = extended.map((p) => [x(p.minute), y(p.powerWatts)])
-  let path = `M ${coords[0][0]},${coords[0][1]}`
+  const coords = anchors.map((a) => [x(a.minute), a.py])
+
+  // Fill polygon stays one continuous shape - during a true 0W stretch
+  // its own height is already ~0 there (per the baseline fix above), so
+  // it needs no gap logic of its own.
+  let fillPath = `M ${coords[0][0]},${coords[0][1]}`
   for (let i = 1; i < coords.length; i++) {
     const [px, py] = coords[i - 1]
     const [cx, cy] = coords[i]
-    const midX = (px + cx) / 2
-    const midY = (py + cy) / 2
-    path += ` Q ${px},${py} ${midX},${midY}`
+    fillPath += ` Q ${px},${py} ${(px + cx) / 2},${(py + cy) / 2}`
   }
-  path += ` L ${coords[coords.length - 1][0]},${coords[coords.length - 1][1]}`
+  fillPath += ` L ${coords[coords.length - 1][0]},${coords[coords.length - 1][1]}`
+
+  // Stroke line breaks during any stretch of two-or-more consecutive
+  // zero anchors instead of drawing a flat "phantom" line along the
+  // bottom - 0W means the light is genuinely off, not a data point like
+  // any other (AGENTS_TO_DO.md 2026-09-04 - "виглядає, що немає даних.
+  // Власне так... давай спробуємо приховати"). A segment only gets
+  // hidden when BOTH its endpoints are zero anchors, so a ramp up from
+  // or down to zero still draws all the way to the zero baseline - only
+  // the flat all-off middle disappears, and thanks to the boundary-
+  // pinned zero anchors above, it now touches down exactly at the true
+  // zero-crossing instant instead of a segment-center approximation.
+  let strokePath = ''
+  let runOpen = false
+  for (let i = 1; i < coords.length; i++) {
+    const [px, py] = coords[i - 1]
+    const [cx, cy] = coords[i]
+    const segmentVisible = !(anchors[i - 1].zero && anchors[i].zero)
+    if (!segmentVisible) {
+      if (runOpen) {
+        strokePath += ` L ${px},${py}`
+        runOpen = false
+      }
+      continue
+    }
+    if (!runOpen) {
+      strokePath += ` M ${px},${py}`
+      runOpen = true
+    }
+    strokePath += ` Q ${px},${py} ${(px + cx) / 2},${(py + cy) / 2}`
+  }
+  if (runOpen) {
+    const [lx, ly] = coords[coords.length - 1]
+    strokePath += ` L ${lx},${ly}`
+  }
+
+  const majorHours = [0, 6, 12, 18, 24]
+  const minorHours = [2, 4, 8, 10, 14, 16, 20, 22]
 
   return (
     <svg
       width="100%"
-      viewBox={`0 0 ${width} ${height}`}
-      style={{ background: 'var(--cui-tertiary-bg)' }}
+      height={CHART_TOTAL_HEIGHT}
+      viewBox={`0 0 ${width} ${plotHeight + axisHeight}`}
+      preserveAspectRatio="none"
+      style={{ background: 'var(--cui-tertiary-bg)', display: 'block' }}
+      // `height` is fixed (not responsive like `width`) and matches
+      // EqualizerEditor's own total height exactly, so switching
+      // Viewer/Editor doesn't shift the Save/Cancel row below it
+      // (AGENTS_TO_DO.md 2026-09-05). `preserveAspectRatio="none"`
+      // decouples the two axes - width still stretches responsively to
+      // fill the row, height stays exact (its own scale factor is
+      // always 1, since the viewBox's total height already equals
+      // `CHART_TOTAL_HEIGHT`).
       // Clip to the visible day - the phantom wrap points extend past
       // both edges purely to steer the spline's curvature, they're not
       // meant to be seen themselves.
     >
       <clipPath id="curve-viewer-clip">
-        <rect x={0} y={0} width={width} height={height} />
+        <rect x={0} y={0} width={width} height={plotHeight} />
       </clipPath>
-      {[0, 6, 12, 18, 24].map((h) => (
+      {/* Fill first, gridlines on top of it, curve line on top of
+          everything - gridlines drawn UNDER the fill (as in the first
+          pass) ended up muted by its own translucency stacking on top,
+          making the 2-hour minor lines effectively invisible. */}
+      <g clipPath="url(#curve-viewer-clip)">
+        <path d={`${fillPath} L ${width},${plotHeight} L 0,${plotHeight} Z`} fill="var(--cui-primary)" fillOpacity={0.12} stroke="none" />
+      </g>
+      {/* Zero baseline - without it, a stretch at or near 0W (now a
+          genuine gap in the line/fill since round 3's own fix) reads as
+          simply empty space rather than "the curve is sitting at 0
+          here," the same way the vertical hour lines already give a
+          reference for the x-axis (AGENTS_TO_DO.md 2026-09-04 - "у нас
+          там порожньо"). Same style as the minor vertical ticks. */}
+      <line x1={0} y1={plotHeight} x2={width} y2={plotHeight} stroke="var(--cui-border-color)" strokeWidth={1} strokeOpacity={0.3} />
+      {/* Gridlines every 2 hours, all labeled now - minor (odd-of-6)
+          ticks fainter than the major 6-hour ticks. */}
+      {minorHours.map((h) => (
         <g key={h}>
-          <line x1={x(h * 60)} y1={0} x2={x(h * 60)} y2={height} stroke="var(--cui-border-color)" strokeWidth={1} strokeOpacity={0.35} />
-          <text x={x(h * 60) + 2} y={height - 2} fontSize={9} fill="var(--cui-secondary-color)">
+          <line x1={x(h * 60)} y1={0} x2={x(h * 60)} y2={plotHeight} stroke="var(--cui-border-color)" strokeWidth={1} strokeOpacity={0.3} />
+          <text x={x(h * 60)} y={plotHeight + 11} fontSize={9} fill="var(--cui-secondary-color)" textAnchor="middle">
+            {h}:00
+          </text>
+        </g>
+      ))}
+      {majorHours.map((h) => (
+        <g key={h}>
+          <line x1={x(h * 60)} y1={0} x2={x(h * 60)} y2={plotHeight} stroke="var(--cui-border-color)" strokeWidth={1} strokeOpacity={0.5} />
+          <text
+            x={x(h * 60)}
+            y={plotHeight + 11}
+            fontSize={9}
+            fill="var(--cui-secondary-color)"
+            textAnchor={h === 0 ? 'start' : h === 24 ? 'end' : 'middle'}
+          >
             {h}:00
           </text>
         </g>
       ))}
       <g clipPath="url(#curve-viewer-clip)">
-        <path d={`${path} L ${width},${height} L 0,${height} Z`} fill="var(--cui-primary)" fillOpacity={0.12} stroke="none" />
-        <path d={path} fill="none" stroke="var(--cui-primary)" strokeWidth={2} />
+        <path d={strokePath} fill="none" stroke="var(--cui-primary)" strokeWidth={2} />
       </g>
     </svg>
   )
@@ -124,13 +269,43 @@ const CurveViewer = ({ points, stepMinutes }) => {
 // the scale doesn't shift under the user's cursor mid-drag - the sum of
 // every enabled main channel's own `maxPowerWatts` (the system's real
 // physical ceiling) is what the caller passes in.
-const EqualizerEditor = ({ points, stepMinutes, maxPower, onChange }) => {
+//
+// Width behavior (AGENTS_TO_DO.md 2026-09-04 polish round - "розтягнути
+// на всю ширину блоку, якщо редактор вужчий, і скролити, якщо ширший"):
+// `naturalWidth` (bar count x each bar's own pixel width) is the SVG's
+// own viewBox unit width; CSS width is `max(100%, naturalWidth px)` -
+// whichever is larger wins, so a coarse step (few wide bars, e.g. 60min
+// -> 24 bars) stretches to fill the row, while a fine step (many bars,
+// e.g. 5min -> 288 bars) keeps its natural pixel width and scrolls
+// inside the wrapping `overflow-x: auto` div instead of inflating it.
+// `preserveAspectRatio="none"` lets that horizontal scale apply
+// independently of the (always 1:1) vertical scale, so drag math stays
+// exact - `getBoundingClientRect()` reports the true on-screen box in
+// either case, and only the vertical axis is used for the Y -> Watts
+// conversion.
+const EqualizerEditor = ({ points, stepMinutes, maxPower, onChange, onDragChange }) => {
   const barWidth = 18
   const gap = 3
-  const height = 180
-  const width = points.length * (barWidth + gap)
+  const axisHeight = 16
+  const height = CHART_TOTAL_HEIGHT - axisHeight
+  const naturalWidth = points.length * (barWidth + gap)
   const svgRef = useRef(null)
   const [dragIndex, setDragIndex] = useState(null)
+
+  // Pick the tightest "nice" clock interval (AGENTS_TO_DO.md 2026-09-04
+  // - "розрахуй оптимальну кількість для кожного кроку") whose per-label
+  // raw-unit spacing still clears a legibility floor - scales BOTH ways:
+  // a coarse 60min step (1 bar/hour) thins out to every 2 hours (as
+  // before - one bar's own `barWidth+gap` is narrower than a "HH:MM"
+  // string needs), while a fine 5-15min step has bars to spare and gets
+  // MORE labels than just the hour marks (e.g. 5min -> every 15min).
+  // `candidate % stepMinutes === 0` keeps every label aligned exactly on
+  // a real grid point.
+  const minLabelSpacing = 40
+  const labelIntervalMinutes =
+    [15, 30, 60, 120, 240].find(
+      (candidate) => candidate % stepMinutes === 0 && (candidate / stepMinutes) * (barWidth + gap) >= minLabelSpacing,
+    ) ?? 240
 
   const y = (power) => height - (Math.min(power, maxPower) / maxPower) * height
   const powerFromClientY = (clientY) => {
@@ -142,23 +317,35 @@ const EqualizerEditor = ({ points, stepMinutes, maxPower, onChange }) => {
   const startDrag = (i, e) => {
     e.currentTarget.setPointerCapture(e.pointerId)
     setDragIndex(i)
-    onChange(i, powerFromClientY(e.clientY))
+    const watts = powerFromClientY(e.clientY)
+    onChange(i, watts)
+    onDragChange?.({ minute: points[i].minute, powerWatts: watts })
   }
   const moveDrag = (i, e) => {
     if (dragIndex !== i) return
-    onChange(i, powerFromClientY(e.clientY))
+    const watts = powerFromClientY(e.clientY)
+    onChange(i, watts)
+    onDragChange?.({ minute: points[i].minute, powerWatts: watts })
   }
-  const endDrag = () => setDragIndex(null)
+  const endDrag = () => {
+    setDragIndex(null)
+    onDragChange?.(null)
+  }
 
   return (
-    <div style={{ overflowX: 'auto', background: 'var(--cui-tertiary-bg)' }}>
-      <svg ref={svgRef} width={width} height={height + 16} style={{ display: 'block' }}>
+    <div style={{ width: '100%', overflowX: 'auto', background: 'var(--cui-tertiary-bg)' }}>
+      <svg
+        ref={svgRef}
+        viewBox={`0 0 ${naturalWidth} ${height + axisHeight}`}
+        preserveAspectRatio="none"
+        style={{ display: 'block', width: `max(100%, ${naturalWidth}px)`, height: height + axisHeight }}
+      >
         {points.map((p, i) => {
-          const showHourLabel = p.minute % 60 === 0
+          const showLabel = p.minute % labelIntervalMinutes === 0
           const bx = i * (barWidth + gap)
           return (
             <g key={p.minute}>
-              {showHourLabel && (
+              {showLabel && (
                 <text x={bx} y={height + 12} fontSize={9} fill="var(--cui-secondary-color)">
                   {minuteToHHMM(p.minute)}
                 </text>
@@ -188,14 +375,25 @@ const EqualizerEditor = ({ points, stepMinutes, maxPower, onChange }) => {
           )
         })}
       </svg>
-      {dragIndex !== null && (
-        <div className="text-body-secondary small px-1">
-          {minuteToHHMM(points[dragIndex].minute)} - {points[dragIndex].powerWatts.toFixed(1)}W
-        </div>
-      )}
     </div>
   )
 }
+
+const emptyDraft = () => ({
+  name: '',
+  description: '',
+  stepMinutes: 30,
+  points: generateGrid(30).map((minute) => ({ minute, powerWatts: 0 })),
+  mode: 'viewer',
+})
+
+const draftFromRow = (c) => ({
+  name: c.name,
+  description: c.description ?? '',
+  stepMinutes: c.step_minutes,
+  points: resampleToGrid(c.points, c.step_minutes),
+  mode: 'viewer',
+})
 
 // "Power Curves" tab ("Часово-Рівневий темплейт", AGENTS_TO_DO.md
 // 2026-09-01 Light Program Editor roadmap) - one of the three "flagship"
@@ -212,8 +410,14 @@ const EqualizerEditor = ({ points, stepMinutes, maxPower, onChange }) => {
 // "preview against a Light Profile" hack) - correctly walked back:
 // %Plant genuinely needs to know which Light Profile is active when,
 // and a standalone Power Curve has no such notion until a Program
-// exists (step 5, not built yet) to pair the two. Total Wh stays - it's
-// self-contained, no Light Profile needed.
+// exists to pair the two. Total Wh stays - it's self-contained, no
+// Light Profile needed.
+//
+// Table-with-expandable-rows redesign (AGENTS_TO_DO.md 2026-09-04) -
+// same per-row `drafts` (keyed by id) pattern as
+// AquariumLightControlTemplatesTab.jsx, so more than one curve can be
+// mid-edit at once; the expanded row is this same Viewer/Editor pair,
+// just full width instead of in a side column.
 const AquariumLightControlPowerCurvesTab = ({ process }) => {
   const mainChannels = process.config.mainChannels ?? []
   const maxPower = mainChannels.filter((c) => c.enabled).reduce((sum, c) => sum + (c.maxPowerWatts ?? 0), 0) || 100
@@ -221,10 +425,21 @@ const AquariumLightControlPowerCurvesTab = ({ process }) => {
   const [curves, setCurves] = useState(null)
   const [programs, setPrograms] = useState(null)
   const [error, setError] = useState(null)
-  const [editingId, setEditingId] = useState(null)
-  const [draft, setDraft] = useState(null)
-  const [mode, setMode] = useState('viewer')
-  const [busy, setBusy] = useState(false)
+  const [drafts, setDrafts] = useState({})
+  const [busyId, setBusyId] = useState(null)
+  const [creating, setCreating] = useState(false)
+  const [expandedIds, setExpandedIds] = useState([])
+  const { isExpanded, toggleOne } = useExpandableRows(expandedIds, setExpandedIds)
+  // { id, minute, powerWatts } | null - which row's Equalizer is
+  // currently being dragged, lifted up here (rather than kept as local
+  // state inside EqualizerEditor) so the value can be shown in the
+  // fixed header row next to "Total:" instead of a block that appears/
+  // disappears below the chart, shifting Save/Cancel up and down under
+  // the cursor (AGENTS_TO_DO.md 2026-09-04 - "все знизу скаче вниз-
+  // вверх"). Single shared slot is fine - only one row can be dragged
+  // at a time - tagged with `id` so each row's own header only reacts
+  // to its own drag.
+  const [dragInfo, setDragInfo] = useState(null)
 
   const reload = () =>
     request('/power-curves')
@@ -240,179 +455,246 @@ const AquariumLightControlPowerCurvesTab = ({ process }) => {
   // delete-protection Q&A) - proactive UI half of the guards api.ts
   // already enforces server-side.
   const deleteBlockReason = (c) => {
-    if (curves.length <= 1) return "Cannot delete the last remaining power curve"
+    if (curves.length <= 1) return 'Cannot delete the last remaining power curve'
     const usedBy = programs?.find((p) => p.power_curve_id === c.id)
     if (usedBy) return `Used by Program "${usedBy.name}" - assign it a different curve first`
     return null
   }
 
-  const startEdit = (curve) => {
-    setEditingId(curve.id)
-    setMode('viewer')
-    setDraft({ name: curve.name, stepMinutes: curve.step_minutes, points: resampleToGrid(curve.points, curve.step_minutes) })
-  }
-
   const startNew = () => {
-    setEditingId('new')
-    setMode('viewer')
-    setDraft({ name: '', stepMinutes: 30, points: generateGrid(30).map((minute) => ({ minute, powerWatts: 0 })) })
+    setCreating(true)
+    setDrafts((d) => ({ ...d, new: emptyDraft() }))
+    setExpandedIds((ids) => [...ids, 'new'])
   }
 
-  const cancelEdit = () => {
-    setEditingId(null)
-    setDraft(null)
+  const cancelNew = () => {
+    setCreating(false)
+    setExpandedIds((ids) => ids.filter((id) => id !== 'new'))
   }
 
-  const changeStep = (stepMinutes) => {
-    setDraft({ ...draft, stepMinutes, points: resampleToGrid(draft.points, stepMinutes) })
+  const toggleRow = (c) => {
+    if (!isExpanded(c.id)) {
+      setDrafts((d) => ({ ...d, [c.id]: draftFromRow(c) }))
+    }
+    toggleOne(c.id)
   }
 
-  const updatePointPower = (i, powerWatts) => {
-    setDraft({ ...draft, points: draft.points.map((p, idx) => (idx === i ? { ...p, powerWatts } : p)) })
+  const updateDraft = (id, patch) => setDrafts((d) => ({ ...d, [id]: { ...d[id], ...patch } }))
+
+  const changeStep = (id, stepMinutes) => {
+    const draft = drafts[id]
+    updateDraft(id, { stepMinutes, points: resampleToGrid(draft.points, stepMinutes) })
   }
 
-  const save = async () => {
-    setBusy(true)
+  const updatePointPower = (id, i, powerWatts) => {
+    const draft = drafts[id]
+    updateDraft(id, { points: draft.points.map((p, idx) => (idx === i ? { ...p, powerWatts } : p)) })
+  }
+
+  const save = async (id) => {
+    setBusyId(id)
     setError(null)
+    const { mode, ...body } = drafts[id]
     try {
-      if (editingId === 'new') {
-        await request('/power-curves', { method: 'POST', body: JSON.stringify(draft) })
+      if (id === 'new') {
+        await request('/power-curves', { method: 'POST', body: JSON.stringify(body) })
+        cancelNew()
       } else {
-        await request(`/power-curves/${editingId}`, { method: 'PATCH', body: JSON.stringify(draft) })
+        await request(`/power-curves/${id}`, { method: 'PATCH', body: JSON.stringify(body) })
+        toggleOne(id)
       }
-      cancelEdit()
       reload()
     } catch (err) {
       setError(err.message)
     } finally {
-      setBusy(false)
+      setBusyId(null)
     }
   }
 
   const remove = async (id) => {
-    setBusy(true)
+    setBusyId(id)
     setError(null)
     try {
       await request(`/power-curves/${id}`, { method: 'DELETE' })
-      if (editingId === id) cancelEdit()
       reload()
     } catch (err) {
       setError(err.message)
     } finally {
-      setBusy(false)
+      setBusyId(null)
     }
   }
 
-  const draftTotalWh = useMemo(
-    () => (draft ? computeTotalWh(draft.points, draft.stepMinutes) : 0),
-    [draft],
-  )
-
   if (!curves || !programs) return <CSpinner size="sm" />
+
+  const renderEditor = (id) => {
+    const draft = drafts[id]
+    if (!draft) return null
+    const totalWh = computeTotalWh(draft.points, draft.stepMinutes)
+    return (
+      <div className="p-3">
+        <div className="mb-2 d-flex align-items-center gap-2">
+          <CFormInput
+            size="sm"
+            className="flex-grow-1"
+            placeholder={'Name'}
+            value={draft.name}
+            onChange={(e) => updateDraft(id, { name: e.target.value })}
+          />
+          <span className="text-body-secondary small text-nowrap">Step:</span>
+          <CFormSelect
+            size="sm"
+            style={{ width: 'auto' }}
+            value={draft.stepMinutes}
+            onChange={(e) => changeStep(id, Number(e.target.value))}
+          >
+            {STEP_OPTIONS.map((m) => (
+              <option key={m} value={m}>
+                {m} min
+              </option>
+            ))}
+          </CFormSelect>
+          <div className="btn-group">
+            <CButton
+              size="sm"
+              color="secondary"
+              variant={draft.mode === 'viewer' ? undefined : 'outline'}
+              onClick={() => updateDraft(id, { mode: 'viewer' })}
+            >
+              Viewer
+            </CButton>
+            <CButton
+              size="sm"
+              color="secondary"
+              variant={draft.mode === 'editor' ? undefined : 'outline'}
+              onClick={() => updateDraft(id, { mode: 'editor' })}
+            >
+              Editor
+            </CButton>
+          </div>
+        </div>
+
+        <CFormTextarea
+          className="mb-2"
+          size="sm"
+          rows={2}
+          placeholder="Description"
+          value={draft.description}
+          onChange={(e) => updateDraft(id, { description: e.target.value })}
+        />
+
+        {draft.mode === 'viewer' ? (
+          <CurveViewer points={draft.points} stepMinutes={draft.stepMinutes} maxPower={maxPower} />
+        ) : (
+          <EqualizerEditor
+            points={draft.points}
+            stepMinutes={draft.stepMinutes}
+            maxPower={maxPower}
+            onChange={(i, watts) => updatePointPower(id, i, watts)}
+            onDragChange={(info) => setDragInfo(info ? { id, ...info } : null)}
+          />
+        )}
+
+        <div className="d-flex justify-content-end align-items-center gap-3 mt-3">
+          {dragInfo?.id === id && (
+            <span className="text-body-secondary small">
+              Editing {minuteToHHMM(dragInfo.minute)}: <span style={{ fontWeight: 600 }}>{dragInfo.powerWatts.toFixed(1)}W</span>
+            </span>
+          )}
+          <span className="text-body-secondary small">
+            Total: <span style={{ fontWeight: 600 }}>{totalWh.toFixed(0)}Wh</span>
+          </span>
+          <CButton size="sm" color="success" disabled={busyId === id} onClick={() => save(id)}>
+            Save
+          </CButton>
+          <CButton
+            size="sm"
+            variant="outline"
+            color="secondary"
+            disabled={busyId === id}
+            onClick={() => (id === 'new' ? cancelNew() : toggleOne(id))}
+          >
+            Cancel
+          </CButton>
+        </div>
+      </div>
+    )
+  }
 
   return (
     <div>
       {error && <CAlert color="danger">{error}</CAlert>}
-      <CRow>
-        <CCol md={5}>
-          <CListGroup>
-            {curves.map((c) => (
-              <CListGroupItem
-                key={c.id}
-                className="d-flex justify-content-between align-items-center"
-                active={editingId === c.id}
-                component="button"
-                onClick={() => startEdit(c)}
-              >
-                <span>{c.name}</span>
-                <span className="text-body-secondary small">
-                  {computeTotalWh(resampleToGrid(c.points, c.step_minutes), c.step_minutes).toFixed(0)}Wh
-                </span>
-              </CListGroupItem>
-            ))}
-          </CListGroup>
-          <CButton size="sm" variant="outline" color="secondary" className="mt-2" onClick={startNew}>
-            Add power curve
-          </CButton>
-        </CCol>
-        <CCol md={7}>
-          {draft && (
-            <div>
-              <div className="mb-2 d-flex gap-2 align-items-end">
-                <div className="flex-grow-1">
-                  <div className="text-body-secondary small">Name</div>
-                  <CFormInput size="sm" value={draft.name} onChange={(e) => setDraft({ ...draft, name: e.target.value })} />
-                </div>
-                <div>
-                  <div className="text-body-secondary small">Step</div>
-                  <CFormSelect size="sm" value={draft.stepMinutes} onChange={(e) => changeStep(Number(e.target.value))}>
-                    {STEP_OPTIONS.map((m) => (
-                      <option key={m} value={m}>
-                        {m} min
-                      </option>
-                    ))}
-                  </CFormSelect>
-                </div>
-                <div className="btn-group">
-                  <CButton
-                    size="sm"
-                    color="secondary"
-                    variant={mode === 'viewer' ? undefined : 'outline'}
-                    onClick={() => setMode('viewer')}
-                  >
-                    Viewer
-                  </CButton>
-                  <CButton
-                    size="sm"
-                    color="secondary"
-                    variant={mode === 'editor' ? undefined : 'outline'}
-                    onClick={() => setMode('editor')}
-                  >
-                    Editor
-                  </CButton>
-                </div>
-              </div>
-
-              <div className="mb-2">
-                <span className="text-body-secondary small">Total: </span>
-                <span style={{ fontWeight: 600 }}>{draftTotalWh.toFixed(0)}Wh</span>
-              </div>
-
-              {mode === 'viewer' ? (
-                <CurveViewer points={draft.points} stepMinutes={draft.stepMinutes} />
-              ) : (
-                <EqualizerEditor
-                  points={draft.points}
-                  stepMinutes={draft.stepMinutes}
-                  maxPower={maxPower}
-                  onChange={updatePointPower}
-                />
-              )}
-
-              <div className="d-flex gap-2 mt-3">
-                <CButton size="sm" color="success" disabled={busy} onClick={save}>
-                  Save
-                </CButton>
-                <CButton size="sm" variant="outline" color="secondary" disabled={busy} onClick={cancelEdit}>
-                  Cancel
-                </CButton>
-                {editingId !== 'new' && (
-                  <CButton
-                    size="sm"
-                    variant="outline"
-                    color="danger"
-                    disabled={busy || Boolean(deleteBlockReason(curves.find((c) => c.id === editingId)))}
-                    title={deleteBlockReason(curves.find((c) => c.id === editingId)) ?? undefined}
-                    onClick={() => remove(editingId)}
-                  >
-                    Delete
-                  </CButton>
-                )}
-              </div>
-            </div>
+      <CTable responsive className="table-no-last-border">
+        <CTableHead>
+          <CTableRow>
+            <CTableHeaderCell>Name</CTableHeaderCell>
+            <CTableHeaderCell>Description</CTableHeaderCell>
+            <CTableHeaderCell>Preview</CTableHeaderCell>
+            <CTableHeaderCell>Max</CTableHeaderCell>
+            <CTableHeaderCell>Total</CTableHeaderCell>
+            <CTableHeaderCell className="text-end">
+              <CButton size="sm" variant="outline" color="secondary" disabled={creating} onClick={startNew}>
+                Create
+              </CButton>
+            </CTableHeaderCell>
+          </CTableRow>
+        </CTableHead>
+        <CTableBody>
+          {creating && (
+            <React.Fragment key="new">
+              <CTableRow active>
+                <CTableDataCell colSpan={6} className="text-body-secondary small">
+                  New power curve
+                </CTableDataCell>
+              </CTableRow>
+              <CTableRow>
+                <CTableDataCell colSpan={6} className="p-0">
+                  <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)' }}>{renderEditor('new')}</div>
+                </CTableDataCell>
+              </CTableRow>
+            </React.Fragment>
           )}
-        </CCol>
-      </CRow>
+          {curves.map((c) => (
+            <React.Fragment key={c.id}>
+              <CTableRow>
+                <CTableDataCell>{c.name}</CTableDataCell>
+                <CTableDataCell>
+                  <div
+                    style={{ maxWidth: 240, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}
+                    title={c.description || ''}
+                  >
+                    {c.description}
+                  </div>
+                </CTableDataCell>
+                <CTableDataCell>
+                  <AquariumPowerCurvePreview curve={c} maxPower={maxPower} />
+                </CTableDataCell>
+                <CTableDataCell>{Math.max(...c.points.map((p) => p.powerWatts), 0).toFixed(1)}W</CTableDataCell>
+                <CTableDataCell>
+                  {computeTotalWh(resampleToGrid(c.points, c.step_minutes), c.step_minutes).toFixed(0)}Wh
+                </CTableDataCell>
+                <CTableDataCell className="text-end">
+                  <div className="d-flex justify-content-end gap-1">
+                    <ConfirmDeleteButton
+                      itemLabel={c.name}
+                      disabled={busyId === c.id || Boolean(deleteBlockReason(c))}
+                      title={deleteBlockReason(c) ?? undefined}
+                      onConfirm={() => remove(c.id)}
+                    />
+                    <ExpandToggleButton expanded={isExpanded(c.id)} onClick={() => toggleRow(c)} />
+                  </div>
+                </CTableDataCell>
+              </CTableRow>
+              {isExpanded(c.id) && (
+                <CTableRow>
+                  <CTableDataCell colSpan={6} className="p-0">
+                    <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)' }}>{renderEditor(c.id)}</div>
+                  </CTableDataCell>
+                </CTableRow>
+              )}
+            </React.Fragment>
+          ))}
+        </CTableBody>
+      </CTable>
     </div>
   )
 }
