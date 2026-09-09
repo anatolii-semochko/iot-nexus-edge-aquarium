@@ -360,16 +360,22 @@ const ProgramDiagram = ({ periods, curve, mainChannels, profilesById, hoveredInd
   const gradientId = useId()
   const clipId = useId()
   const width = 600
-  // Total height +20% (AGENTS_TO_DO.md 2026-09-08) and the band/curve
-  // split changed from 30/70 to 40/60 - both purely visual tuning, no
-  // change to the underlying data/model.
-  const height = 180
   const axisHeight = 16
-  const plotHeight = height - axisHeight
   const bandGap = 4
-  const bandHeight = (plotHeight - bandGap) * 0.4
+  // Band/curve split changed from 30/70 to 40/60 (AGENTS_TO_DO.md
+  // 2026-09-08), then the band shrunk another 20% on top of that
+  // (2026-09-10 - "зменши верхню частину діаграми... по висоті на
+  // 20%. Нижню лиши як є"): the curve's own height is kept exactly
+  // what the old 40/60 split gave it, and only the band's own height
+  // (and therefore the diagram's total height) shrinks - the request
+  // was explicitly to shrink the band, not to re-split the same total.
+  const legacyPlotHeight = 180 - axisHeight
+  const legacyBandHeight = (legacyPlotHeight - bandGap) * 0.4
+  const curveHeight = legacyPlotHeight - bandGap - legacyBandHeight
+  const bandHeight = legacyBandHeight * 0.8
   const curveTop = bandHeight + bandGap
-  const curveHeight = plotHeight - curveTop
+  const plotHeight = curveTop + curveHeight
+  const height = plotHeight + axisHeight
   const sortedPoints = [...curve.points].sort((a, b) => a.minute - b.minute)
   // Fixed system ceiling, NOT auto-scaled to this curve's own peak -
   // same fixed-scale convention AquariumLightControlPowerCurvesTab.jsx's
@@ -383,7 +389,14 @@ const ProgramDiagram = ({ periods, curve, mainChannels, profilesById, hoveredInd
   const maxPower = mainChannels.filter((c) => c.enabled).reduce((sum, c) => sum + (c.maxPowerWatts ?? 0), 0) || 100
 
   const x = (minute) => (minute / MINUTES_PER_DAY) * width
-  const y = (power) => curveTop + curveHeight - (power / maxPower) * curveHeight
+  // Clamped to maxPower - see CurveViewer's own identical fix in
+  // AquariumLightControlPowerCurvesTab.jsx (AGENTS_TO_DO.md 2026-09-10
+  // - "На кроці 30хв зникає заливка під кривою"): a stored curve can
+  // hold a value above the CURRENT maxPower if a main channel was
+  // disabled after the curve was created, and an unclamped y goes
+  // negative, which can make the fill polygon render invisible under
+  // the nonzero winding rule even though the stroke line looks fine.
+  const y = (power) => curveTop + curveHeight - (Math.min(power, maxPower) / maxPower) * curveHeight
 
   // Zero-aware anchors, ported from CurveViewer's own logic: a non-zero
   // point contributes one anchor at its segment's center (nice smooth
@@ -401,11 +414,27 @@ const ProgramDiagram = ({ periods, curve, mainChannels, profilesById, hoveredInd
   )
   const firstAnchor = dayAnchors[0]
   const lastAnchor = dayAnchors[dayAnchors.length - 1]
-  const anchors = [
+  const wrappedAnchors = [
     { ...lastAnchor, minute: lastAnchor.minute - MINUTES_PER_DAY },
     ...dayAnchors,
     { ...firstAnchor, minute: firstAnchor.minute + MINUTES_PER_DAY },
   ]
+  // A run of consecutive 0W points each contributes its own start/end
+  // anchor pair, so back-to-back zero segments share an exact duplicate
+  // anchor at the boundary between them (same minute, same baseline py)
+  // - collapsing those into one keeps the same visible shape but avoids
+  // feeding a zero-length "Q x,y x,y" curve command into the path for
+  // every extra 0W point in the run. AGENTS_TO_DO.md 2026-09-10 - "В
+  // Programs все одно заливку показувати не хоче, навіть коли масштаб
+  // змінюю": Chrome's SVG rasterizer can drop painting a sliver of an
+  // otherwise-valid fill at certain non-integer zoom/scale factors when
+  // the path is built from many of these redundant no-op segments (a
+  // long run of consecutive 0W points, like the "Test" curve/program's
+  // own multi-hour off periods, was generating dozens of them) - fewer
+  // degenerate segments is a real fix for that, not a workaround.
+  const anchors = wrappedAnchors.filter(
+    (a, i) => i === 0 || a.minute !== wrappedAnchors[i - 1].minute || a.py !== wrappedAnchors[i - 1].py,
+  )
   const curveCoords = anchors.map((a) => [x(a.minute), a.py])
 
   // A run of two-or-more consecutive zero anchors breaks the stroke
@@ -437,6 +466,21 @@ const ProgramDiagram = ({ periods, curve, mainChannels, profilesById, hoveredInd
     const [lx, ly] = curveCoords[curveCoords.length - 1]
     strokePath += ` L ${lx},${ly}`
   }
+
+  // Monochrome transparent fill under the curve (AGENTS_TO_DO.md
+  // 2026-09-10 - "заливку... потрібно додати також до діаграми в
+  // Programs"), same technique as Power Curves' own `CurveViewer`: one
+  // continuous polygon down to the zero baseline, no zero-gap logic of
+  // its own needed - during a true 0W stretch the polygon's own height
+  // is already ~0 there.
+  let fillPath = `M ${curveCoords[0][0]},${curveCoords[0][1]}`
+  for (let i = 1; i < curveCoords.length; i++) {
+    const [px, py] = curveCoords[i - 1]
+    const [cx, cy] = curveCoords[i]
+    fillPath += ` Q ${px},${py} ${(px + cx) / 2},${(py + cy) / 2}`
+  }
+  fillPath += ` L ${curveCoords[curveCoords.length - 1][0]},${curveCoords[curveCoords.length - 1][1]}`
+  fillPath += ` L ${width},${plotHeight} L 0,${plotHeight} Z`
 
   const sortedPeriods = [...periods].sort((a, b) => a.start - b.start)
 
@@ -592,7 +636,7 @@ const ProgramDiagram = ({ periods, curve, mainChannels, profilesById, hoveredInd
               strokeWidth={1}
               strokeOpacity={0.3}
             />
-            <text x={x(h * 60)} y={plotHeight + 11} fontSize={9} fill="#fff" textAnchor="middle">
+            <text x={x(h * 60)} y={plotHeight + 11} fontSize={9} fill="#aaa" textAnchor="middle">
               {h}:00
             </text>
           </g>
@@ -612,7 +656,7 @@ const ProgramDiagram = ({ periods, curve, mainChannels, profilesById, hoveredInd
               x={x(h * 60)}
               y={plotHeight + 11}
               fontSize={9}
-              fill="#fff"
+              fill="#aaa"
               textAnchor={h === 0 ? 'start' : h === 24 ? 'end' : 'middle'}
             >
               {h}:00
@@ -631,6 +675,7 @@ const ProgramDiagram = ({ periods, curve, mainChannels, profilesById, hoveredInd
           />
         ))}
         <g clipPath={`url(#${clipId})`}>
+          <path d={fillPath} fill="#fff" fillOpacity={0.15} stroke="none" />
           <path d={strokePath} fill="none" stroke="#fff" strokeWidth={2} strokeOpacity={0.85} />
         </g>
         {/* Hovering a period row below highlights its own stretch of the
@@ -947,7 +992,7 @@ const AquariumLightControlProgramsTab = ({ process }) => {
     )
 
     return (
-      <div className="pt-0 pb-1 px-2">
+      <div className="py-1 px-2">
         {/* Compact 2x2 layout (AGENTS_TO_DO.md 2026-09-09) - Name and the
             Curve/Step selector pair stack in the left column, Description
             fills the right column at the SAME total height as that
@@ -1070,7 +1115,7 @@ const AquariumLightControlProgramsTab = ({ process }) => {
   return (
     <div>
       {error && <CAlert color="danger">{error}</CAlert>}
-      <CTable responsive className="table-no-last-border">
+      <CTable responsive className="table-no-last-border mb-0">
         <CTableHead>
           <CTableRow>
             <CTableHeaderCell>Name</CTableHeaderCell>

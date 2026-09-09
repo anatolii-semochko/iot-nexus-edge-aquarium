@@ -60,18 +60,29 @@ const AquariumProgramPreview = ({ periods, curve, mainChannels, profilesById, ma
   const gradientId = useId()
   const clipId = useId()
   const width = 200
-  const height = 30
+  // Band shrunk another 20% on top of the original 40/60 split
+  // (AGENTS_TO_DO.md 2026-09-10 - "зменши верхню частину діаграми...
+  // на 20%. Нижню лиши як є. І в малому рядковому Preview теж"),
+  // mirroring `ProgramDiagram`'s own reasoning: the curve keeps
+  // exactly the height the old 40/60 split gave it, only the band (and
+  // therefore the thumbnail's total height) shrinks.
+  const legacyHeight = 30
+  const legacyBandHeight = legacyHeight * 0.4
+  const curveHeight = legacyHeight - legacyBandHeight
+  const bandHeight = legacyBandHeight * 0.8
+  const curveTop = bandHeight
+  const height = bandHeight + curveHeight
 
   if (!curve) return <div style={{ width, height, background: '#000' }} />
 
-  const bandHeight = height * 0.4
-  const curveTop = bandHeight
-  const curveHeight = height - bandHeight
   const sortedPoints = [...curve.points].sort((a, b) => a.minute - b.minute)
   const sortedPeriods = [...periods].sort((a, b) => a.start - b.start)
 
   const x = (minute) => (minute / MINUTES_PER_DAY) * width
-  const y = (power) => curveTop + curveHeight - (power / maxPower) * curveHeight
+  // Clamped to maxPower - see ProgramDiagram's own identical fix in
+  // AquariumLightControlProgramsTab.jsx (AGENTS_TO_DO.md 2026-09-10 -
+  // "На кроці 30хв зникає заливка під кривою").
+  const y = (power) => curveTop + curveHeight - (Math.min(power, maxPower) / maxPower) * curveHeight
 
   const gradientStops = sortedPoints.map((p) => {
     const period = periodAtMinute(sortedPeriods, p.minute)
@@ -95,11 +106,19 @@ const AquariumProgramPreview = ({ periods, curve, mainChannels, profilesById, ma
   )
   const firstAnchor = dayAnchors[0]
   const lastAnchor = dayAnchors[dayAnchors.length - 1]
-  const anchors = [
+  const wrappedAnchors = [
     { ...lastAnchor, minute: lastAnchor.minute - MINUTES_PER_DAY },
     ...dayAnchors,
     { ...firstAnchor, minute: firstAnchor.minute + MINUTES_PER_DAY },
   ]
+  // Collapse duplicate boundary anchors from back-to-back 0W points -
+  // see ProgramDiagram's own identical fix (AGENTS_TO_DO.md 2026-09-10)
+  // for why: fewer redundant zero-length curve commands avoids a Chrome
+  // rasterizer quirk that can drop painting a sliver of otherwise-valid
+  // fill at certain zoom levels.
+  const anchors = wrappedAnchors.filter(
+    (a, i) => i === 0 || a.minute !== wrappedAnchors[i - 1].minute || a.py !== wrappedAnchors[i - 1].py,
+  )
   const coords = anchors.map((a) => [x(a.minute), a.py])
 
   let strokePath = ''
@@ -126,6 +145,20 @@ const AquariumProgramPreview = ({ periods, curve, mainChannels, profilesById, ma
     strokePath += ` L ${lx},${ly}`
   }
 
+  // Monochrome transparent fill under the curve (AGENTS_TO_DO.md
+  // 2026-09-10 - "додай заливку під кривою в малому прев'ю програми"),
+  // same continuous-polygon-to-baseline technique as `ProgramDiagram`'s
+  // own `fillPath` - no zero-gap logic of its own needed, a true 0W
+  // stretch's own height is already ~0 there.
+  let fillPath = `M ${coords[0][0]},${coords[0][1]}`
+  for (let i = 1; i < coords.length; i++) {
+    const [px, py] = coords[i - 1]
+    const [cx, cy] = coords[i]
+    fillPath += ` Q ${px},${py} ${(px + cx) / 2},${(py + cy) / 2}`
+  }
+  fillPath += ` L ${coords[coords.length - 1][0]},${coords[coords.length - 1][1]}`
+  fillPath += ` L ${width},${curveTop + curveHeight} L 0,${curveTop + curveHeight} Z`
+
   return (
     <svg width={width} height={height} viewBox={`0 0 ${width} ${height}`} style={{ background: '#000', display: 'block' }}>
       <defs>
@@ -140,6 +173,11 @@ const AquariumProgramPreview = ({ periods, curve, mainChannels, profilesById, ma
       </defs>
       <rect x={0} y={0} width={width} height={bandHeight} fill={`url(#${gradientId})`} />
       <g clipPath={`url(#${clipId})`}>
+        {/* Monochrome transparent fill under the curve, matching
+            `ProgramDiagram`'s own big diagram (AGENTS_TO_DO.md
+            2026-09-10 - "додай заливку під кривою в малому прев'ю
+            програми"). */}
+        <path d={fillPath} fill="#fff" fillOpacity={0.15} stroke="none" />
         <path d={strokePath} fill="none" stroke="#fff" strokeWidth={1} />
       </g>
     </svg>

@@ -2321,3 +2321,225 @@ no 2px spacing utility. Live-verified via a zoomed screenshot - the
 label now shows a subtle bordered, rounded box matching the adjacent
 time inputs' own visual weight. No console errors, no data mutated
 (display-only change).
+
+**Shrunk the diagram's gradient band another 20%, in both
+`ProgramDiagram` and its row-level `AquariumProgramPreview` thumbnail**
+(2026-09-10) - "зменши верхню частину діаграми (градуйована світлова
+схема) по висоті на 20%. Нижню лиши як є. І в малому рядковому Preview
+теж". Both components now compute the curve's own height from what
+the OLD 40/60 split used to give it (unchanged), then take only 80% of
+what the old split gave the band - the diagram's/thumbnail's total
+height is `bandHeight + gap + curveHeight` (or `bandHeight +
+curveHeight` for the gap-less preview), so it shrinks by exactly the
+band's own reduction rather than being redistributed across a fixed
+total. `ProgramDiagram`: `legacyBandHeight` (64px) -> `bandHeight`
+51.2px, `curveHeight` stays 96px, total `height` 180px -> 167.2px.
+`AquariumProgramPreview`: `legacyBandHeight` (12px) -> `bandHeight`
+9.6px, `curveHeight` stays 18px, total `height` 30px -> 27.6px.
+Live-verified via `viewBox`/`<rect>` inspection in both: the big
+diagram's gradient `<rect>` now has `height=55.2` (band 51.2 + the
+existing 4px gap) and its clipped curve `<rect>` still has
+`height=96`, `viewBox="0 0 600 167.2"`; both row-preview thumbnails
+show `height=9.6`/`height=18` and `viewBox="0 0 200 27.6"`. No console
+errors after a full reload, no data mutated (pure layout change).
+
+**Power Curves' `CurveViewer`/`EqualizerEditor` restyled to match
+Programs' own `ProgramDiagram`** (2026-09-10) - "Я бачу різницю стилів
+діаграм в Programs і Power Curves. Programs більш юзабельний. Давай
+приведемо Power Curves до стилів в Programs": both chart modes in
+`AquariumLightControlPowerCurvesTab.jsx` switched from theme-variable
+colors (which read fine against the old `var(--cui-tertiary-bg)`
+panel but not against a fixed black one) to `ProgramDiagram`'s own
+hardcoded palette:
+1. Chart background: `var(--cui-tertiary-bg)` -> `#000`, on both the
+   `CurveViewer` `<svg>` and the `EqualizerEditor` wrapping `<div>`.
+2. Grid lines stay theme-linked (`var(--cui-border-color)`, unchanged -
+   this variable already reads fine against black in both themes), but
+   hour-axis labels switched from `var(--cui-secondary-color)` (can go
+   near-invisible on black in light mode) to hardcoded `#aaa`, in both
+   components - same fix `ProgramDiagram` already got 2026-09-09.
+3. `CurveViewer`'s curve line: `var(--cui-primary)` (theme blue) ->
+   `#fff` with `strokeOpacity={0.85}`, matching `ProgramDiagram`'s own
+   curve exactly (`strokeWidth` was already `2` in both).
+4. `CurveViewer`'s under-curve fill: `var(--cui-primary)` at
+   `fillOpacity={0.12}` -> `#fff` at `fillOpacity={0.15}` - "блакитна
+   заливка під кривою... потрібна монохромна прозора".
+5. `EqualizerEditor`'s draggable bars ("бігунки"): `var(--cui-primary)`
+   -> `#fff`, `fillOpacity` `0.55` normal / `0.9` while the bar being
+   dragged (previously `0.75`/`1` - both branches used the SAME color,
+   only opacity distinguished the active bar, unchanged behavior, just
+   monochrome now) - "в редакторі бігунки повинні бути теж монохромні
+   світлі".
+Deliberately left untouched: `AquariumPowerCurvePreview.jsx` (the row-
+level thumbnail) - the request named only "редактор і в'ювер"
+(Editor/Viewer), not the small preview, unlike the analogous Programs-
+side request 2026-09-10 which explicitly said "і в малому рядковому
+Preview теж"; this thumbnail still uses the theme-blue palette on its
+own light `var(--cui-tertiary-bg)` background, matching every other
+row-level preview in this tab (curves list, templates list).
+Live-verified in the browser: Viewer mode shows a black canvas, grey
+grid/labels, and a bold white curve with a faint white fill under it;
+Editor mode shows the same black canvas with translucent white bars,
+confirmed via DOM inspection (`fill="#fff"`, `fill-opacity="0.55"`
+idle / `"0.9"` while dragging). No console errors after a full reload;
+no data mutated (Editor mode was never saved, only toggled).
+
+**Row-level Power Curve preview restyled to match; monochrome fill
+added under Programs' own curve; top-of-scale clipping fixed
+everywhere** (2026-09-10) - three follow-ups to the round above:
+1. `AquariumPowerCurvePreview.jsx` (the Power Curves table's own row
+   thumbnail) restyled the same way `CurveViewer` was - "ці стилі також
+   використати в стрічковому малому в'ювері": background `var(--cui-
+   tertiary-bg)` -> `#000`, stroke/fill `var(--cui-primary)` -> `#fff`
+   (`strokeOpacity={0.85}` added; fill's `fillOpacity={0.15}` was
+   already the same value, unchanged). No gridlines/labels to touch -
+   this thumbnail never had any (deliberately minimal, per its own doc
+   comment). Left `AquariumProgramPreview.jsx` alone here - it already
+   got this treatment in the "Shrunk the diagram's gradient band"
+   round above.
+2. `ProgramDiagram` (Programs tab) gained the same monochrome
+   transparent under-curve fill Power Curves' `CurveViewer` has -
+   "заливку... потрібно додати також до діаграми в Programs": a new
+   `fillPath` built from the curve's own already-computed
+   `curveCoords` (same continuous-polygon-to-baseline technique as
+   `CurveViewer`'s `fillPath`, no zero-gap logic of its own needed),
+   rendered as `<path d={fillPath} fill="#fff" fillOpacity={0.15}
+   stroke="none" />` inside the same clipped `<g>` as the stroke path,
+   drawn first so the stroke sits on top of it.
+3. Fixed a pre-existing clipping bug surfacing in every curve view
+   (small and large) once the curve itself became bright and easy to
+   scrutinize against solid black - "верхня частина кривої (100%) стала
+   невидимою... знизу обрив - так має бути, зверху хотілося би
+   бачити": every curve's clip-path rect had its TOP edge sitting
+   exactly at the pixel row for `maxPower` (`curveTop` in `ProgramDiagram`/
+   `AquariumProgramPreview`, `y=0` in `CurveViewer`/
+   `AquariumPowerCurvePreview`) - a point genuinely AT the ceiling
+   renders half its own stroke width ABOVE that row, which a clip rect
+   starting exactly there silently cropped away, and a flat 100%
+   plateau (e.g. the "Test" power curve's own blocks) showed this as a
+   visible notch right at its peak. Fixed by padding each clip rect's
+   top edge upward by roughly its own curve's stroke width (`2` for the
+   `strokeWidth={2}` diagrams - `ProgramDiagram`/`CurveViewer` - `1`/`1`
+   for the `strokeWidth={1}`/`{1.5}` thumbnails - `AquariumProgramPreview`/
+   `AquariumPowerCurvePreview`), while leaving the BOTTOM edge exactly
+   where it was in all four - the intentional break in the line during
+   a genuine 0W stretch is a completely different, correct behavior
+   (an actual gap in the data, not a rendering clip) and must stay
+   untouched.
+Live-verified: the Power Curves row-preview thumbnails now render
+black with white curves (zoomed screenshot); the "Test" curve's own
+100%-flat plateaus render as an unbroken line reaching the very top
+edge in both the row thumbnail and the full-size Viewer (zoomed
+screenshots of both); the "Default" program's diagram shows a faint
+white fill under its curve, matching Power Curves' own look. No
+console errors after a full reload; a fresh `/light-programs` and
+`/power-curves` fetch confirms nothing was mutated (`Default`'s
+periods match the seeded baseline exactly, `High Light`/`Test`'s own
+`step_minutes` unchanged - both edits were Cancelled, never Saved).
+
+**Reverted the top-of-scale clip padding; added the under-curve fill
+to the small Program preview instead** (2026-09-10) - the previous
+round's clip-padding fix caused two NEW problems, reported back
+immediately: "артефакти на початку кривої програми test (перші 20% на
+значенні 100%)" in the big `ProgramDiagram` (the padded clip now
+exposed a pre-existing quadratic-bezier overshoot right where the
+"test" program's curve has a flat 100% plateau at the very start of
+the day - the smoothing technique can overshoot past the true value
+when swinging from the wrapped last-of-day phantom point into a flat
+plateau, and the tight clip had been silently hiding that glitch as a
+harmless side effect all along); and "в інших пров'ю я не бачу зверху
+лінії все одно" for `CurveViewer`/`AquariumPowerCurvePreview` - their
+clip padding extended to NEGATIVE y, which the `<svg>` element's own
+default viewport clipping (to its declared `viewBox`, unrelated to our
+custom `clipPath`) still cuts off at y=0 regardless, so that half of
+the fix silently did nothing. Per the user's own explicit fallback
+("якщо ця задача вимагає танців з бубном - просто відкоти") - since a
+real fix would mean either reworking the smoothing math to never
+overshoot maxPower, or reserving actual vertical layout space above
+the ceiling (both real, non-trivial changes) - reverted all four clip
+rects (`ProgramDiagram`, `CurveViewer`, `AquariumProgramPreview`,
+`AquariumPowerCurvePreview`) back to their exact pre-fix values (`y`/
+`height` with no padding). Separately, and unrelated to the revert,
+added the monochrome transparent under-curve fill to
+`AquariumProgramPreview.jsx` (the Programs tab's own row-level
+thumbnail) per this round's own item 1 ("додай заливку під кривою в
+малому прев'ю програми") - same continuous-polygon-to-baseline
+`fillPath` technique as `ProgramDiagram`'s and `CurveViewer`'s own,
+built from the thumbnail's already-computed `coords`. Live-verified:
+the "test" program's own big diagram no longer shows any artifact at
+its 0:00-04:00 100%-plateau (zoomed screenshot, clean flat top); the
+Programs row-preview thumbnails now show a visible fill under their
+curves. No console errors after a full reload; nothing was edited or
+saved this round (view-only + Cancel), so no API mutation check was
+needed beyond confirming the "test" program's periods still reflect
+live data untouched.
+
+**Root-caused and fixed the actual "fill disappears" bug: clamp
+`y(power)` to `maxPower` in every curve chart** (2026-09-10) - "Power
+Curves -> темплейт Test. На кроці 30хв зникає заливка під кривою."
+Root cause, confirmed via direct DOM inspection of the rendered `d`
+path attribute (parsed out every coordinate, found `minY: -16.545...`
+where the plot's own valid range is `[0, plotHeight]`): the "Test"
+power curve's own stored points include a `120W` value, but the
+process's current `mainChannels` config sums to only `110W` of enabled
+capacity (`Plant 2` is disabled) - a real, live drift between an
+older saved curve and the system's present channel config, not a
+rendering bug in the styling rounds above. `y(power) = plotHeight -
+(power / maxPower) * plotHeight` was never clamping `power` to
+`maxPower`, so `power > maxPower` produced a negative `y` - a fill-
+polygon vertex above the plot's own top edge, which can make the
+enclosed area's net winding cancel to zero under SVG's default
+nonzero fill rule for exactly the affected stretch, even though the
+STROKE (unaffected by winding) kept rendering fine - matching the
+report exactly ("зникає заливка", not the line). `EqualizerEditor` in
+the very same file already had this exact clamp
+(`Math.min(power, maxPower)`) - the bug was that `CurveViewer`'s own
+`y` never got it, and the same unclamped pattern had been copied into
+`ProgramDiagram`, `AquariumProgramPreview`, and
+`AquariumPowerCurvePreview`. Fixed by adding the identical
+`Math.min(power, maxPower)` clamp to all three, matching
+`EqualizerEditor`'s own established convention rather than introducing
+a new one. Live-verified: re-parsed the "Test" curve's fill path `d`
+after the fix - `minY` is now exactly `0` (`maxY` still `182`,
+unchanged); zoomed screenshots confirm the fill now covers the entire
+area under the curve in both the full Viewer and the row-level
+thumbnail; the "test" Program's own row preview (same underlying
+120W-over-110W-ceiling data) is fixed identically. No console errors
+after a full reload; nothing was edited or saved.
+
+**Actually fixed the "fill disappears" artifact by removing the
+redundant zero-length path segments that triggered it, in all four
+curve components** (2026-09-10) - "Бачив темплейт Test в Programs все
+одно заливку показувати не хоче, навіть коли масштаб змінюю. Ми
+можемо взагалі тут щось зробити, чи це суто залежить від бровзера?"
+Confirmed via `document.elementsFromPoint()` at the exact "missing"
+pixel that the fill `<path fill="#fff">` genuinely sits there
+geometrically - the browser was just failing to paint a sliver of an
+otherwise-valid region, at certain zoom/scale factors, specifically on
+curves with long runs of consecutive 0W points (like "Test"'s own
+multi-hour off periods). Root cause: `dayAnchors` gives every 0W POINT
+its own start/end anchor pair, so N consecutive 0W points produce N-1
+EXACT duplicate anchors at the shared boundaries between them - each
+duplicate becomes a zero-length `Q x,y x,y` curve command in the fill
+path (verified by parsing the live path's `d` attribute: 0 real
+`degenerateCount` after the fix, versus several before). Chrome's SVG
+rasterizer apparently mishandles paths built from many of these no-op
+segments at non-integer scale factors, silently dropping paint for a
+region despite it being geometrically inside the fill. Fixed by
+collapsing consecutive anchors with identical `{minute, py}` into one
+right after building each component's own wrapped anchor list
+(`wrappedAnchors.filter((a, i) => i === 0 || a.minute !== ... || a.py
+!== ...)`) - a real, generally-good simplification (a bezier path
+should never contain a literal no-op segment) rather than a scale-
+dependent workaround, applied identically to `ProgramDiagram`,
+`AquariumProgramPreview`, `CurveViewer`, and
+`AquariumPowerCurvePreview` since all four share the exact same
+anchor-building technique and were equally exposed. Live-verified: the
+"test" program's own diagram (Programs) now shows every 100% plateau
+fully filled, zoomed screenshot confirms no gaps anywhere along
+0:00-24:00; re-parsed the path's `d` attribute and counted zero
+`degenerateCount` (down from several); Power Curves' own "Test" curve
+at 30-min step (the originally reported repro) shows the same full
+fill, verified both via screenshot and by re-checking that no
+degenerate segments remain. No console errors after a full reload;
+nothing was edited or saved.

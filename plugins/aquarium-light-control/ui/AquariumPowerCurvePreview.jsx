@@ -32,7 +32,10 @@ const AquariumPowerCurvePreview = ({ curve, maxPower }) => {
   // padding on either side, see the Viewer's own comment on this same
   // symmetric fix (a curve genuinely at the ceiling never actually
   // touched it while a top padding was in effect).
-  const y = (power) => height - (power / maxPower) * height
+  // Clamped to maxPower - see CurveViewer's own identical fix in
+  // AquariumLightControlPowerCurvesTab.jsx (AGENTS_TO_DO.md 2026-09-10
+  // - "На кроці 30хв зникає заливка під кривою").
+  const y = (power) => height - (Math.min(power, maxPower) / maxPower) * height
 
   // Zero points anchor at their own segment's true start/end (not
   // center) - see the Viewer's own comment on this same fix for why a
@@ -48,11 +51,17 @@ const AquariumPowerCurvePreview = ({ curve, maxPower }) => {
   )
   const firstAnchor = dayAnchors[0]
   const lastAnchor = dayAnchors[dayAnchors.length - 1]
-  const anchors = [
+  const wrappedAnchors = [
     { ...lastAnchor, minute: lastAnchor.minute - MINUTES_PER_DAY },
     ...dayAnchors,
     { ...firstAnchor, minute: firstAnchor.minute + MINUTES_PER_DAY },
   ]
+  // Collapse duplicate boundary anchors from back-to-back 0W points -
+  // see CurveViewer's own identical fix in
+  // AquariumLightControlPowerCurvesTab.jsx (AGENTS_TO_DO.md 2026-09-10).
+  const anchors = wrappedAnchors.filter(
+    (a, i) => i === 0 || a.minute !== wrappedAnchors[i - 1].minute || a.py !== wrappedAnchors[i - 1].py,
+  )
   const coords = anchors.map((a) => [x(a.minute), a.py])
 
   let fillPath = `M ${coords[0][0]},${coords[0][1]}`
@@ -102,14 +111,18 @@ const AquariumPowerCurvePreview = ({ curve, maxPower }) => {
       // that was enough to visibly stop the curve short of the frame
       // (AGENTS_TO_DO.md 2026-09-04 - user found this by toggling the
       // reset in devtools and watching the gap disappear).
-      style={{ background: 'var(--cui-tertiary-bg)', border: `1px solid ${BORDER_GREY}`, boxSizing: 'content-box' }}
+      style={{ background: '#000', border: `1px solid ${BORDER_GREY}`, boxSizing: 'content-box' }}
     >
       <clipPath id={`curve-preview-clip-${curve.id}`}>
         <rect x={0} y={0} width={width} height={height} />
       </clipPath>
       <g clipPath={`url(#curve-preview-clip-${curve.id})`}>
-        <path d={`${fillPath} L ${width},${height} L 0,${height} Z`} fill="var(--cui-primary)" fillOpacity={0.15} stroke="none" />
-        <path d={strokePath} fill="none" stroke="var(--cui-primary)" strokeWidth={1.5} />
+        {/* Monochrome white, not the theme primary color (AGENTS_TO_DO.md
+            2026-09-10 - "ці стилі також... в стрічковому малому
+            в'ювері"), matching CurveViewer's own black-background
+            palette. */}
+        <path d={`${fillPath} L ${width},${height} L 0,${height} Z`} fill="#fff" fillOpacity={0.15} stroke="none" />
+        <path d={strokePath} fill="none" stroke="#fff" strokeWidth={1.5} strokeOpacity={0.85} />
       </g>
     </svg>
   )

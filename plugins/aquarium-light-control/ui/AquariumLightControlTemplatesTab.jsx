@@ -319,7 +319,7 @@ const AquariumLightControlTemplatesTab = ({ process }) => {
     // disable the button, never show an error block for this).
     const canIncreasePower = !enabledChannels.some(({ channel, i }) => draft.channelWatts[i] >= channel.maxPowerWatts - 1e-6)
     return (
-      <div className="p-3 pt-2 pb-1">
+      <div className="py-1 px-2">
         <div className="mb-2 d-flex align-items-center gap-2">
           <CFormInput
             size="sm"
@@ -349,7 +349,7 @@ const AquariumLightControlTemplatesTab = ({ process }) => {
         </div>
 
         <CFormTextarea
-          className="mb-3"
+          className="mb-2"
           size="sm"
           rows={2}
           placeholder="Description"
@@ -357,7 +357,7 @@ const AquariumLightControlTemplatesTab = ({ process }) => {
           onChange={(e) => updateDraft(id, { description: e.target.value })}
         />
 
-        <div className="mb-3">
+        <div className="mb-2">
           {enabledChannels.map(({ channel, i }) => {
             const watts = draft.channelWatts[i]
             const fillPercent = channel.maxPowerWatts > 0 ? (watts / channel.maxPowerWatts) * 100 : 0
@@ -393,7 +393,7 @@ const AquariumLightControlTemplatesTab = ({ process }) => {
           })}
         </div>
 
-        <div className="d-flex justify-content-end gap-2">
+        <div className="d-flex justify-content-end align-items-center gap-2 my-1">
           <CButton size="sm" color="success" disabled={busyId === id} onClick={() => save(id)}>
             Save
           </CButton>
@@ -414,7 +414,7 @@ const AquariumLightControlTemplatesTab = ({ process }) => {
   return (
     <div>
       {error && <CAlert color="danger">{error}</CAlert>}
-      <CTable responsive className="table-no-last-border">
+      <CTable responsive className="table-no-last-border mb-0">
         <CTableHead>
           <CTableRow>
             <CTableHeaderCell>Icon</CTableHeaderCell>

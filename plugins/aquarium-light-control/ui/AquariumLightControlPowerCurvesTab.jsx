@@ -113,7 +113,17 @@ const CurveViewer = ({ points, stepMinutes, maxPower }) => {
   // `topPadding` short of it (AGENTS_TO_DO.md 2026-09-04 - "цей графік
   // не дістає до стелі діаграми"). Symmetric fix: no padding on either
   // axis extreme.
-  const y = (power) => plotHeight - (power / maxPower) * plotHeight
+  // Clamped to maxPower, same as EqualizerEditor's own `y` below - a
+  // stored curve can legitimately hold a value above the CURRENT
+  // maxPower (e.g. a main channel was enabled when the curve was made
+  // and got disabled since, lowering the system's live ceiling); an
+  // unclamped power/maxPower > 1 pushes y negative, and a fill polygon
+  // with a vertex above the plot's own top edge can render with a
+  // canceled-out (invisible) fill under the nonzero winding rule even
+  // though the stroke line looks fine (AGENTS_TO_DO.md 2026-09-10 -
+  // "На кроці 30хв зникає заливка під кривою" on the "Test" curve,
+  // whose 120W points exceed the current 110W system ceiling).
+  const y = (power) => plotHeight - (Math.min(power, maxPower) / maxPower) * plotHeight
 
   // A non-zero point contributes ONE anchor at its own segment's center
   // (unchanged - nice smooth curvature between real values). A zero
@@ -137,11 +147,22 @@ const CurveViewer = ({ points, stepMinutes, maxPower }) => {
   )
   const firstAnchor = dayAnchors[0]
   const lastAnchor = dayAnchors[dayAnchors.length - 1]
-  const anchors = [
+  const wrappedAnchors = [
     { ...lastAnchor, minute: lastAnchor.minute - MINUTES_PER_DAY },
     ...dayAnchors,
     { ...firstAnchor, minute: firstAnchor.minute + MINUTES_PER_DAY },
   ]
+  // Collapse duplicate boundary anchors from back-to-back 0W points -
+  // each contributes its own start/end pair, so consecutive zero
+  // segments share an exact duplicate anchor at the shared boundary.
+  // Fewer of these redundant zero-length "Q x,y x,y" curve commands
+  // avoids a Chrome rasterizer quirk that can drop painting a sliver of
+  // otherwise-valid fill at certain zoom levels (AGENTS_TO_DO.md
+  // 2026-09-10 - "заливку показувати не хоче, навіть коли масштаб
+  // змінюю").
+  const anchors = wrappedAnchors.filter(
+    (a, i) => i === 0 || a.minute !== wrappedAnchors[i - 1].minute || a.py !== wrappedAnchors[i - 1].py,
+  )
 
   const coords = anchors.map((a) => [x(a.minute), a.py])
 
@@ -199,7 +220,13 @@ const CurveViewer = ({ points, stepMinutes, maxPower }) => {
       height={CHART_TOTAL_HEIGHT}
       viewBox={`0 0 ${width} ${plotHeight + axisHeight}`}
       preserveAspectRatio="none"
-      style={{ background: 'var(--cui-tertiary-bg)', display: 'block' }}
+      // Black background regardless of theme, matching Programs tab's
+      // own `ProgramDiagram` (AGENTS_TO_DO.md 2026-09-10 - "приведемо
+      // Power Curves до стилів в Programs... чорний фон для редактора і
+      // в'ювера") - a fixed black canvas everywhere the curve itself is
+      // white, so grid/label colors below are hardcoded rather than
+      // theme-variable, same reasoning as that diagram's own comment.
+      style={{ background: '#000', display: 'block' }}
       // `height` is fixed (not responsive like `width`) and matches
       // EqualizerEditor's own total height exactly, so switching
       // Viewer/Editor doesn't shift the Save/Cancel row below it
@@ -220,7 +247,10 @@ const CurveViewer = ({ points, stepMinutes, maxPower }) => {
           pass) ended up muted by its own translucency stacking on top,
           making the 2-hour minor lines effectively invisible. */}
       <g clipPath="url(#curve-viewer-clip)">
-        <path d={`${fillPath} L ${width},${plotHeight} L 0,${plotHeight} Z`} fill="var(--cui-primary)" fillOpacity={0.12} stroke="none" />
+        {/* Monochrome transparent fill, not the old blue tint (AGENTS_TO_DO.md
+            2026-09-10 - "блакитна заливка під кривою... потрібна
+            монохромна прозора"), matching the curve line's own white. */}
+        <path d={`${fillPath} L ${width},${plotHeight} L 0,${plotHeight} Z`} fill="#fff" fillOpacity={0.15} stroke="none" />
       </g>
       {/* Zero baseline - without it, a stretch at or near 0W (now a
           genuine gap in the line/fill since round 3's own fix) reads as
@@ -234,7 +264,12 @@ const CurveViewer = ({ points, stepMinutes, maxPower }) => {
       {minorHours.map((h) => (
         <g key={h}>
           <line x1={x(h * 60)} y1={0} x2={x(h * 60)} y2={plotHeight} stroke="var(--cui-border-color)" strokeWidth={1} strokeOpacity={0.3} />
-          <text x={x(h * 60)} y={plotHeight + 11} fontSize={9} fill="var(--cui-secondary-color)" textAnchor="middle">
+          {/* Hardcoded grey, not the theme-variable secondary color
+              (AGENTS_TO_DO.md 2026-09-10, matching ProgramDiagram's own
+              same fix 2026-09-09) - this chart's background is always
+              black regardless of theme, so a theme-variable label color
+              can go near-invisible in light mode. */}
+          <text x={x(h * 60)} y={plotHeight + 11} fontSize={9} fill="#aaa" textAnchor="middle">
             {h}:00
           </text>
         </g>
@@ -246,7 +281,7 @@ const CurveViewer = ({ points, stepMinutes, maxPower }) => {
             x={x(h * 60)}
             y={plotHeight + 11}
             fontSize={9}
-            fill="var(--cui-secondary-color)"
+            fill="#aaa"
             textAnchor={h === 0 ? 'start' : h === 24 ? 'end' : 'middle'}
           >
             {h}:00
@@ -254,7 +289,10 @@ const CurveViewer = ({ points, stepMinutes, maxPower }) => {
         </g>
       ))}
       <g clipPath="url(#curve-viewer-clip)">
-        <path d={strokePath} fill="none" stroke="var(--cui-primary)" strokeWidth={2} />
+        {/* White, bold - not the theme primary color (AGENTS_TO_DO.md
+            2026-09-10 - "криву робимо білою жирною"), matching
+            ProgramDiagram's own curve line exactly. */}
+        <path d={strokePath} fill="none" stroke="#fff" strokeWidth={2} strokeOpacity={0.85} />
       </g>
     </svg>
   )
@@ -334,7 +372,9 @@ const EqualizerEditor = ({ points, stepMinutes, maxPower, onChange, onDragChange
   }
 
   return (
-    <div style={{ width: '100%', overflowX: 'auto', background: 'var(--cui-tertiary-bg)' }}>
+    // Black background matching CurveViewer/ProgramDiagram (AGENTS_TO_DO.md
+    // 2026-09-10).
+    <div style={{ width: '100%', overflowX: 'auto', background: '#000' }}>
       <svg
         ref={svgRef}
         viewBox={`0 0 ${naturalWidth} ${height + axisHeight}`}
@@ -347,18 +387,22 @@ const EqualizerEditor = ({ points, stepMinutes, maxPower, onChange, onDragChange
           return (
             <g key={p.minute}>
               {showLabel && (
-                <text x={bx} y={height + 12} fontSize={9} fill="var(--cui-secondary-color)">
+                <text x={bx} y={height + 12} fontSize={9} fill="#aaa">
                   {minuteToHHMM(p.minute)}
                 </text>
               )}
+              {/* Monochrome light bars, not the theme primary color
+                  (AGENTS_TO_DO.md 2026-09-10 - "в редакторі бігунки
+                  повинні бути теж монохромні світлі") - brighter while
+                  being dragged, same white the curve line itself uses. */}
               <rect
                 x={bx}
                 y={y(p.powerWatts)}
                 width={barWidth}
                 height={height - y(p.powerWatts)}
                 rx={2}
-                fill={dragIndex === i ? 'var(--cui-primary)' : 'var(--cui-primary)'}
-                fillOpacity={dragIndex === i ? 1 : 0.75}
+                fill="#fff"
+                fillOpacity={dragIndex === i ? 0.9 : 0.55}
                 style={{ pointerEvents: 'none' }}
               />
               <rect
@@ -546,7 +590,7 @@ const AquariumLightControlPowerCurvesTab = ({ process }) => {
     if (!draft) return null
     const totalWh = computeTotalWh(draft.points, draft.stepMinutes)
     return (
-      <div className="p-3 pt-2 pb-1">
+      <div className="py-1 px-2">
         <div className="mb-2 d-flex align-items-center gap-2">
           <CFormInput
             size="sm"
@@ -609,7 +653,7 @@ const AquariumLightControlPowerCurvesTab = ({ process }) => {
           />
         )}
 
-        <div className="d-flex justify-content-end align-items-center gap-3 mt-3">
+        <div className="d-flex justify-content-end align-items-center gap-3 mt-2 mb-1">
           {dragInfo?.id === id && (
             <span className="text-body-secondary small">
               Editing {minuteToHHMM(dragInfo.minute)}: <span style={{ fontWeight: 600 }}>{dragInfo.powerWatts.toFixed(1)}W</span>
@@ -638,7 +682,7 @@ const AquariumLightControlPowerCurvesTab = ({ process }) => {
   return (
     <div>
       {error && <CAlert color="danger">{error}</CAlert>}
-      <CTable responsive className="table-no-last-border">
+      <CTable responsive className="table-no-last-border mb-0">
         <CTableHead>
           <CTableRow>
             <CTableHeaderCell>Name</CTableHeaderCell>
