@@ -1,24 +1,62 @@
-import React, { useState } from 'react'
-import { CAlert, CBadge, CCol, CRow, CTab, CTabList, CTabs } from '@coreui/react'
+import React, { useEffect, useState } from 'react'
+import { CBadge, CCol, CRow, CTab, CTabList, CTabs } from '@coreui/react'
+import { request } from 'src/api/client'
 import { useProcessLiveState } from 'src/api/useLiveProcess'
 import AquariumLightControlTemplatesTab from './AquariumLightControlTemplatesTab'
+import AquariumLightControlPowerCurvesTab from './AquariumLightControlPowerCurvesTab'
+import AquariumLightControlProgramsTab from './AquariumLightControlProgramsTab'
 
 const TABS = [
   { key: 'control', label: 'Control' },
   { key: 'programs', label: 'Programs' },
-  { key: 'templates', label: 'Templates' },
+  { key: 'templates', label: 'Light Profiles' },
+  { key: 'power-curves', label: 'Power Curves' },
 ]
 
 // "1. Control" (Node Aquarium Light.txt) - mode/template/power totals,
 // live via the process's own metrics (plugins/aquarium-light-control/
 // process.ts's setMetrics call, same mechanism every other process
-// panel's own live numbers already use). No daily diagram here yet -
-// that needs the ADLT (Programs tab), which doesn't exist yet either;
-// this tab shows only what's actually computable today.
+// panel's own live numbers already use).
 const ControlTab = ({ process }) => {
   const live = useProcessLiveState(process.id)
   const metrics = live.metrics ?? process.metrics ?? {}
   const mode = metrics.mode ?? 'auto'
+  const mainChannels = process.config.mainChannels ?? []
+  const hasPlantChannels = mainChannels.some((c) => c.enabled && c.isPlant)
+
+  const [profiles, setProfiles] = useState(null)
+  useEffect(() => {
+    request('/light-templates').then(setProfiles)
+  }, [])
+
+  // "До візуалізації назви темплейту додаємо добову Вт/год" (AGENTS_TO_DO.md
+  // 2026-09-01 Light Program Editor roadmap step 10, the original spec's
+  // own example: "Active Plant with Siesta (180/432Wh)"). Well-defined
+  // here without needing a Power Curve - MANUAL mode holds a Light
+  // Profile's own `base_power_watts` constant indefinitely once
+  // selected (plugins/aquarium-light-control/process.ts's own MANUAL
+  // branch), so "if this ran all day" is just `base_power_watts * 24`,
+  // no curve integral needed (unlike the Power Curves tab's own dropped
+  // %Plant attempt, which genuinely had no "total" to work from).
+  const activeProfile = profiles?.find((p) => p.name === metrics.templateName)
+  let whSuffix = null
+  if (activeProfile) {
+    const totalWh = activeProfile.base_power_watts * 24
+    if (!hasPlantChannels) {
+      whSuffix = `(${totalWh.toFixed(0)}Wh)`
+    } else {
+      let plantSpectrum = 0
+      let totalSpectrum = 0
+      mainChannels.forEach((ch, i) => {
+        if (!ch.enabled) return
+        const s = activeProfile.channel_spectrum?.[i] ?? 0
+        totalSpectrum += s
+        if (ch.isPlant) plantSpectrum += s
+      })
+      const plantWh = totalSpectrum > 0 ? totalWh * (plantSpectrum / totalSpectrum) : 0
+      whSuffix = `(${plantWh.toFixed(0)} / ${totalWh.toFixed(0)}Wh)`
+    }
+  }
 
   return (
     <CRow className="g-4">
@@ -37,6 +75,7 @@ const ControlTab = ({ process }) => {
         <div style={{ fontSize: '1.5rem', fontWeight: 600, lineHeight: 1.6 }}>
           {metrics.templateName ?? (mode === 'manual' ? 'OFF' : '-')}
         </div>
+        {whSuffix && <div className="text-body-secondary small">{whSuffix}</div>}
       </CCol>
       <CCol xs="auto" className="text-center">
         <div className="text-body-secondary small">Plant power</div>
@@ -60,28 +99,14 @@ const ControlTab = ({ process }) => {
   )
 }
 
-// "2. Programs" (Node Aquarium Light.txt) - explicitly deferred by the
-// user ("Систему роботи і редагування імітації світлового дня будемо
-// робити окремою таскою, на початок - встанови якусь заглушку") - a
-// placeholder, not built. AUTO mode holds every main channel at 0W
-// until this exists (plugins/aquarium-light-control/process.ts's own
-// Scope note).
-const ProgramsTab = () => (
-  <CAlert color="info" className="mb-0">
-    Daily light program editor (ADLT) - not built yet, deliberately deferred. AUTO mode currently
-    holds every main channel at 0W. Use Manual mode (the panel's own Button 2, or a direct device
-    override) to apply a Template in the meantime.
-  </CAlert>
-)
-
 /**
  * Expandable-row detail for the "aquarium-light-control" process kind
  * (`Node Aquarium Light.txt`/`Node Aquarium Light Control Panel.txt`,
- * AGENTS_TO_DO.md 2026-08-23) - three tabs matching the spec's own
- * numbered structure (Control/Programs/Templates), same `CTabs`/
- * `CTabList` + conditionally-rendered content pattern LogsList.jsx
- * already uses (not `CTabContent`/`CTabPanel`, so an inactive tab
- * doesn't keep fetching).
+ * AGENTS_TO_DO.md 2026-08-23, 2026-09-01 Light Program Editor roadmap
+ * for the "Light Profiles"/"Power Curves" rename+addition) - same
+ * `CTabs`/`CTabList` + conditionally-rendered content pattern
+ * LogsList.jsx already uses (not `CTabContent`/`CTabPanel`, so an
+ * inactive tab doesn't keep fetching).
  *
  * This process kind's own *runner* lives in a target project's own
  * plugins/aquarium-light-control/process.ts (not nexus-edge core) -
@@ -102,8 +127,9 @@ const AquariumLightControlPanel = ({ process }) => {
         </CTabList>
       </CTabs>
       {activeTab === 'control' && <ControlTab process={process} />}
-      {activeTab === 'programs' && <ProgramsTab />}
+      {activeTab === 'programs' && <AquariumLightControlProgramsTab process={process} />}
       {activeTab === 'templates' && <AquariumLightControlTemplatesTab process={process} />}
+      {activeTab === 'power-curves' && <AquariumLightControlPowerCurvesTab process={process} />}
     </div>
   )
 }

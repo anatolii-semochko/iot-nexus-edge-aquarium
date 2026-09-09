@@ -13,10 +13,13 @@ import {
 import { request } from 'src/api/client'
 import NumericStepper from 'src/views/devices/NumericStepper'
 
-// "3. Templates" (Node Aquarium Light.txt) - CRUD, one default (never
+// "Light Profiles" tab (renamed from "Templates" 2026-09-01, Node
+// Aquarium Light.txt's original item 3) - CRUD, one default (never
 // deletable, others always deletable as long as it isn't the last one -
 // both guarded server-side, this project's own plugins/aquarium-light-
-// control/api.ts). Calls `request()` directly (nexus-edge core's own
+// control/api.ts). `icon` is a free-text, optional field (emoji or short
+// glyph, nullable) - purely decorative, no meaning to the process itself.
+// Calls `request()` directly (nexus-edge core's own
 // `api` object has no light-template methods - this is this project's
 // own private route, not a shared one). The 8 linear
 // sliders are the main channels' own spectrum ratios (0-100%) - channel
@@ -27,6 +30,7 @@ import NumericStepper from 'src/views/devices/NumericStepper'
 const AquariumLightControlTemplatesTab = ({ process }) => {
   const mainChannels = process.config.mainChannels ?? []
   const [templates, setTemplates] = useState(null)
+  const [programs, setPrograms] = useState(null)
   const [error, setError] = useState(null)
   const [editingId, setEditingId] = useState(null)
   const [draft, setDraft] = useState(null)
@@ -39,12 +43,27 @@ const AquariumLightControlTemplatesTab = ({ process }) => {
 
   useEffect(() => {
     reload()
+    request('/light-programs').then(setPrograms)
   }, [])
+
+  // "Delete-кнопка просто disabled з тултипом (чому)" (AGENTS_TO_DO.md
+  // delete-protection Q&A) - the API already 409s on all three of these
+  // (api.ts's own guards), this is the proactive UI half: figure out
+  // and show WHY before the user even clicks, instead of a reactive
+  // error after a failed attempt.
+  const deleteBlockReason = (t) => {
+    if (t.is_default) return "Cannot delete the default profile - set a different default first"
+    if (templates.length <= 1) return "Cannot delete the last remaining profile"
+    const usedBy = programs?.find((p) => p.periods.some((period) => period.lightProfileId === t.id))
+    if (usedBy) return `Used by Program "${usedBy.name}" - remove it from that period first`
+    return null
+  }
 
   const startEdit = (template) => {
     setEditingId(template.id)
     setDraft({
       name: template.name,
+      icon: template.icon ?? '',
       basePowerWatts: template.base_power_watts,
       channelSpectrum: mainChannels.map((_, i) => template.channel_spectrum?.[i] ?? 0),
     })
@@ -54,6 +73,7 @@ const AquariumLightControlTemplatesTab = ({ process }) => {
     setEditingId('new')
     setDraft({
       name: '',
+      icon: '',
       basePowerWatts: 0,
       channelSpectrum: mainChannels.map(() => 0),
     })
@@ -112,7 +132,7 @@ const AquariumLightControlTemplatesTab = ({ process }) => {
     }
   }
 
-  if (!templates) return <CSpinner size="sm" />
+  if (!templates || !programs) return <CSpinner size="sm" />
 
   return (
     <div>
@@ -129,6 +149,7 @@ const AquariumLightControlTemplatesTab = ({ process }) => {
                 onClick={() => startEdit(t)}
               >
                 <span>
+                  {t.icon && <span className="me-2">{t.icon}</span>}
                   {t.name}
                   {t.is_default && (
                     <span className="text-body-secondary small ms-2">(default)</span>
@@ -151,13 +172,25 @@ const AquariumLightControlTemplatesTab = ({ process }) => {
         <CCol md={7}>
           {draft && (
             <div>
-              <div className="mb-2">
-                <div className="text-body-secondary small">Name</div>
-                <CFormInput
-                  size="sm"
-                  value={draft.name}
-                  onChange={(e) => setDraft({ ...draft, name: e.target.value })}
-                />
+              <div className="mb-2 d-flex gap-2">
+                <div className="flex-grow-1">
+                  <div className="text-body-secondary small">Name</div>
+                  <CFormInput
+                    size="sm"
+                    value={draft.name}
+                    onChange={(e) => setDraft({ ...draft, name: e.target.value })}
+                  />
+                </div>
+                <div>
+                  <div className="text-body-secondary small">Icon</div>
+                  <CFormInput
+                    size="sm"
+                    style={{ width: '4rem' }}
+                    value={draft.icon}
+                    placeholder="-"
+                    onChange={(e) => setDraft({ ...draft, icon: e.target.value })}
+                  />
+                </div>
               </div>
               <div className="mb-3">
                 <div className="text-body-secondary small">Base power</div>
@@ -217,7 +250,8 @@ const AquariumLightControlTemplatesTab = ({ process }) => {
                       size="sm"
                       variant="outline"
                       color="danger"
-                      disabled={busy}
+                      disabled={busy || Boolean(deleteBlockReason(templates.find((t) => t.id === editingId)))}
+                      title={deleteBlockReason(templates.find((t) => t.id === editingId)) ?? undefined}
                       onClick={() => remove(editingId)}
                     >
                       Delete
