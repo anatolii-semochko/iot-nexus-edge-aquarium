@@ -375,3 +375,47 @@ auto-revert back to Auto fired on its own several minutes later - the
 AGENTS_TO_DO.md thread's own after-the-fact addition to the spec,
 confirmed live, not just coded. No physical hardware exists yet, same as
 the other two nodes above.
+
+**aquarium-light-simulation** (2026-08-29, nexus-edge core's own
+`AGENTS.md` section 72 for the generic Simulation-process mechanism this
+is the first real consumer of) - `plugins/aquarium-light-simulation/
+process.ts`, one process ramping all 8 main channels' simulated `light-
+power-actual` toward their own `light-power-target` (PT4115-style soft
+start, `config.rampWattsPerSecond` default 8 - chosen so a full 0→20W
+ramp finishes inside `aquarium-light-control`'s own
+`powerErrorGraceSeconds` window, or that process's own tolerance check
+would false-positive against a target change this one hasn't caught up
+to yet). `migrations/005_seed_aquarium_light_simulation.sql` seeds the
+one `processes` row (`type='simulation'`); `006_fix_light_simulation_
+actions.sql` is a fixup for an empty `actions` array in an already-
+seeded row from before `ProcessesTable.jsx`'s ON/OFF switch requirement
+was understood (`migrate-extra` has no applied-file tracking, so a
+seed-migration bug needs a follow-up migration, not just editing the
+first one). `ui/AquariumLightSimulationPanel.jsx` is the Simulator-page
+detail panel (ramp rate + all 8 channels' live target/actual/converged-
+or-ramping badge); `ui/AquariumLightSimulationSettingsSection.jsx` is
+its Settings-popup config form (ramp rate only).
+
+**Target-range validation** (2026-08-30) - the runner now rejects a
+target value outside the target device's own `capabilities.min/max`
+(e.g. a manual override of -1W or above the configured 20W max) with
+the same `setCritical`/`syncMessages` error-cast every other invalid-
+input case here already uses, instead of ramping toward it anyway.
+
+**D-Bus host Shutdown/Restart** (2026-08-30, core's own `AGENTS.md`
+section 75 for the full mechanism) - this project's own `docker-
+compose.yml` mounts `/run/dbus/system_bus_socket` into the `api`
+service and sets `security_opt: [apparmor:unconfined]` on it (Docker's
+own default AppArmor profile otherwise blocks any D-Bus call from a
+container at all, confirmed live via the kernel audit log - not
+optional, not aquarium-specific, but this is the compose file that
+actually needs it). `SHUTDOWN_ENABLE`/`RESTART_ENABLE` both default
+`false` in `.env.example`, same as core's own.
+
+**Library entries for this project's own private process kinds**
+(2026-08-30, core's own `AGENTS.md` section 74) - `plugins/processes/
+{aquarium-light-control,aquarium-light-simulation,control-node,
+weather-control}/library.json`, one per private process kind this
+project registers, so the Type-column deep link on the Processes page
+resolves for all four instead of 404ing (they had never had a Library
+entry of any kind before this).
