@@ -2680,3 +2680,88 @@ passing, unrelated to this change: the "test" program's own assigned
 curve ("Custom Day") now holds real 1min/1440-point data instead of
 its previously-empty state - not something this session touched, left
 untouched pending the user's own investigation.
+
+**Added a Smooth/Raw selector before Step, controlling both the band's
+own color computation and the red curve line's rendering**
+(2026-09-10) - "Чи можемо ми в цій формі перед селектором кроку
+додати ще один селектор згладжувати/не згладжувати. Має
+використовуватися при побудові робочої таблиці похвилинних
+поканальних рівнів потужності і для візуалізації червоної лінії в
+програмі (згладжена/не згладжена)." Scoped to `ProgramDiagram` only
+(the Programs tab's own big diagram) - not `AquariumProgramPreview`'s
+row-level thumbnail, since the request was framed around "цій формі"
+(this form, i.e. the Name/Curve/Smooth/Step/Zoom row that only exists
+in the expanded editor) and not the row preview; also not Power
+Curves' own `CurveViewer`, same reasoning.
+"Smooth" (the new default, matching current/prior behavior exactly)
+keeps the existing quadratic-bezier-through-midpoints curve and the
+existing SVG `<linearGradient>` band untouched. "Raw" is new:
+1. The curve line and its under-fill switch to a literal staircase
+   through the curve's own step-function data (`rawStrokePath`/
+   `rawFillPath`, computed alongside the existing smoothed
+   `strokePath`/`fillPath` and selected via `displayStrokePath`/
+   `displayFillPath = smooth ? ... : raw...`) - each point holds its
+   own value flat across its own `[minute, minute + step)` cell, with a
+   vertical riser at each cell boundary into the next point's own
+   value. Same "0W is a genuine gap" rule as the smoothed stroke, but
+   simpler to express: a straight line can't overshoot the way a
+   bezier through a discontinuity can, so the raw fill needs no zero-
+   anchor special-casing at all (`y(0)` already sits exactly on the
+   baseline).
+2. The color band switches from the existing gradient (`gradientStops`,
+   one stop per cell center, SVG interpolates linearly between
+   adjacent stops) to hard-edged blocks - one flat `<rect>` per cell,
+   using the SAME per-cell color (`channelWattsAtCell`/`mixCellColor`,
+   refactored into a shared `cellColors` array so both rendering paths
+   read from one computation) - matching this diagram's own documented
+   PRE-gradient history (see this component's own top-of-file comment:
+   "an earlier round rendered one flat-filled rect per cell instead").
+Deliberately NOT touched: `computeProgramMetrics` (the Plant/Total Wh
+figures) - it already reads each curve point's own raw value summed
+over its own cell duration, an exact, resolution-correct energy
+calculation regardless of smoothing; the request named the color
+table and the curve line specifically, not the Wh metrics, and a
+"smoothed energy integral" would need real numerical integration of
+the bezier curve for uncertain practical benefit.
+Storage: `smooth` lives in `drafts[id]` next to `stepMinutes`/`zoom` -
+same UI-only-field-stripped-before-save pattern (`emptyDraft`/
+`draftFromRow` default it to `true`, `save()`'s destructure excludes
+it). The selector is a plain two-option `<CFormSelect>` ("Smooth"/
+"Raw"), same `size="sm"`/`style={{width:'auto'}}` styling as Step/
+Zoom, placed between the Power Curve dropdown and Step per the
+request's own "перед селектором кроку" (before the Step selector).
+Live-verified: "Raw" mode shows a clean staircase curve (verified via
+zoomed screenshot - crisp horizontal treads and vertical risers, fill
+following the same shape) and hard-edged single-color blocks in the
+band (zoomed screenshot showing sharp cell boundaries, no blending);
+a genuine 0W stretch still shows no line/fill at all, matching the
+smoothed version's own established behavior; switching back to
+"Smooth" reverts cleanly to the original gradient/bezier look. No
+console errors after a full reload; nothing was edited or saved
+(fresh `/light-programs` fetch confirms "Default"'s periods still
+match the seeded baseline).
+
+**Fixed Raw mode's staircase stroke missing its own rising/falling
+edges at the start and end of a lit period** (2026-09-10) - "Немає
+бокових вертикальних ліній на початку і кінці освітленого періоду.
+Тих, які до нуля дотикаються. Всередині я їх бачу." Root cause:
+`rawStrokePath`'s own run-tracking used a bare `M startX,py` to begin
+a new lit run - that MOVES the pen without drawing anything, so the
+riser from the 0W baseline up to the run's own first value never
+rendered, and symmetrically the run just stopped with no closing
+segment back down to baseline when it ended (either hitting a 0W cell
+or the end of the day). The INTERNAL risers between two consecutive
+non-zero cells rendered fine already, since those use an explicit `L`
+- only the two edges actually touching 0W were invisible, exactly
+matching the report. The fill never had this bug - it already routes
+every 0W cell through `y(0)` (the baseline) unconditionally, so its
+own edge at a transition was already a plain vertical line. Fixed by
+replacing the opening `M` with `M startX,${plotHeight} L
+startX,${py}` (explicit riser from baseline) and adding a matching
+closing `L startX,${plotHeight}` when a run ends (on hitting a 0W
+cell, or after the loop if the day itself ends mid-run). Live-
+verified via zoomed screenshots of all three lit humps in "Default"'s
+own Raw-mode diagram - every rising and falling edge now shows a
+clean vertical line touching the zero baseline, matching the internal
+risers' own look exactly. No console errors after a full reload;
+nothing was edited or saved.

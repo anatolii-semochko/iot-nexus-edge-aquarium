@@ -361,7 +361,7 @@ const computeProgramMetrics = (periods, curve, mainChannels, profilesById) => {
 // закінчуватися зверху ДО ГРАДАЦІЇ") rather than running through the
 // gradient band, so the band stays a clean, uninterrupted color area
 // against the black background.
-const ProgramDiagram = ({ periods, curve, mainChannels, profilesById, hoveredIndex, zoom }) => {
+const ProgramDiagram = ({ periods, curve, mainChannels, profilesById, hoveredIndex, zoom, smooth }) => {
   // Derived fresh from the live `periods` prop every render, not a
   // snapshot taken at hover time - `periods[i]`'s own `start`/`end` can
   // change afterward (the -/+ buttons or typing a new time) while the
@@ -574,6 +574,57 @@ const ProgramDiagram = ({ periods, curve, mainChannels, profilesById, hoveredInd
   fillPath += ` L ${curveCoords[curveCoords.length - 1][0]},${curveCoords[curveCoords.length - 1][1]}`
   fillPath += ` L ${width},${plotHeight} L 0,${plotHeight} Z`
 
+  // Raw (unsmoothed) alternative to the two paths above - a literal
+  // staircase through the curve's own step-function data, no bezier
+  // curvature at all (AGENTS_TO_DO.md 2026-09-10 - "додати ще один
+  // селектор згладжувати/не згладжувати... для візуалізації червоної
+  // лінії в програмі (згладжена/не згладжена)"). Each point holds its
+  // own value flat across its own cell (`[minute, minute + step)`), with
+  // a vertical riser at the cell boundary into the next point's own
+  // value - the plain step-function reading `resampleToGrid` already
+  // treats this data as elsewhere in this project, just drawn instead
+  // of resampled. Same "0W is a genuine gap" rule as the smoothed
+  // stroke, but simpler to express here: a straight line can't overshoot
+  // the way a bezier through a discontinuity can, so the raw fill needs
+  // no zero-anchor special-casing at all - `y(0)` already sits exactly
+  // on the baseline.
+  //
+  // The stroke ALSO needs an explicit vertical riser down to the
+  // baseline at the start and end of every lit run, not just between
+  // its own internal steps - a bare `M` at the run's first point jumps
+  // the pen there without drawing anything, so the rising/falling edges
+  // (where the run actually touches 0W) were invisible even though the
+  // internal risers between two non-zero steps rendered fine
+  // (AGENTS_TO_DO.md 2026-09-10 - "Немає бокових вертикальних ліній на
+  // початку і кінці освітленого періоду... всередині я їх бачу"). The
+  // fill never had this problem - it already routes through `y(0)` (the
+  // baseline) for every 0W cell, so its own edge is already a plain
+  // vertical line at each transition.
+  let rawStrokePath = ''
+  let rawFillPath = `M 0,${plotHeight}`
+  let rawRunOpen = false
+  sortedPoints.forEach((p) => {
+    const startX = x(p.minute)
+    const endX = x(p.minute + curve.step_minutes)
+    const py = y(p.powerWatts)
+    rawFillPath += ` L ${startX},${py} L ${endX},${py}`
+    if (p.powerWatts === 0) {
+      if (rawRunOpen) {
+        rawStrokePath += ` L ${startX},${plotHeight}`
+        rawRunOpen = false
+      }
+      return
+    }
+    rawStrokePath += rawRunOpen ? ` L ${startX},${py}` : ` M ${startX},${plotHeight} L ${startX},${py}`
+    rawStrokePath += ` L ${endX},${py}`
+    rawRunOpen = true
+  })
+  if (rawRunOpen) rawStrokePath += ` L ${width},${plotHeight}`
+  rawFillPath += ` L ${width},${plotHeight} Z`
+
+  const displayStrokePath = smooth ? strokePath : rawStrokePath
+  const displayFillPath = smooth ? fillPath : rawFillPath
+
   const sortedPeriods = [...periods].sort((a, b) => a.start - b.start)
 
   // Major landmarks (quarter-day boundaries) always show, regardless of
@@ -601,19 +652,29 @@ const ProgramDiagram = ({ periods, curve, mainChannels, profilesById, hoveredInd
   // its end.
   const formatAxisLabel = (m) => (m === MINUTES_PER_DAY ? '24:00' : minuteToHHMM(m))
 
-  // One gradient stop per grid cell, anchored at the cell's own center
-  // minute (the same anchor point the curve line's own smoothing uses
-  // above) - SVG interpolates linearly between adjacent stops in RGB
-  // space, so the band now reads as a continuous color transition
-  // across the day instead of visibly stepping at every cell boundary.
-  const gradientStops = sortedPoints.map((p) => {
+  // One solid color per grid cell - `smooth` decides only how these get
+  // PAINTED (blended into a continuous gradient, or left as hard-edged
+  // blocks), never how they're COMPUTED: same `channelWattsAtCell`/
+  // `mixCellColor` call this diagram already used before the smoothing
+  // toggle existed (AGENTS_TO_DO.md 2026-09-10 - "ще один селектор
+  // згладжувати/не згладжувати... для побудови робочої таблиці
+  // похвилинних поканальних рівнів потужності").
+  const cellColors = sortedPoints.map((p) => {
     const period = periodAtMinute(sortedPeriods, p.minute)
     const watts = channelWattsAtCell(period, profilesById, mainChannels, p.powerWatts)
-    return {
-      offset: Math.min(Math.max((p.minute + curve.step_minutes / 2) / MINUTES_PER_DAY, 0), 1),
-      color: mixCellColor(watts, mainChannels),
-    }
+    return { minute: p.minute, color: mixCellColor(watts, mainChannels) }
   })
+  // SVG interpolates linearly between adjacent stops in RGB space, so
+  // the band reads as a continuous color transition across the day
+  // instead of visibly stepping at every cell boundary - only built
+  // (and only rendered, below) when `smooth`; unsmoothed mode paints
+  // `cellColors` as hard-edged blocks instead, one flat `<rect>` per
+  // cell, matching this diagram's own pre-gradient history (see this
+  // component's own top-of-file doc comment).
+  const gradientStops = cellColors.map((c) => ({
+    offset: Math.min(Math.max((c.minute + curve.step_minutes / 2) / MINUTES_PER_DAY, 0), 1),
+    color: c.color,
+  }))
 
   // Period-boundary line width and the grid/curve stroke widths and
   // font sizes below are all `* pxPerUnit`, never `* zoom` - zoom only
@@ -631,11 +692,13 @@ const ProgramDiagram = ({ periods, curve, mainChannels, profilesById, hoveredInd
         style={{ background: '#000', display: 'block' }}
       >
         <defs>
-          <linearGradient id={gradientId} x1="0" x2="1" y1="0" y2="0">
-            {gradientStops.map((s, i) => (
-              <stop key={i} offset={s.offset} stopColor={s.color} />
-            ))}
-          </linearGradient>
+          {smooth && (
+            <linearGradient id={gradientId} x1="0" x2="1" y1="0" y2="0">
+              {gradientStops.map((s, i) => (
+                <stop key={i} offset={s.offset} stopColor={s.color} />
+              ))}
+            </linearGradient>
+          )}
           <clipPath id={clipId}>
             <rect x={0} y={curveTop} width={width} height={curveHeight} />
           </clipPath>
@@ -645,8 +708,23 @@ const ProgramDiagram = ({ periods, curve, mainChannels, profilesById, hoveredInd
             so `bandGap` stays a pure LAYOUT spacing (how far below the
             band the curve line starts) without leaving a visible black
             seam between the two (AGENTS_TO_DO.md 2026-09-08 - "чорний
-            зазор між градацією кольорів і графіком"). */}
-        <rect x={0} y={0} width={width} height={curveTop} fill={`url(#${gradientId})`} />
+            зазор між градацією кольорів і графіком"). Unsmoothed mode
+            paints the same per-cell colors as hard-edged blocks instead
+            of blending them through a gradient. */}
+        {smooth ? (
+          <rect x={0} y={0} width={width} height={curveTop} fill={`url(#${gradientId})`} />
+        ) : (
+          cellColors.map((c) => (
+            <rect
+              key={c.minute}
+              x={x(c.minute)}
+              y={0}
+              width={x(c.minute + curve.step_minutes) - x(c.minute)}
+              height={curveTop}
+              fill={c.color}
+            />
+          ))
+        )}
         {/* Divider between the color band and the curve area, same
             style as the zero baseline below (AGENTS_TO_DO.md 2026-09-09
             - "додай роздільну лінію між цими блоками, як на 0"). */}
@@ -724,8 +802,8 @@ const ProgramDiagram = ({ periods, curve, mainChannels, profilesById, hoveredInd
           />
         ))}
         <g clipPath={`url(#${clipId})`}>
-          <path d={fillPath} fill="#fff" fillOpacity={0.15} stroke="none" />
-          <path d={strokePath} fill="none" stroke="red" strokeWidth={2 * pxPerUnit} strokeOpacity={0.85} />
+          <path d={displayFillPath} fill="#fff" fillOpacity={0.15} stroke="none" />
+          <path d={displayStrokePath} fill="none" stroke="red" strokeWidth={2 * pxPerUnit} strokeOpacity={0.85} />
         </g>
         {/* Hovering a period row below highlights its own stretch of the
             diagram - "замалювати жовтим напівпрозорим кольором блок,
@@ -754,6 +832,7 @@ const emptyDraft = (curves) => ({
   powerCurveId: curves?.[0]?.id ?? null,
   stepMinutes: curves?.[0]?.step_minutes ?? 30,
   zoom: 1,
+  smooth: true,
   periods: [{ start: 0, end: 1440, lightProfileId: null }],
 })
 
@@ -763,6 +842,7 @@ const draftFromRow = (p, curves) => ({
   powerCurveId: p.power_curve_id,
   stepMinutes: curves.find((c) => c.id === p.power_curve_id)?.step_minutes ?? 30,
   zoom: 1,
+  smooth: true,
   periods: [...p.periods].sort((a, b) => a.start - b.start),
 })
 
@@ -859,7 +939,7 @@ const AquariumLightControlProgramsTab = ({ process }) => {
   const save = async (id) => {
     setBusyId(id)
     setError(null)
-    const { stepMinutes, zoom, ...body } = drafts[id]
+    const { stepMinutes, zoom, smooth, ...body } = drafts[id]
     try {
       if (id === 'new') {
         await request('/light-programs', { method: 'POST', body: JSON.stringify(body) })
@@ -1074,6 +1154,16 @@ const AquariumLightControlProgramsTab = ({ process }) => {
               <CFormSelect
                 size="sm"
                 style={{ width: 'auto' }}
+                title="Diagram/table smoothing"
+                value={draft.smooth ? '1' : '0'}
+                onChange={(e) => updateDraft(id, { smooth: e.target.value === '1' })}
+              >
+                <option value="1">Smooth</option>
+                <option value="0">Raw</option>
+              </CFormSelect>
+              <CFormSelect
+                size="sm"
+                style={{ width: 'auto' }}
                 value={draft.stepMinutes}
                 onChange={(e) => updateDraft(id, { stepMinutes: Number(e.target.value) })}
               >
@@ -1115,6 +1205,7 @@ const AquariumLightControlProgramsTab = ({ process }) => {
             profilesById={profilesById}
             hoveredIndex={hoveredPeriod?.id === id ? hoveredPeriod.index : null}
             zoom={draft.zoom}
+            smooth={draft.smooth}
           />
         )}
 
