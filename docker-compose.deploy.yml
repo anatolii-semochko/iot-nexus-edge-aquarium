@@ -1,0 +1,50 @@
+# Cloud build -> deploy on Pi (AGENTS_TO_DO.md, 2026-08-27). Overlay for
+# docker-compose.yml/docker-compose.edgex.yml that points the 5
+# CI-built services at their GHCR images instead of a local `build:`
+# (compose keeps both `build:` and `image:` once merged - `pull`/`up -d`
+# use the image, `build` only runs if you explicitly ask for it, so this
+# doesn't disturb the normal local-dev workflow in the other two files).
+#
+# Manual deploy, run on the Pi itself over SSH (no automation yet - see
+# AGENTS_TO_DO.md's own note on why):
+#
+#   export CORE_DEPLOY_TAG=feature-development-2   # nexus-edge's own branch tag
+#   export UI_DEPLOY_TAG=feat-development-2        # this repo's own branch tag
+#   docker compose -f docker-compose.yml -f docker-compose.edgex.yml -f docker-compose.deploy.yml \
+#     pull api orchestrator ui messaging-gateway device-service
+#   docker compose -f docker-compose.yml -f docker-compose.edgex.yml -f docker-compose.deploy.yml \
+#     up -d api orchestrator ui messaging-gateway device-service
+#
+# TWO separate tag vars, not one - nexus-edge and nexus-edge-aquarium's
+# own branch NAMES don't have to match (confirmed live 2026-08-27:
+# "feature/development-2" vs "feat/development-2"), so their pushed
+# image tags don't either. CORE_DEPLOY_TAG covers the 4 images built by
+# nexus-edge's own workflow (api/orchestrator/device-service/
+# messaging-gateway - all project-agnostic, same image regardless of
+# which target project deploys them); UI_DEPLOY_TAG covers the one
+# image built by this repo's own workflow. Each is a branch name with
+# `/` replaced by `-` (e.g. `feature/development-2` ->
+# `feature-development-2`), or a `<branch>-<sha>` tag for an exact
+# rollback - must match a tag actually pushed by the respective
+# workflow.
+
+services:
+  api:
+    build: !reset null
+    image: ghcr.io/${GHCR_OWNER}/nexus-edge-api:${CORE_DEPLOY_TAG}
+
+  orchestrator:
+    build: !reset null
+    image: ghcr.io/${GHCR_OWNER}/nexus-edge-orchestrator:${CORE_DEPLOY_TAG}
+
+  messaging-gateway:
+    build: !reset null
+    image: ghcr.io/${GHCR_OWNER}/nexus-edge-messaging-gateway:${CORE_DEPLOY_TAG}
+
+  ui:
+    build: !reset null
+    image: ghcr.io/${GHCR_OWNER}/nexus-edge-aquarium-ui:${UI_DEPLOY_TAG}
+
+  device-service:
+    build: !reset null
+    image: ghcr.io/${GHCR_OWNER}/nexus-edge-device-service:${CORE_DEPLOY_TAG}

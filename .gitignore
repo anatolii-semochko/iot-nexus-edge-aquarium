@@ -2,6 +2,12 @@
 .idea/
 .claude/
 
+# Local dev Makefile - each dev's own working copy, not shared (the
+# committed one is Makefile.dist, adapted for production/Pi deploy -
+# AGENTS_TO_DO.md 2026-08-27). Untracked via `git rm --cached` when this
+# line was added - see that commit for the file as it stood then.
+/Makefile
+
 # dependencies
 node_modules/
 .pnpm-store/
