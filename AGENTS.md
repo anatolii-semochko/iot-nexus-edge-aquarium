@@ -2185,3 +2185,139 @@ an earlier round's own interactive Up/Down-button testing that a
 pointed at an earlier session). Restored via a direct `PATCH
 /light-programs/1` back to the original values, confirmed via a fresh
 fetch. No console errors after the fix.
+
+**Program diagram round 5: band/curve divider, centered "00:00",
+borderless periods table** (2026-09-09) - three small `ProgramDiagram`/
+period-table fixes:
+1. Added a divider line between the color band and the curve area,
+   same style/opacity as the existing zero baseline (`stroke="var(
+   --cui-border-color, #444)"`, `strokeWidth={1}`, `strokeOpacity=
+   {0.3}`) - "додай роздільну лінію між цими блоками, як на 0". Drawn
+   at `y1=y2=curveTop`, spanning the full width, right after the band
+   rect and before the zero baseline in source order.
+2. The fixed first period's `00:00` label is now horizontally centered
+   in its own cell (`d-block text-center` on the span) - previously
+   left-aligned like every other cell's text, inconsistent with the
+   editable rows' own `-`/time-input/`+` group which visually centers
+   itself in the column.
+3. Removed all borders between rows in both period mini-tables -
+   swapped the `table-no-last-border` utility class (which only ever
+   addressed the double-border at the very BOTTOM of a table) for
+   CoreUI's own `borderless` prop (`<CTable borderless>`, a real
+   Bootstrap `.table-borderless` toggle already used elsewhere in this
+   codebase - `DevicesList.jsx`'s own reading-data tables, `Service
+   .jsx`) - removes every row-to-row divider outright, a strictly
+   stronger version of what the utility class was doing here, so no
+   need to keep both.
+Live-verified all three in the browser: the divider renders identically
+styled to the zero baseline in a zoomed screenshot; "00:00" sits
+centered under its column header; the periods table shows continuous
+rows with no dividing lines. No console errors, no data mutated.
+
+**Hour labels changed to white for contrast** (2026-09-09) - the
+minor/major hour labels at the bottom of `ProgramDiagram` used `var(
+--cui-secondary-color, #aaa)`, a muted gray that reads poorly against
+the diagram's own fixed black background ("часові лейбли... погано
+видно через низьку контрастність"). Switched both to plain `#fff` -
+this diagram's background is always black regardless of theme (unlike
+most of this app's own text, which needs a theme-aware CSS variable),
+so a hardcoded white is the right, permanent choice here, matching the
+curve line's own plain `#fff` stroke already used a few lines away.
+Live-verified via a zoomed screenshot - labels are now crisp and
+legible. No console errors, no data mutated.
+
+**Compacted the Name/Curve/Step/Description form above the diagram
+into a 2x2 layout** (2026-09-09) - "форма над діаграмою... в два блоки
+поруч і в два рядки. Щоби висота блоків однакова була": left column
+stacks `Name` (row 1) over the `Power Curve`/`Step` selector pair
+(row 2, unchanged from before); right column is the `Description`
+textarea, now spanning the SAME total height as the stacked left
+column instead of a fixed 2-row textarea below both. Pure CSS
+equal-height-columns technique, no JS measurement: the outer `d-flex`
+row's default `align-items: stretch` already makes every direct flex
+child match the row's own cross-axis size (determined by its tallest
+child, i.e. the left column's own intrinsic height), so the textarea
+only needs `style={{ height: '100%', resize: 'none' }}` to fill that
+same height exactly. `resize: 'none'` keeps the user from dragging it
+taller than its own column, which would break the visual symmetry the
+whole point of this layout. Dropped the standalone "Step:" text label
+in the process - the selector's own selected value ("15 min" etc.) is
+already self-explanatory without a prefix, same as the Power Curve
+selector never had a "Curve:" label either, and dropping it saves
+horizontal space toward the compactness goal. Live-verified in the
+browser: Name/selector column and Description column render at
+visibly identical heights in a zoomed screenshot; typed into the
+textarea to confirm it still accepts input and doesn't grow past its
+own column's height. Cancelled the test edit, confirmed via a fresh
+`/light-programs` fetch that nothing persisted. No console errors.
+
+**Period start-time input: 24h text field, hold-to-repeat +/-, live
+hover-highlight recalculation** (2026-09-10) - three fixes to editable
+period rows in `AquariumLightControlProgramsTab.jsx`:
+1. Replaced the native `<input type="time">` for a period's Start time
+   with a plain validated text input (`PeriodStartInput`, new
+   component). The native picker's displayed format (12h AM/PM vs 24h)
+   follows the BROWSER's own UI locale, not the page's or even the
+   element's own `lang` attribute - confirmed live that `lang="uk-UA"`
+   had no effect. Since there's no portable way to force a native time
+   picker's format regardless of locale, this field now guarantees the
+   exact `HH:MM` display everywhere: local edit-buffer state while
+   typing, committed on blur/Enter via a `/^([01]\d|2[0-3]):([0-5]\d)$/`
+   regex (invalid text reverts to the live value), same
+   editable-mode-with-commit pattern as core's `NumericStepper.jsx`.
+2. Added press-and-hold auto-repeat to the `-`/`+` step buttons, exact
+   convention as core's own `NumericStepper.jsx`: a quick click steps
+   once; holding past `HOLD_DELAY_MS` (1000ms) starts auto-repeating
+   every `REPEAT_INTERVAL_MS` (50ms) until released
+   (`pointerup`/`pointerleave`, plus window-level `pointerup`/
+   `pointercancel` listeners for drags that release off-element). A
+   `runningMinuteRef` accumulator is required (not optional) because the
+   `setInterval` callback is created once per hold and closes over
+   whatever `minute` was at that instant - each tick reads/writes the
+   ref so repeated steps accumulate correctly instead of recomputing
+   "one step past the original value" every tick. A `didAutoRepeatRef`
+   flag suppresses the trailing native `click` that follows `pointerup`
+   after an auto-repeat run, so it doesn't double-step.
+3. Fixed: editing a period's time via these buttons while hovering its
+   row didn't recalculate the diagram's yellow highlight
+   ("відмічений жовтим... не перераховується автоматично"). Root cause:
+   `hoveredPeriod` state stored a `{id, start, end}` SNAPSHOT taken at
+   `onMouseEnter` time; editing afterward (without the mouse leaving the
+   row, so `onMouseEnter` never refired) left the highlight showing the
+   old boundaries. Fixed by storing `{id, index}` instead and having
+   `ProgramDiagram` (renamed prop `hoveredPeriod` -> `hoveredIndex`)
+   derive `periods[hoveredIndex]` fresh every render, always in sync
+   with the current draft `periods` array regardless of what triggered
+   the change - same "store identity, derive value" fix pattern as
+   other stale-snapshot bugs in this file.
+`PeriodStartInput` is its own top-level component (not inline JSX in
+`renderPeriodRow`) because `renderPeriodRow` is a plain closure called
+per-row inside `.map()`, not a component - hooks can't live directly
+inside it (Rules of Hooks), same reasoning that put `hoveredPeriod`
+state on the top-level `AquariumLightControlProgramsTab` earlier.
+Live-verified all three: zoomed screenshot confirms clean `08:45`/
+`17:00`-style labels with no AM/PM anywhere; sampled `input.value`
+every 200ms through a simulated 2-second hold confirmed progressive
+auto-repeat climbing until it correctly plateaued at a neighbor-period
+clamp; dispatched a real `mouseover` on a period row then clicked its
+`-` button and confirmed the SVG's warning-colored `<rect>` moved
+(`x` 356.25 -> 350) in the same render as the input's value change
+(14:15 -> 14:00). Cancelled the test edit, confirmed via a fresh
+`/light-programs` fetch that the "Default" program's periods still
+match the seeded baseline exactly. No console errors after a full
+reload.
+
+**Fixed invalid inline style on the fixed `00:00` label** (2026-09-10)
+- the span's `style` prop had `border: var(--cui-border-width) solid
+var(--cui-border-color);` written as a bare (unquoted, semicolon-
+terminated) CSS string inside a JS object literal - invalid syntax
+that would throw at parse time (`var` is a JS keyword, not a call
+result). Replaced with Bootstrap/CoreUI utility classes already used
+elsewhere in this file (`border-bottom-0` on `<CTableDataCell>`, same
+convention): `border` for the 1px `var(--cui-border-color)` outline,
+`rounded-1` for the exact 4px radius (CoreUI's `--cui-border-radius-
+sm`), keeping only `padding: 2` as an inline style since Bootstrap has
+no 2px spacing utility. Live-verified via a zoomed screenshot - the
+label now shows a subtle bordered, rounded box matching the adjacent
+time inputs' own visual weight. No console errors, no data mutated
+(display-only change).

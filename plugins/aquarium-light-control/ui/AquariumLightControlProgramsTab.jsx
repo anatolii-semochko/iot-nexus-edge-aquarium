@@ -48,12 +48,165 @@ const minuteToHHMM = (minute) => {
   return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`
 }
 
-const parseHHMM = (value) => {
-  const [h, m] = value.split(':').map(Number)
-  return h * 60 + m
-}
-
 const roundToStep = (minute, step) => Math.round(minute / step) * step
+
+// Press-and-hold spinner behavior: a quick click steps once, holding
+// past HOLD_DELAY_MS auto-repeats every REPEAT_INTERVAL_MS until
+// released - AGENTS_TO_DO.md 2026-09-10 ("додай авто інкремент/
+// декремент для затиснутих... кнопочок"), same convention as core's
+// own `NumericStepper.jsx` (Dev Simulator's +/- stepper).
+const HOLD_DELAY_MS = 1000
+const REPEAT_INTERVAL_MS = 50
+
+// A period's own editable Start time - "-"/time-input/"+", split out
+// as its own component (rather than inline JSX in `renderPeriodRow`)
+// specifically so the hold-repeat timers below can live in real React
+// state/refs: `renderPeriodRow` itself is a plain function called 0-N
+// times per render for whichever periods exist, not a component, so
+// hooks can't live directly inside it (same reason `hoveredPeriod`
+// state lives on the top-level component instead - Rules of Hooks).
+//
+// `onChange` is the parent's own `setPeriodBoundary` call - a
+// synchronous local draft-state update, not a network round trip like
+// `NumericStepper`'s own `onCommit` can be, but a `runningMinuteRef` is
+// still needed for the same reason that component has one: the
+// `setInterval` callback below is created ONCE (inside `startHold`) and
+// keeps running unchanged for the whole hold - it closes over whatever
+// `minute` was at that instant, not whatever it becomes after each of
+// its own commits, so without a ref every tick would recompute the same
+// "one step past the ORIGINAL value" instead of accumulating. The ref
+// is updated immediately inside `doStep` (so consecutive ticks within
+// one hold add up correctly) and re-synced from the real prop whenever
+// it changes (so a clamp imposed by `moveBoundary` upstream - e.g. a
+// neighbor period hit its own minimum length - is reflected on the next
+// tick instead of the hold silently drifting past it).
+//
+// A native `<input type="time">`'s displayed format (12h with AM/PM vs
+// 24h) follows the BROWSER's own UI locale, not the page's or even the
+// element's own `lang` attribute in Chromium - confirmed live (2026-09-
+// 10, "Прибери AM/PM. Бажаний формат 00:00-24:00"): setting `lang="uk-
+// UA"` on the input had no effect, still AM/PM. Since there's no
+// portable way to force a native time picker's own format regardless of
+// the browser/OS locale it's running under, this is a plain validated
+// text field instead - guarantees the exact "00:00" format everywhere,
+// independent of any locale setting. Same local-edit-buffer/commit-on-
+// blur pattern as `NumericStepper.jsx`'s own `editable` mode: typing
+// doesn't touch the draft until a valid `HH:MM` is committed (blur or
+// Enter); anything else reverts the display back to the live value.
+const TIME_PATTERN = /^([01]\d|2[0-3]):([0-5]\d)$/
+
+const PeriodStartInput = ({ minute, step, onChange }) => {
+  const [text, setText] = useState(() => minuteToHHMM(minute))
+  // Re-syncs the displayed text whenever `minute` changes from OUTSIDE
+  // this input's own edit (the +/- buttons, or another period's own
+  // edit shifting this boundary) - set directly during render, React's
+  // own documented "adjust state when a prop changes" pattern (same as
+  // `NumericStepper.jsx`'s own `text`/`syncedCurrent` pair).
+  const [syncedMinute, setSyncedMinute] = useState(minute)
+  if (minute !== syncedMinute) {
+    setSyncedMinute(minute)
+    setText(minuteToHHMM(minute))
+  }
+
+  const commitText = () => {
+    const match = TIME_PATTERN.exec(text.trim())
+    if (!match) {
+      setText(minuteToHHMM(minute))
+      return
+    }
+    const rounded = roundToStep(Number(match[1]) * 60 + Number(match[2]), step)
+    setText(minuteToHHMM(rounded))
+    if (rounded !== minute) onChange(rounded)
+  }
+
+  const runningMinuteRef = useRef(minute)
+  useEffect(() => {
+    runningMinuteRef.current = minute
+  }, [minute])
+
+  const holdTimeoutRef = useRef(null)
+  const repeatIntervalRef = useRef(null)
+  const didAutoRepeatRef = useRef(false)
+
+  const stopHold = () => {
+    clearTimeout(holdTimeoutRef.current)
+    clearInterval(repeatIntervalRef.current)
+    holdTimeoutRef.current = null
+    repeatIntervalRef.current = null
+  }
+  useEffect(() => stopHold, [])
+  useEffect(() => {
+    window.addEventListener('pointerup', stopHold)
+    window.addEventListener('pointercancel', stopHold)
+    return () => {
+      window.removeEventListener('pointerup', stopHold)
+      window.removeEventListener('pointercancel', stopHold)
+    }
+  }, [])
+
+  const doStep = (direction) => {
+    const next = runningMinuteRef.current + direction * step
+    runningMinuteRef.current = next
+    onChange(next)
+  }
+
+  const startHold = (direction) => {
+    stopHold()
+    didAutoRepeatRef.current = false
+    holdTimeoutRef.current = setTimeout(() => {
+      didAutoRepeatRef.current = true
+      doStep(direction)
+      repeatIntervalRef.current = setInterval(() => doStep(direction), REPEAT_INTERVAL_MS)
+    }, HOLD_DELAY_MS)
+  }
+
+  const handleClick = (direction) => {
+    if (didAutoRepeatRef.current) {
+      didAutoRepeatRef.current = false
+      return
+    }
+    doStep(direction)
+  }
+
+  return (
+    <div className="d-flex align-items-center gap-1">
+      <CButton
+        size="sm"
+        variant="outline"
+        color="secondary"
+        onPointerDown={() => startHold(-1)}
+        onPointerUp={stopHold}
+        onPointerLeave={stopHold}
+        onClick={() => handleClick(-1)}
+      >
+        -
+      </CButton>
+      <CFormInput
+        type="text"
+        inputMode="numeric"
+        size="sm"
+        style={{ width: 56 }}
+        value={text}
+        onChange={(e) => setText(e.target.value)}
+        onBlur={commitText}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter') e.currentTarget.blur()
+        }}
+      />
+      <CButton
+        size="sm"
+        variant="outline"
+        color="secondary"
+        onPointerDown={() => startHold(1)}
+        onPointerUp={stopHold}
+        onPointerLeave={stopHold}
+        onClick={() => handleClick(1)}
+      >
+        +
+      </CButton>
+    </div>
+  )
+}
 
 // Moves boundary `i` (the shared edge between periods[i-1] and
 // periods[i]) to `value`, clamped so neither neighbor drops below
@@ -190,7 +343,15 @@ const computeProgramMetrics = (periods, curve, mainChannels, profilesById) => {
 // закінчуватися зверху ДО ГРАДАЦІЇ") rather than running through the
 // gradient band, so the band stays a clean, uninterrupted color area
 // against the black background.
-const ProgramDiagram = ({ periods, curve, mainChannels, profilesById, hoveredPeriod }) => {
+const ProgramDiagram = ({ periods, curve, mainChannels, profilesById, hoveredIndex }) => {
+  // Derived fresh from the live `periods` prop every render, not a
+  // snapshot taken at hover time - `periods[i]`'s own `start`/`end` can
+  // change afterward (the -/+ buttons or typing a new time) while the
+  // mouse never leaves the row, so a snapshot would silently go stale
+  // and highlight the period's OLD boundaries (AGENTS_TO_DO.md
+  // 2026-09-10 - "відмічений жовтим... період на діаграмі не
+  // перераховується автоматично").
+  const hoveredPeriod = hoveredIndex != null ? periods[hoveredIndex] : null
   // `useId` keeps the gradient/clip ids unique per rendered instance -
   // more than one Program row can be expanded at once, and a hardcoded
   // id would let the browser's own id-based `url(#...)` lookup resolve
@@ -389,7 +550,7 @@ const ProgramDiagram = ({ periods, curve, mainChannels, profilesById, hoveredPer
   const redLineStrokeWidth = 2 / xScale
 
   return (
-    <div ref={containerRef} style={{ width: '100%', overflowX: 'auto' }} title="Scroll to pan, Ctrl+Scroll to zoom">
+    <div ref={containerRef} className="mb-1" style={{ width: '100%', overflowX: 'auto' }} title="Scroll to pan, Ctrl+Scroll to zoom">
       <svg
         width={svgWidthPx}
         height={svgHeightPx}
@@ -414,6 +575,10 @@ const ProgramDiagram = ({ periods, curve, mainChannels, profilesById, hoveredPer
             seam between the two (AGENTS_TO_DO.md 2026-09-08 - "чорний
             зазор між градацією кольорів і графіком"). */}
         <rect x={0} y={0} width={width} height={curveTop} fill={`url(#${gradientId})`} />
+        {/* Divider between the color band and the curve area, same
+            style as the zero baseline below (AGENTS_TO_DO.md 2026-09-09
+            - "додай роздільну лінію між цими блоками, як на 0"). */}
+        <line x1={0} y1={curveTop} x2={width} y2={curveTop} stroke="var(--cui-border-color, #444)" strokeWidth={1} strokeOpacity={0.3} />
         {/* Zero baseline, same convention as CurveViewer's own. */}
         <line x1={0} y1={plotHeight} x2={width} y2={plotHeight} stroke="var(--cui-border-color, #444)" strokeWidth={1} strokeOpacity={0.3} />
         {minorHours.map((h) => (
@@ -427,7 +592,7 @@ const ProgramDiagram = ({ periods, curve, mainChannels, profilesById, hoveredPer
               strokeWidth={1}
               strokeOpacity={0.3}
             />
-            <text x={x(h * 60)} y={plotHeight + 11} fontSize={9} fill="var(--cui-secondary-color, #aaa)" textAnchor="middle">
+            <text x={x(h * 60)} y={plotHeight + 11} fontSize={9} fill="#fff" textAnchor="middle">
               {h}:00
             </text>
           </g>
@@ -447,7 +612,7 @@ const ProgramDiagram = ({ periods, curve, mainChannels, profilesById, hoveredPer
               x={x(h * 60)}
               y={plotHeight + 11}
               fontSize={9}
-              fill="var(--cui-secondary-color, #aaa)"
+              fill="#fff"
               textAnchor={h === 0 ? 'start' : h === 24 ? 'end' : 'middle'}
             >
               {h}:00
@@ -715,40 +880,23 @@ const AquariumLightControlProgramsTab = ({ process }) => {
     const renderPeriodRow = (period, i) => (
       <CTableRow
         key={i}
-        onMouseEnter={() => setHoveredPeriod({ id, start: period.start, end: period.end })}
+        onMouseEnter={() => setHoveredPeriod({ id, index: i })}
         onMouseLeave={() => setHoveredPeriod((h) => (h?.id === id ? null : h))}
       >
         <CTableDataCell style={{ whiteSpace: 'nowrap', width: 0 }}>
           {i === 0 ? (
-            <span className="text-body-secondary">{minuteToHHMM(period.start)}</span>
+            <span
+              className="text-body-secondary d-block text-center border rounded-1"
+              style={{ padding: 2 }}
+            >
+              {minuteToHHMM(period.start)}
+            </span>
           ) : (
-            <div className="d-flex align-items-center gap-1">
-              <CButton
-                size="sm"
-                variant="outline"
-                color="secondary"
-                onClick={() => setPeriodBoundary(id, minDuration, i, period.start - minDuration)}
-              >
-                -
-              </CButton>
-              <CFormInput
-                type="time"
-                size="sm"
-                style={{ width: 'auto' }}
-                value={minuteToHHMM(period.start)}
-                onChange={(e) =>
-                  setPeriodBoundary(id, minDuration, i, roundToStep(parseHHMM(e.target.value), minDuration))
-                }
-              />
-              <CButton
-                size="sm"
-                variant="outline"
-                color="secondary"
-                onClick={() => setPeriodBoundary(id, minDuration, i, period.start + minDuration)}
-              >
-                +
-              </CButton>
-            </div>
+            <PeriodStartInput
+              minute={period.start}
+              step={minDuration}
+              onChange={(newMinute) => setPeriodBoundary(id, minDuration, i, newMinute)}
+            />
           )}
         </CTableDataCell>
         <CTableDataCell>
@@ -800,49 +948,55 @@ const AquariumLightControlProgramsTab = ({ process }) => {
 
     return (
       <div className="pt-0 pb-1 px-2">
-        <div className="mb-2 d-flex align-items-center gap-2">
-          <CFormInput
+        {/* Compact 2x2 layout (AGENTS_TO_DO.md 2026-09-09) - Name and the
+            Curve/Step selector pair stack in the left column, Description
+            fills the right column at the SAME total height as that
+            stacked pair - plain flexbox equal-height-columns (default
+            `align-items: stretch` on the outer row, `height: '100%'` on
+            the textarea), no JS measurement needed. */}
+        <div className="mb-2 d-flex gap-2">
+          <div className="d-flex flex-column gap-2" style={{ flex: 1 }}>
+            <CFormInput
+              size="sm"
+              placeholder="Name"
+              value={draft.name}
+              onChange={(e) => updateDraft(id, { name: e.target.value })}
+            />
+            <div className="d-flex gap-2">
+              <CFormSelect
+                size="sm"
+                className="flex-grow-1"
+                value={draft.powerCurveId ?? ''}
+                onChange={(e) => updateDraft(id, { powerCurveId: Number(e.target.value) })}
+              >
+                {curves.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.name}
+                  </option>
+                ))}
+              </CFormSelect>
+              <CFormSelect
+                size="sm"
+                style={{ width: 'auto' }}
+                value={draft.stepMinutes}
+                onChange={(e) => updateDraft(id, { stepMinutes: Number(e.target.value) })}
+              >
+                {STEP_OPTIONS.map((m) => (
+                  <option key={m} value={m}>
+                    {m} min
+                  </option>
+                ))}
+              </CFormSelect>
+            </div>
+          </div>
+          <CFormTextarea
             size="sm"
-            className="flex-grow-1"
-            placeholder="Name"
-            value={draft.name}
-            onChange={(e) => updateDraft(id, { name: e.target.value })}
+            placeholder="Description"
+            style={{ flex: 1, height: 'auto', resize: 'none' }}
+            value={draft.description}
+            onChange={(e) => updateDraft(id, { description: e.target.value })}
           />
-          <CFormSelect
-            size="sm"
-            style={{ width: 'auto' }}
-            value={draft.powerCurveId ?? ''}
-            onChange={(e) => updateDraft(id, { powerCurveId: Number(e.target.value) })}
-          >
-            {curves.map((c) => (
-              <option key={c.id} value={c.id}>
-                {c.name}
-              </option>
-            ))}
-          </CFormSelect>
-          <span className="text-body-secondary small text-nowrap">Step:</span>
-          <CFormSelect
-            size="sm"
-            style={{ width: 'auto' }}
-            value={draft.stepMinutes}
-            onChange={(e) => updateDraft(id, { stepMinutes: Number(e.target.value) })}
-          >
-            {STEP_OPTIONS.map((m) => (
-              <option key={m} value={m}>
-                {m} min
-              </option>
-            ))}
-          </CFormSelect>
         </div>
-
-        <CFormTextarea
-          className="mb-2"
-          size="sm"
-          rows={2}
-          placeholder="Description"
-          value={draft.description}
-          onChange={(e) => updateDraft(id, { description: e.target.value })}
-        />
 
         {draftCurve && (
           <ProgramDiagram
@@ -850,15 +1004,15 @@ const AquariumLightControlProgramsTab = ({ process }) => {
             curve={draftCurve}
             mainChannels={mainChannels}
             profilesById={profilesById}
-            hoveredPeriod={hoveredPeriod?.id === id ? hoveredPeriod : null}
+            hoveredIndex={hoveredPeriod?.id === id ? hoveredPeriod.index : null}
           />
         )}
 
-        <div className="d-flex gap-3 mb-2">
-          <CTable hover small className="table-no-last-border mb-0" style={{ flex: 1 }}>
+        <div className="d-flex gap-2 mb-2">
+          <CTable hover small borderless className="mb-0" style={{ flex: 1 }}>
             <CTableBody>{col1Periods.map((period, j) => renderPeriodRow(period, j))}</CTableBody>
           </CTable>
-          <CTable hover small className="table-no-last-border mb-0" style={{ flex: 1 }}>
+          <CTable hover small borderless className="mb-0" style={{ flex: 1 }}>
             <CTableBody>
               {col2Periods.map((period, j) => renderPeriodRow(period, colSize + j))}
               <CTableRow>
@@ -884,7 +1038,7 @@ const AquariumLightControlProgramsTab = ({ process }) => {
           </CTable>
         </div>
 
-        <div className="d-flex justify-content-end align-items-center gap-3 mt-3">
+        <div className="d-flex justify-content-end align-items-center gap-3 my-1">
           {hasPlantChannels && metrics && (
             <span className="text-body-secondary small">
               Plant: <span style={{ fontWeight: 600 }}>{metrics.plantWh.toFixed(0)} Wh</span>
