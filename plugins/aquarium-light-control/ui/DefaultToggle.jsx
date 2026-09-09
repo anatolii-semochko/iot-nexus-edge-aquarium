@@ -2,19 +2,22 @@ import React from 'react'
 import { cilStar } from '@coreui/icons'
 import IconButton from 'src/components/IconButton'
 
-// "Is this the default" action-bar toggle (Light Profiles / Power
-// Curves Actions column, AGENTS_TO_DO.md 2026-09-06) - lives in the
+// "Is this the one" action-bar toggle (Light Profiles / Power Curves
+// Actions column, AGENTS_TO_DO.md 2026-09-06; reused by Programs'
+// "active" concept 2026-09-07 via the `label` prop, since the
+// underlying star-toggle behavior is identical even though the field
+// is called `is_active` there, not `is_default`) - lives in the
 // Actions button group now (first, before Delete), not its own table
-// column - a star, filled `warning` when this row IS the default,
-// plain outline otherwise, same active/inactive coloring convention as
-// the "Plant" toggle in AquariumLightControlSettingsSection.jsx.
-// Clicking a non-default row calls the same `/set-default` route the
-// old dedicated column (and, before that, the editor's own "Set
-// default" button) used. Clicking the already-default row is a no-op
-// (`disabled` when `active`) - there is no "unset", same rule the
-// delete-protection tooltip already states ("set a different default
-// first").
-const DefaultToggle = ({ active, onClick, disabled }) => (
+// column - a star, filled `warning` when this row IS the one, plain
+// outline otherwise, same active/inactive coloring convention as the
+// "Plant" toggle in AquariumLightControlSettingsSection.jsx. Clicking a
+// non-active row calls whichever "make this the one" route/handler the
+// caller wired up (`/set-default` for Light Profiles/Power Curves,
+// `/set-active` for Programs). Clicking the already-active row is a
+// no-op (`disabled` when `active`) - there is no "unset", same rule the
+// delete-protection tooltip already states ("set a different default/
+// active one first").
+const DefaultToggle = ({ active, onClick, disabled, label = 'Default' }) => (
   <IconButton
     icon={cilStar}
     size="sm"
@@ -27,8 +30,8 @@ const DefaultToggle = ({ active, onClick, disabled }) => (
     // rendered outlined instead of filled).
     variant={active ? null : 'outline'}
     disabled={disabled || active}
-    title="Default"
-    ariaLabel={active ? 'Default' : 'Set as default'}
+    title={label}
+    ariaLabel={active ? label : `Set as ${label.toLowerCase()}`}
     onClick={onClick}
   />
 )

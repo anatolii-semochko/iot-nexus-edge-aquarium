@@ -546,7 +546,7 @@ const AquariumLightControlPowerCurvesTab = ({ process }) => {
     if (!draft) return null
     const totalWh = computeTotalWh(draft.points, draft.stepMinutes)
     return (
-      <div className="p-3">
+      <div className="p-3 pt-2 pb-1">
         <div className="mb-2 d-flex align-items-center gap-2">
           <CFormInput
             size="sm"
@@ -657,7 +657,7 @@ const AquariumLightControlPowerCurvesTab = ({ process }) => {
           {creating && (
             <React.Fragment key="new">
               <CTableRow active>
-                <CTableDataCell colSpan={6} className="text-body-secondary small">
+                <CTableDataCell colSpan={6} className="text-body-secondary small border-bottom-0">
                   New power curve
                 </CTableDataCell>
               </CTableRow>
@@ -668,11 +668,13 @@ const AquariumLightControlPowerCurvesTab = ({ process }) => {
               </CTableRow>
             </React.Fragment>
           )}
-          {curves.map((c) => (
+          {curves.map((c) => {
+            const noBorderWhenExpanded = isExpanded(c.id) ? 'border-bottom-0' : undefined
+            return (
             <React.Fragment key={c.id}>
               <CTableRow>
-                <CTableDataCell>{c.name}</CTableDataCell>
-                <CTableDataCell>
+                <CTableDataCell className={noBorderWhenExpanded}>{c.name}</CTableDataCell>
+                <CTableDataCell className={noBorderWhenExpanded}>
                   <div
                     style={{ maxWidth: 240, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}
                     title={c.description || ''}
@@ -680,14 +682,14 @@ const AquariumLightControlPowerCurvesTab = ({ process }) => {
                     {c.description}
                   </div>
                 </CTableDataCell>
-                <CTableDataCell>
+                <CTableDataCell className={noBorderWhenExpanded}>
                   <AquariumPowerCurvePreview curve={c} maxPower={maxPower} />
                 </CTableDataCell>
-                <CTableDataCell>{Math.max(...c.points.map((p) => p.powerWatts), 0).toFixed(1)}W</CTableDataCell>
-                <CTableDataCell>
+                <CTableDataCell className={noBorderWhenExpanded}>{Math.max(...c.points.map((p) => p.powerWatts), 0).toFixed(1)}W</CTableDataCell>
+                <CTableDataCell className={noBorderWhenExpanded}>
                   {computeTotalWh(resampleToGrid(c.points, c.step_minutes), c.step_minutes).toFixed(0)}Wh
                 </CTableDataCell>
-                <CTableDataCell className="text-end">
+                <CTableDataCell className={`text-end ${noBorderWhenExpanded ?? ''}`}>
                   <div className="d-flex justify-content-end gap-1">
                     <DefaultToggle active={c.is_default} disabled={busyId === c.id} onClick={() => setDefault(c.id)} />
                     <ConfirmDeleteButton
@@ -708,7 +710,8 @@ const AquariumLightControlPowerCurvesTab = ({ process }) => {
                 </CTableRow>
               )}
             </React.Fragment>
-          ))}
+            )
+          })}
         </CTableBody>
       </CTable>
     </div>

@@ -319,7 +319,7 @@ const AquariumLightControlTemplatesTab = ({ process }) => {
     // disable the button, never show an error block for this).
     const canIncreasePower = !enabledChannels.some(({ channel, i }) => draft.channelWatts[i] >= channel.maxPowerWatts - 1e-6)
     return (
-      <div className="p-3">
+      <div className="p-3 pt-2 pb-1">
         <div className="mb-2 d-flex align-items-center gap-2">
           <CFormInput
             size="sm"
@@ -433,7 +433,7 @@ const AquariumLightControlTemplatesTab = ({ process }) => {
           {creating && (
             <React.Fragment key="new">
               <CTableRow active>
-                <CTableDataCell colSpan={6} className="text-body-secondary small">
+                <CTableDataCell colSpan={6} className="text-body-secondary small border-bottom-0">
                   New profile
                 </CTableDataCell>
               </CTableRow>
@@ -444,12 +444,14 @@ const AquariumLightControlTemplatesTab = ({ process }) => {
               </CTableRow>
             </React.Fragment>
           )}
-          {templates.map((t) => (
+          {templates.map((t) => {
+            const noBorderWhenExpanded = isExpanded(t.id) ? 'border-bottom-0' : undefined
+            return (
             <React.Fragment key={t.id}>
               <CTableRow>
-                <CTableDataCell style={{ fontSize: '1.1rem' }}>{t.icon}</CTableDataCell>
-                <CTableDataCell>{t.name}</CTableDataCell>
-                <CTableDataCell>
+                <CTableDataCell className={noBorderWhenExpanded} style={{ fontSize: '1.1rem' }}>{t.icon}</CTableDataCell>
+                <CTableDataCell className={noBorderWhenExpanded}>{t.name}</CTableDataCell>
+                <CTableDataCell className={noBorderWhenExpanded}>
                   <div
                     style={{ maxWidth: 240, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}
                     title={t.description || ''}
@@ -457,11 +459,11 @@ const AquariumLightControlTemplatesTab = ({ process }) => {
                     {t.description}
                   </div>
                 </CTableDataCell>
-                <CTableDataCell>
+                <CTableDataCell className={noBorderWhenExpanded}>
                   <AquariumLightProfilePreview channelWatts={channelWattsFromRow(t, mainChannels)} mainChannels={mainChannels} />
                 </CTableDataCell>
-                <CTableDataCell>{t.base_power_watts.toFixed(1)}W</CTableDataCell>
-                <CTableDataCell className="text-end">
+                <CTableDataCell className={noBorderWhenExpanded}>{t.base_power_watts.toFixed(1)}W</CTableDataCell>
+                <CTableDataCell className={`text-end ${noBorderWhenExpanded ?? ''}`}>
                   <div className="d-flex justify-content-end gap-1">
                     <DefaultToggle active={t.is_default} disabled={busyId === t.id} onClick={() => setDefault(t.id)} />
                     <ConfirmDeleteButton
@@ -482,7 +484,8 @@ const AquariumLightControlTemplatesTab = ({ process }) => {
                 </CTableRow>
               )}
             </React.Fragment>
-          ))}
+            )
+          })}
         </CTableBody>
       </CTable>
     </div>

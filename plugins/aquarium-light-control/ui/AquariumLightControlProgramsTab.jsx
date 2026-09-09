@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react'
+import React, { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import {
   CAlert,
   CButton,
@@ -13,19 +13,47 @@ import {
   CTableHeaderCell,
   CTableRow,
 } from '@coreui/react'
+import { cilArrowBottom, cilArrowTop, cilTrash } from '@coreui/icons'
 import { request } from 'src/api/client'
 import ExpandToggleButton from 'src/components/table/ExpandToggleButton'
+import IconButton from 'src/components/IconButton'
 import { useExpandableRows } from 'src/hooks/useExpandableRows'
 import ConfirmDeleteButton from './ConfirmDeleteButton'
+import DefaultToggle from './DefaultToggle'
 import AquariumProgramPreview from './AquariumProgramPreview'
 
 const MINUTES_PER_DAY = 1440
+// Program-only editing granularity for the period table below the
+// diagram - independent of the selected Power Curve's own step_minutes
+// (that one governs the curve's data resolution; this one is purely a
+// UI affordance for how coarsely period boundaries snap/move) -
+// deliberately not persisted server-side, same "UI-only field stripped
+// before save" precedent as this project's own Power Curves tab
+// (`mode: 'viewer'/'editor'`).
+const STEP_OPTIONS = [1, 2, 5, 10, 15, 20, 30, 60]
+// Ctrl(/Cmd)+Scroll to zoom the diagram, plain Scroll to pan it -
+// AGENTS_TO_DO.md 2026-09-07 ("хотів би мати горизонтальний
+// скролінг... якщо я вибираю крок 1хв я візуально не відділяю сусідні
+// червоні лінії"). Ctrl/Cmd is the standard modifier for this exact
+// interaction (Google Maps, Figma, image viewers all use it) precisely
+// because plain scroll is reserved for panning - it's also what a
+// trackpad's own pinch-zoom gesture already reports as `ctrlKey: true`
+// on its synthetic wheel events, so this one binding covers both mouse
+// wheel and trackpad pinch for free.
+const DIAGRAM_MAX_ZOOM = 20
 
 const minuteToHHMM = (minute) => {
   const h = Math.floor(minute / 60) % 24
   const m = minute % 60
   return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`
 }
+
+const parseHHMM = (value) => {
+  const [h, m] = value.split(':').map(Number)
+  return h * 60 + m
+}
+
+const roundToStep = (minute, step) => Math.round(minute / step) * step
 
 // Moves boundary `i` (the shared edge between periods[i-1] and
 // periods[i]) to `value`, clamped so neither neighbor drops below
@@ -70,30 +98,35 @@ const hexToRgb = (hex) => {
   return [(n >> 16) & 255, (n >> 8) & 255, n & 255]
 }
 
-// Color/brightness formula (AGENTS_TO_DO.md 2026-09-01 Q&A, point 4) -
-// additive light mixing (physically right for LED channels - they add
-// light, they don't occlude each other like opaque paint layers would):
-// each channel contributes its own color at an opacity proportional to
-// its OWN current Watts relative to a SHARED reference - "фізично
-// найпотужніший канал визначає максимальне значення" - the single most
-// powerful ENABLED channel's own `maxPowerWatts`, used as the "100%
-// opaque" ceiling for every channel, not each channel's own individual
-// max. High color accuracy is explicitly not the goal here ("тут висока
-// відповідність кольору не є важливою") - this is a rough at-a-glance
-// preview for editing a program, not a colorimetric render.
-const mixCellColor = (channelWatts, mainChannels, referenceMax) => {
-  let r = 0
-  let g = 0
-  let b = 0
+// Color/brightness formula: "screen blend" (AGENTS_TO_DO.md 2026-09-07,
+// ported into this file 2026-09-08 - "Ми сьогодні мали таку саму
+// проблему в Light Profiles Preview - подивись, як її вирішили"), the
+// standard technique for combining several LIGHT sources (as opposed to
+// paint/pigment) - per RGB component, `1 - Π(1 - alpha_i * colorNorm_i)`
+// across every enabled channel, where `alpha_i` is that channel's own
+// Watts relative to ITS OWN `maxPowerWatts` (not a shared reference).
+// This file's own gradient band used a plain additive sum until now,
+// which clips to white too fast for a mid-power dip to read as any
+// visible change once several channels are already moderately loaded -
+// exactly the bug caught live on the "Test" program's own midday power
+// dip not showing up at all in the band, even though the curve itself
+// clearly dips. See `AquariumLightProfilePreview.jsx`'s own doc comment
+// for the full history of the two earlier, less-satisfying formulas
+// (weighted-average hue, plain additive) this one replaced there first.
+const mixCellColor = (channelWatts, mainChannels) => {
+  let productR = 1
+  let productG = 1
+  let productB = 1
   mainChannels.forEach((ch, i) => {
-    if (!ch.enabled) return
-    const alpha = referenceMax > 0 ? Math.min(channelWatts[i] / referenceMax, 1) : 0
+    if (!ch.enabled || !ch.maxPowerWatts) return
+    const alpha = Math.min((channelWatts[i] ?? 0) / ch.maxPowerWatts, 1)
+    if (alpha <= 0) return
     const [cr, cg, cb] = hexToRgb(ch.color)
-    r += cr * alpha
-    g += cg * alpha
-    b += cb * alpha
+    productR *= 1 - alpha * (cr / 255)
+    productG *= 1 - alpha * (cg / 255)
+    productB *= 1 - alpha * (cb / 255)
   })
-  return `rgb(${Math.min(255, Math.round(r))}, ${Math.min(255, Math.round(g))}, ${Math.min(255, Math.round(b))})`
+  return `rgb(${Math.round((1 - productR) * 255)}, ${Math.round((1 - productG) * 255)}, ${Math.round((1 - productB) * 255)})`
 }
 
 // Sum of every channel's own Watts across the whole day, cell by cell -
@@ -123,102 +156,336 @@ const computeProgramMetrics = (periods, curve, mainChannels, profilesById) => {
 // The Program's own daily diagram ("Візуалізація добової блок-
 // діаграми", AGENTS_TO_DO.md 2026-09-01 Light Program Editor roadmap
 // step 7) - three layers over the same 0-1440 horizontal axis:
-// 1. A colored band, one rect per Power Curve grid cell, additive-mixed
-//    per `mixCellColor` above - "Діаграма підсвічується градуально по
-//    горизонталі очікуваним кольором і яскравістю".
+// 1. A colored band, a single SVG gradient smoothly interpolated across
+//    every Power Curve grid cell's own additive-mixed color per
+//    `mixCellColor` above - "Діаграма підсвічується градуально по
+//    горизонталі очікуваним кольором і яскравістю" was the original
+//    spec (archive-development's own 2026-08-31 Q&A: "градієнтом
+//    кольору/яскравості"), but an earlier round rendered one flat-
+//    filled rect per cell instead, reading as coarse hard-edged blocks
+//    rather than a real gradient (AGENTS_TO_DO.md 2026-09-07 - "дуже
+//    груба градація з малою роздільчою здатністю візуально") - see the
+//    gradient-stop construction below for the actual fix. Fixed at 30%
+//    of the plot height, the curve line's own clip area gets the
+//    remaining 70% (AGENTS_TO_DO.md 2026-09-07 polish round).
 // 2. The selected Power Curve's own smoothed line on top ("На діаграмі
 //    повинна бути вибрана крива потужності") - same quadratic-bezier-
 //    through-midpoints smoothing AquariumLightControlPowerCurvesTab.jsx's
-//    own Viewer mode uses, duplicated here rather than shared since
-//    each tab's diagram is meant to stand alone.
-// 3. Dotted vertical lines at period boundaries ("Блоки розділені
-//    пунктирною лінією").
-const ProgramDiagram = ({ periods, curve, mainChannels, profilesById }) => {
+//    own Viewer mode uses (including its "break the stroke across a 0W
+//    run instead of drawing a flat line along the baseline" fix,
+//    2026-09-07 - "Біла жирна лінія рівня потужності на нульовій
+//    позначці не повинна відображатися"), duplicated here rather than
+//    shared since each tab's diagram is meant to stand alone.
+// 3. Solid 2px red vertical lines at period boundaries (2026-09-07 -
+//    replaced the original dashed white lines, both for visibility
+//    against the colored band and to read unambiguously as "a boundary",
+//    not just another gridline).
+//
+// Grid (2026-09-07) matches AquariumLightControlPowerCurvesTab.jsx's own
+// CurveViewer exactly - a 2-hour-spaced vertical grid (major every 6h,
+// minor every 2h, both labeled) plus a zero baseline, with hour labels
+// living in their own strip below the zero line rather than overlapping
+// the chart content. Both the gridlines and the red period-boundary
+// lines stop at `curveTop` (2026-09-07 - "роздільчі лінії повинні
+// закінчуватися зверху ДО ГРАДАЦІЇ") rather than running through the
+// gradient band, so the band stays a clean, uninterrupted color area
+// against the black background.
+const ProgramDiagram = ({ periods, curve, mainChannels, profilesById, hoveredPeriod }) => {
+  // `useId` keeps the gradient/clip ids unique per rendered instance -
+  // more than one Program row can be expanded at once, and a hardcoded
+  // id would let the browser's own id-based `url(#...)` lookup resolve
+  // to whichever instance's <defs> happened to render last, silently
+  // breaking every OTHER instance's own clip/fill.
+  const gradientId = useId()
+  const clipId = useId()
   const width = 600
-  const height = 150
-  const bandHeight = 24
-  const curveTop = bandHeight + 6
-  const curveHeight = height - curveTop - 8
+  // Total height +20% (AGENTS_TO_DO.md 2026-09-08) and the band/curve
+  // split changed from 30/70 to 40/60 - both purely visual tuning, no
+  // change to the underlying data/model.
+  const height = 180
+  const axisHeight = 16
+  const plotHeight = height - axisHeight
+  const bandGap = 4
+  const bandHeight = (plotHeight - bandGap) * 0.4
+  const curveTop = bandHeight + bandGap
+  const curveHeight = plotHeight - curveTop
   const sortedPoints = [...curve.points].sort((a, b) => a.minute - b.minute)
-  const maxPower = Math.max(...sortedPoints.map((p) => p.powerWatts), 1)
-  const referenceMax = Math.max(...mainChannels.filter((c) => c.enabled).map((c) => c.maxPowerWatts ?? 0), 1)
+  // Fixed system ceiling, NOT auto-scaled to this curve's own peak -
+  // same fixed-scale convention AquariumLightControlPowerCurvesTab.jsx's
+  // own CurveViewer already uses, and for the same reason (AGENTS_TO_DO.md
+  // 2026-09-08 - "Масштаб графіка... не відповідає рівню виданого
+  // темплейту... в темплейті він менший"): auto-scaling to each curve's
+  // own max makes every curve's peak touch the top of the chart
+  // regardless of how much of the system's real capacity it actually
+  // uses, hiding exactly what this diagram is for - comparing a
+  // curve's REAL level, not just its shape.
+  const maxPower = mainChannels.filter((c) => c.enabled).reduce((sum, c) => sum + (c.maxPowerWatts ?? 0), 0) || 100
 
   const x = (minute) => (minute / MINUTES_PER_DAY) * width
   const y = (power) => curveTop + curveHeight - (power / maxPower) * curveHeight
-  const cellWidth = width / sortedPoints.length
 
-  const centered = sortedPoints.map((p) => ({ minute: p.minute + curve.step_minutes / 2, powerWatts: p.powerWatts }))
-  const first = centered[0]
-  const last = centered[centered.length - 1]
-  const extended = [
-    { minute: last.minute - MINUTES_PER_DAY, powerWatts: last.powerWatts },
-    ...centered,
-    { minute: first.minute + MINUTES_PER_DAY, powerWatts: first.powerWatts },
+  // Zero-aware anchors, ported from CurveViewer's own logic: a non-zero
+  // point contributes one anchor at its segment's center (nice smooth
+  // curvature), a zero point contributes TWO anchors pinned to the
+  // baseline at its segment's exact start/end - so a 0W stretch's own
+  // stroke can be genuinely broken (see the run-splitting loop below)
+  // rather than drawn as a flat line sitting on the zero baseline.
+  const dayAnchors = sortedPoints.flatMap((p) =>
+    p.powerWatts === 0
+      ? [
+          { minute: p.minute, py: y(0), zero: true },
+          { minute: p.minute + curve.step_minutes, py: y(0), zero: true },
+        ]
+      : [{ minute: p.minute + curve.step_minutes / 2, py: y(p.powerWatts), zero: false }],
+  )
+  const firstAnchor = dayAnchors[0]
+  const lastAnchor = dayAnchors[dayAnchors.length - 1]
+  const anchors = [
+    { ...lastAnchor, minute: lastAnchor.minute - MINUTES_PER_DAY },
+    ...dayAnchors,
+    { ...firstAnchor, minute: firstAnchor.minute + MINUTES_PER_DAY },
   ]
-  const coords = extended.map((p) => [x(p.minute), y(p.powerWatts)])
-  let path = `M ${coords[0][0]},${coords[0][1]}`
-  for (let i = 1; i < coords.length; i++) {
-    const [px, py] = coords[i - 1]
-    const [cx, cy] = coords[i]
-    path += ` Q ${px},${py} ${(px + cx) / 2},${(py + cy) / 2}`
+  const curveCoords = anchors.map((a) => [x(a.minute), a.py])
+
+  // A run of two-or-more consecutive zero anchors breaks the stroke
+  // entirely instead of drawing a flat "phantom" line - 0W means the
+  // light is genuinely off. Only the flat all-off middle disappears; a
+  // ramp up from or down to zero still draws all the way to the
+  // baseline, since only BOTH endpoints being zero anchors hides a
+  // segment.
+  let strokePath = ''
+  let runOpen = false
+  for (let i = 1; i < curveCoords.length; i++) {
+    const [px, py] = curveCoords[i - 1]
+    const [cx, cy] = curveCoords[i]
+    const segmentVisible = !(anchors[i - 1].zero && anchors[i].zero)
+    if (!segmentVisible) {
+      if (runOpen) {
+        strokePath += ` L ${px},${py}`
+        runOpen = false
+      }
+      continue
+    }
+    if (!runOpen) {
+      strokePath += ` M ${px},${py}`
+      runOpen = true
+    }
+    strokePath += ` Q ${px},${py} ${(px + cx) / 2},${(py + cy) / 2}`
   }
-  path += ` L ${coords[coords.length - 1][0]},${coords[coords.length - 1][1]}`
+  if (runOpen) {
+    const [lx, ly] = curveCoords[curveCoords.length - 1]
+    strokePath += ` L ${lx},${ly}`
+  }
 
   const sortedPeriods = [...periods].sort((a, b) => a.start - b.start)
 
+  const majorHours = [0, 6, 12, 18, 24]
+  const minorHours = [2, 4, 8, 10, 14, 16, 20, 22]
+
+  // One gradient stop per grid cell, anchored at the cell's own center
+  // minute (the same anchor point the curve line's own smoothing uses
+  // above) - SVG interpolates linearly between adjacent stops in RGB
+  // space, so the band now reads as a continuous color transition
+  // across the day instead of visibly stepping at every cell boundary.
+  const gradientStops = sortedPoints.map((p) => {
+    const period = periodAtMinute(sortedPeriods, p.minute)
+    const watts = channelWattsAtCell(period, profilesById, mainChannels, p.powerWatts)
+    return {
+      offset: Math.min(Math.max((p.minute + curve.step_minutes / 2) / MINUTES_PER_DAY, 0), 1),
+      color: mixCellColor(watts, mainChannels),
+    }
+  })
+
+  // Horizontal zoom/pan (2026-09-07) - the container tracks its own
+  // measured width (`containerWidth`, via ResizeObserver) so the SVG's
+  // own CSS width can be an explicit `containerWidth * zoom` pixel
+  // value instead of a responsive "100%" - `preserveAspectRatio="none"`
+  // then lets that width scale independently of height, which stays
+  // pinned to `containerWidth`'s own un-zoomed aspect ratio so zooming
+  // stretches the day horizontally without also growing the chart
+  // taller. `zoom === 1` reproduces the exact pre-zoom rendered size.
+  //
+  // Measuring `containerRef` directly only works because the two
+  // `<CTableDataCell colSpan={7} className="p-0">` cells that host this
+  // diagram (in the outer table below) wrap their content in a
+  // `<div style={{ display: 'grid', gridTemplateColumns: 'minmax(0,
+  // 1fr)' }}>` - the exact same fix already documented in this file's
+  // own history for `AquariumLightControlPowerCurvesTab.jsx`'s
+  // EqualizerEditor: CoreUI's `<CTable>` uses `table-layout: auto` by
+  // default, whose column-sizing algorithm still consults an
+  // `overflow: auto` descendant's own preferred (min-content) width -
+  // without the `minmax(0, 1fr)` grid track breaking that chain, a
+  // zoomed-in SVG here would inflate the surrounding table cell instead
+  // of scrolling inside itself, which in turn would make the NEXT
+  // ResizeObserver tick report an even bigger `containerWidth` -
+  // genuine runaway feedback caught live during this exact change
+  // (reported widths in the tens of millions of pixels from a single
+  // wheel tick, before the grid wrapper was in place).
+  const containerRef = useRef(null)
+  const zoomAnchorRef = useRef(null)
+  const [containerWidth, setContainerWidth] = useState(900)
+  const [zoom, setZoom] = useState(1)
+
+  useEffect(() => {
+    const el = containerRef.current
+    if (!el) return undefined
+    const observer = new ResizeObserver((entries) => {
+      const entry = entries[0]
+      if (entry) setContainerWidth(entry.contentRect.width)
+    })
+    observer.observe(el)
+    return () => observer.disconnect()
+  }, [])
+
+  // A native (non-React) listener is required here, not `onWheel` -
+  // React 17+ registers its own synthetic wheel listener as
+  // `passive: true` at the root, so `e.preventDefault()` inside a
+  // regular `onWheel` handler is silently ignored (with a console
+  // warning) and can't block the browser's own page-zoom/scroll.
+  useEffect(() => {
+    const el = containerRef.current
+    if (!el) return undefined
+    const handleWheel = (e) => {
+      e.preventDefault()
+      if (e.ctrlKey || e.metaKey) {
+        const rect = el.getBoundingClientRect()
+        const cursorX = e.clientX - rect.left
+        const contentX = el.scrollLeft + cursorX
+        const nextZoom = Math.min(Math.max(zoom * Math.exp(-e.deltaY * 0.0015), 1), DIAGRAM_MAX_ZOOM)
+        zoomAnchorRef.current = { contentX, cursorX, oldZoom: zoom }
+        setZoom(nextZoom)
+      } else {
+        el.scrollLeft += e.deltaY !== 0 ? e.deltaY : e.deltaX
+      }
+    }
+    el.addEventListener('wheel', handleWheel, { passive: false })
+    return () => el.removeEventListener('wheel', handleWheel)
+  }, [zoom])
+
+  // Keeps the point under the cursor stationary across a zoom change -
+  // applied after the width/scrollWidth from the new `zoom` has already
+  // committed to the DOM, not before.
+  useLayoutEffect(() => {
+    const el = containerRef.current
+    const anchor = zoomAnchorRef.current
+    if (!el || !anchor) return
+    const ratio = zoom / anchor.oldZoom
+    el.scrollLeft = anchor.contentX * ratio - anchor.cursorX
+    zoomAnchorRef.current = null
+  }, [zoom])
+
+  const svgWidthPx = containerWidth * zoom
+  const svgHeightPx = containerWidth * (height / width)
+  // `preserveAspectRatio="none"` scales X and Y independently, so a
+  // vertical line's own on-screen thickness (purely an X-axis quantity)
+  // grows with zoom even though its `strokeWidth` (in viewBox user
+  // units) never changes - at high zoom the red period-boundary lines
+  // got wide enough to visually merge back together, defeating the
+  // whole point of zooming in to tell them apart (AGENTS_TO_DO.md
+  // 2026-09-08). Dividing by the current X scale converts a target
+  // on-screen pixel width back into the user-unit value that will
+  // render at exactly that many screen pixels regardless of zoom.
+  const xScale = svgWidthPx / width
+  const redLineStrokeWidth = 2 / xScale
+
   return (
-    <svg width="100%" viewBox={`0 0 ${width} ${height}`} style={{ background: '#000' }}>
-      {sortedPoints.map((p) => {
-        const period = periodAtMinute(sortedPeriods, p.minute)
-        const watts = channelWattsAtCell(period, profilesById, mainChannels, p.powerWatts)
-        return (
-          <rect
-            key={p.minute}
-            x={x(p.minute)}
-            y={0}
-            width={cellWidth + 0.5}
-            height={bandHeight}
-            fill={mixCellColor(watts, mainChannels, referenceMax)}
+    <div ref={containerRef} style={{ width: '100%', overflowX: 'auto' }} title="Scroll to pan, Ctrl+Scroll to zoom">
+      <svg
+        width={svgWidthPx}
+        height={svgHeightPx}
+        viewBox={`0 0 ${width} ${height}`}
+        preserveAspectRatio="none"
+        style={{ background: '#000', display: 'block' }}
+      >
+        <defs>
+          <linearGradient id={gradientId} x1="0" x2="1" y1="0" y2="0">
+            {gradientStops.map((s, i) => (
+              <stop key={i} offset={s.offset} stopColor={s.color} />
+            ))}
+          </linearGradient>
+          <clipPath id={clipId}>
+            <rect x={0} y={curveTop} width={width} height={curveHeight} />
+          </clipPath>
+        </defs>
+        {/* Height is `curveTop`, not `bandHeight` - the band fills the
+            full area up to where the curve's own clip region begins,
+            so `bandGap` stays a pure LAYOUT spacing (how far below the
+            band the curve line starts) without leaving a visible black
+            seam between the two (AGENTS_TO_DO.md 2026-09-08 - "чорний
+            зазор між градацією кольорів і графіком"). */}
+        <rect x={0} y={0} width={width} height={curveTop} fill={`url(#${gradientId})`} />
+        {/* Zero baseline, same convention as CurveViewer's own. */}
+        <line x1={0} y1={plotHeight} x2={width} y2={plotHeight} stroke="var(--cui-border-color, #444)" strokeWidth={1} strokeOpacity={0.3} />
+        {minorHours.map((h) => (
+          <g key={h}>
+            <line
+              x1={x(h * 60)}
+              y1={curveTop}
+              x2={x(h * 60)}
+              y2={plotHeight}
+              stroke="var(--cui-border-color, #444)"
+              strokeWidth={1}
+              strokeOpacity={0.3}
+            />
+            <text x={x(h * 60)} y={plotHeight + 11} fontSize={9} fill="var(--cui-secondary-color, #aaa)" textAnchor="middle">
+              {h}:00
+            </text>
+          </g>
+        ))}
+        {majorHours.map((h) => (
+          <g key={h}>
+            <line
+              x1={x(h * 60)}
+              y1={curveTop}
+              x2={x(h * 60)}
+              y2={plotHeight}
+              stroke="var(--cui-border-color, #444)"
+              strokeWidth={1}
+              strokeOpacity={0.5}
+            />
+            <text
+              x={x(h * 60)}
+              y={plotHeight + 11}
+              fontSize={9}
+              fill="var(--cui-secondary-color, #aaa)"
+              textAnchor={h === 0 ? 'start' : h === 24 ? 'end' : 'middle'}
+            >
+              {h}:00
+            </text>
+          </g>
+        ))}
+        {sortedPeriods.slice(1).map((p) => (
+          <line
+            key={p.start}
+            x1={x(p.start)}
+            y1={curveTop}
+            x2={x(p.start)}
+            y2={plotHeight}
+            stroke="var(--cui-danger, red)"
+            strokeWidth={redLineStrokeWidth}
           />
-        )
-      })}
-      {[0, 6, 12, 18, 24].map((h) => (
-        <line
-          key={h}
-          x1={x(h * 60)}
-          y1={bandHeight}
-          x2={x(h * 60)}
-          y2={height}
-          stroke="var(--cui-border-color, #444)"
-          strokeWidth={1}
-          strokeOpacity={0.3}
-        />
-      ))}
-      {sortedPeriods.slice(1).map((p) => (
-        <line
-          key={p.start}
-          x1={x(p.start)}
-          y1={0}
-          x2={x(p.start)}
-          y2={height}
-          stroke="#fff"
-          strokeWidth={1}
-          strokeDasharray="3,3"
-          strokeOpacity={0.6}
-        />
-      ))}
-      <clipPath id="program-diagram-clip">
-        <rect x={0} y={curveTop} width={width} height={curveHeight} />
-      </clipPath>
-      <g clipPath="url(#program-diagram-clip)">
-        <path d={path} fill="none" stroke="#fff" strokeWidth={2} strokeOpacity={0.85} />
-      </g>
-      {[0, 6, 12, 18, 24].map((h) => (
-        <text key={h} x={x(h * 60) + 2} y={height - 2} fontSize={9} fill="#aaa">
-          {h}:00
-        </text>
-      ))}
-    </svg>
+        ))}
+        <g clipPath={`url(#${clipId})`}>
+          <path d={strokePath} fill="none" stroke="#fff" strokeWidth={2} strokeOpacity={0.85} />
+        </g>
+        {/* Hovering a period row below highlights its own stretch of the
+            diagram - "замалювати жовтим напівпрозорим кольором блок,
+            який відображає відповідний період" (AGENTS_TO_DO.md
+            2026-09-08). Drawn last so it tints the band, grid, and curve
+            underneath it rather than being covered by them. */}
+        {hoveredPeriod && (
+          <rect
+            x={x(hoveredPeriod.start)}
+            y={0}
+            width={x(hoveredPeriod.end) - x(hoveredPeriod.start)}
+            height={plotHeight}
+            fill="var(--cui-warning, #ffc107)"
+            fillOpacity={0.3}
+            style={{ pointerEvents: 'none' }}
+          />
+        )}
+      </svg>
+    </div>
   )
 }
 
@@ -226,13 +493,15 @@ const emptyDraft = (curves) => ({
   name: '',
   description: '',
   powerCurveId: curves?.[0]?.id ?? null,
+  stepMinutes: curves?.[0]?.step_minutes ?? 30,
   periods: [{ start: 0, end: 1440, lightProfileId: null }],
 })
 
-const draftFromRow = (p) => ({
+const draftFromRow = (p, curves) => ({
   name: p.name,
   description: p.description ?? '',
   powerCurveId: p.power_curve_id,
+  stepMinutes: curves.find((c) => c.id === p.power_curve_id)?.step_minutes ?? 30,
   periods: [...p.periods].sort((a, b) => a.start - b.start),
 })
 
@@ -244,13 +513,19 @@ const draftFromRow = (p) => ({
 //
 // Table-with-expandable-rows redesign (AGENTS_TO_DO.md 2026-09-04) -
 // same per-row `drafts` (keyed by id) pattern as the other two tabs.
-// Preview column is a deliberate placeholder (`AquariumProgramPreview`)
-// per the user's own instruction - the real "curve over a color-
-// graduated background" preview will reuse `ProgramDiagram` above once
-// Program preview itself gets revisited.
+// List columns (2026-09-08): Preview is now a real shrunk-down
+// `ProgramDiagram` (`AquariumProgramPreview.jsx`, was a placeholder),
+// and Info (a bare "N periods" count) is replaced by three real
+// metrics - Max/Plant/Total - computed the same way the expanded
+// editor's own bottom row already does, just per row instead of only
+// for whichever one is expanded.
 const AquariumLightControlProgramsTab = ({ process }) => {
   const mainChannels = process.config.mainChannels ?? []
   const hasPlantChannels = mainChannels.some((c) => c.enabled && c.isPlant)
+  // Same fixed system ceiling `ProgramDiagram` uses for its own curve
+  // scale - shared here so the list's own Preview column and Max column
+  // both render against the same reference the expanded editor does.
+  const maxPower = mainChannels.filter((c) => c.enabled).reduce((sum, c) => sum + (c.maxPowerWatts ?? 0), 0) || 100
 
   const [programs, setPrograms] = useState(null)
   const [curves, setCurves] = useState(null)
@@ -261,6 +536,15 @@ const AquariumLightControlProgramsTab = ({ process }) => {
   const [creating, setCreating] = useState(false)
   const [expandedIds, setExpandedIds] = useState([])
   const { isExpanded, toggleOne } = useExpandableRows(expandedIds, setExpandedIds)
+  // { id, start, end } | null - which row's period is currently hovered
+  // in the period table, so ProgramDiagram can highlight that stretch
+  // (AGENTS_TO_DO.md 2026-09-08). Lifted up here rather than local state
+  // inside `renderEditor` - that function isn't its own component (it's
+  // a plain helper called 0-N times per render for whichever rows are
+  // expanded), so hooks can't live inside it. Scoped by `id` so hovering
+  // a period in one expanded row's table doesn't highlight another
+  // expanded row's own diagram.
+  const [hoveredPeriod, setHoveredPeriod] = useState(null)
 
   const reload = () =>
     request('/light-programs')
@@ -304,7 +588,7 @@ const AquariumLightControlProgramsTab = ({ process }) => {
 
   const toggleRow = (p) => {
     if (!isExpanded(p.id)) {
-      setDrafts((d) => ({ ...d, [p.id]: draftFromRow(p) }))
+      setDrafts((d) => ({ ...d, [p.id]: draftFromRow(p, curves) }))
     }
     toggleOne(p.id)
   }
@@ -314,12 +598,13 @@ const AquariumLightControlProgramsTab = ({ process }) => {
   const save = async (id) => {
     setBusyId(id)
     setError(null)
+    const { stepMinutes, ...body } = drafts[id]
     try {
       if (id === 'new') {
-        await request('/light-programs', { method: 'POST', body: JSON.stringify(drafts.new) })
+        await request('/light-programs', { method: 'POST', body: JSON.stringify(body) })
         cancelNew()
       } else {
-        await request(`/light-programs/${id}`, { method: 'PATCH', body: JSON.stringify(drafts[id]) })
+        await request(`/light-programs/${id}`, { method: 'PATCH', body: JSON.stringify(body) })
         toggleOne(id)
       }
       reload()
@@ -409,190 +694,208 @@ const AquariumLightControlProgramsTab = ({ process }) => {
     const draft = drafts[id]
     if (!draft) return null
     const draftCurve = curves.find((c) => c.id === draft.powerCurveId)
-    const minDuration = draftCurve?.step_minutes ?? 30
+    const minDuration = draft.stepMinutes
     const canAddPeriod = (() => {
       const last = draft.periods[draft.periods.length - 1]
       return last.end - last.start >= 2 * minDuration
     })()
     const metrics = draftCurve ? computeProgramMetrics(draft.periods, draftCurve, mainChannels, profilesById) : null
 
-    return (
-      <div className="p-3">
-        <div className="mb-2 d-flex gap-2">
-          <div className="flex-grow-1">
-            <div className="text-body-secondary small">Name</div>
-            <CFormInput size="sm" value={draft.name} onChange={(e) => updateDraft(id, { name: e.target.value })} />
-          </div>
-          <div>
-            <div className="text-body-secondary small">Power Curve</div>
-            <CFormSelect
+    // Two equal side-by-side mini-tables for compactness (AGENTS_TO_DO.md
+    // 2026-09-07 polish round) - `periods` plus one trailing "Add Period"
+    // slot are split column-major: column 1 gets the first
+    // `ceil((N+1)/2)` items (always real periods, a plain prefix), column
+    // 2 gets the rest, with the Add Period button always landing as its
+    // own last item - this keeps both columns the same row count without
+    // any special-casing, since the button is simply item N of N+1.
+    const colSize = Math.ceil((draft.periods.length + 1) / 2)
+    const col1Periods = draft.periods.slice(0, colSize)
+    const col2Periods = draft.periods.slice(colSize)
+
+    const renderPeriodRow = (period, i) => (
+      <CTableRow
+        key={i}
+        onMouseEnter={() => setHoveredPeriod({ id, start: period.start, end: period.end })}
+        onMouseLeave={() => setHoveredPeriod((h) => (h?.id === id ? null : h))}
+      >
+        <CTableDataCell style={{ whiteSpace: 'nowrap', width: 0 }}>
+          {i === 0 ? (
+            <span className="text-body-secondary">{minuteToHHMM(period.start)}</span>
+          ) : (
+            <div className="d-flex align-items-center gap-1">
+              <CButton
+                size="sm"
+                variant="outline"
+                color="secondary"
+                onClick={() => setPeriodBoundary(id, minDuration, i, period.start - minDuration)}
+              >
+                -
+              </CButton>
+              <CFormInput
+                type="time"
+                size="sm"
+                style={{ width: 'auto' }}
+                value={minuteToHHMM(period.start)}
+                onChange={(e) =>
+                  setPeriodBoundary(id, minDuration, i, roundToStep(parseHHMM(e.target.value), minDuration))
+                }
+              />
+              <CButton
+                size="sm"
+                variant="outline"
+                color="secondary"
+                onClick={() => setPeriodBoundary(id, minDuration, i, period.start + minDuration)}
+              >
+                +
+              </CButton>
+            </div>
+          )}
+        </CTableDataCell>
+        <CTableDataCell>
+          <CFormSelect
+            size="sm"
+            value={period.lightProfileId ?? ''}
+            onChange={(e) => setPeriodProfile(id, i, e.target.value ? Number(e.target.value) : null)}
+          >
+            <option value="">- (0W)</option>
+            {profiles.map((prof) => (
+              <option key={prof.id} value={prof.id}>
+                {prof.icon ? `${prof.icon} ` : ''}
+                {prof.name}
+              </option>
+            ))}
+          </CFormSelect>
+        </CTableDataCell>
+        <CTableDataCell className="text-end" style={{ width: 0 }}>
+          <div className="d-flex justify-content-end">
+            <IconButton
+              icon={cilArrowTop}
               size="sm"
-              value={draft.powerCurveId ?? ''}
-              onChange={(e) => updateDraft(id, { powerCurveId: Number(e.target.value) })}
-            >
-              {curves.map((c) => (
-                <option key={c.id} value={c.id}>
-                  {c.name}
-                </option>
-              ))}
-            </CFormSelect>
+              variant="ghost"
+              disabled={i === 0}
+              onClick={() => swapOrder(id, i, -1)}
+              ariaLabel="Move up"
+            />
+            <IconButton
+              icon={cilArrowBottom}
+              size="sm"
+              variant="ghost"
+              disabled={i === draft.periods.length - 1}
+              onClick={() => swapOrder(id, i, 1)}
+              ariaLabel="Move down"
+            />
+            <IconButton
+              icon={cilTrash}
+              size="sm"
+              variant="ghost"
+              color="danger"
+              disabled={draft.periods.length <= 1}
+              onClick={() => removePeriod(id, i)}
+              ariaLabel="Remove period"
+            />
           </div>
+        </CTableDataCell>
+      </CTableRow>
+    )
+
+    return (
+      <div className="pt-0 pb-1 px-2">
+        <div className="mb-2 d-flex align-items-center gap-2">
+          <CFormInput
+            size="sm"
+            className="flex-grow-1"
+            placeholder="Name"
+            value={draft.name}
+            onChange={(e) => updateDraft(id, { name: e.target.value })}
+          />
+          <CFormSelect
+            size="sm"
+            style={{ width: 'auto' }}
+            value={draft.powerCurveId ?? ''}
+            onChange={(e) => updateDraft(id, { powerCurveId: Number(e.target.value) })}
+          >
+            {curves.map((c) => (
+              <option key={c.id} value={c.id}>
+                {c.name}
+              </option>
+            ))}
+          </CFormSelect>
+          <span className="text-body-secondary small text-nowrap">Step:</span>
+          <CFormSelect
+            size="sm"
+            style={{ width: 'auto' }}
+            value={draft.stepMinutes}
+            onChange={(e) => updateDraft(id, { stepMinutes: Number(e.target.value) })}
+          >
+            {STEP_OPTIONS.map((m) => (
+              <option key={m} value={m}>
+                {m} min
+              </option>
+            ))}
+          </CFormSelect>
         </div>
 
-        <div className="mb-2">
-          <div className="text-body-secondary small">Description</div>
-          <CFormTextarea
-            size="sm"
-            rows={2}
-            value={draft.description}
-            onChange={(e) => updateDraft(id, { description: e.target.value })}
-          />
-        </div>
+        <CFormTextarea
+          className="mb-2"
+          size="sm"
+          rows={2}
+          placeholder="Description"
+          value={draft.description}
+          onChange={(e) => updateDraft(id, { description: e.target.value })}
+        />
 
         {draftCurve && (
-          <>
-            <ProgramDiagram periods={draft.periods} curve={draftCurve} mainChannels={mainChannels} profilesById={profilesById} />
-            <div className="mb-2 mt-1">
-              {hasPlantChannels && metrics && (
-                <div>
-                  <span className="text-body-secondary small">Plant: </span>
-                  <span style={{ fontWeight: 600 }}>{metrics.plantWh.toFixed(0)} Wh</span>
-                  {metrics.totalWh > 0 && (
-                    <span className="text-body-secondary small"> ({((metrics.plantWh / metrics.totalWh) * 100).toFixed(1)}%)</span>
-                  )}
-                </div>
-              )}
-              {metrics && (
-                <div>
-                  <span className="text-body-secondary small">Total: </span>
-                  <span style={{ fontWeight: 600 }}>{metrics.totalWh.toFixed(0)} Wh</span>
-                </div>
-              )}
-            </div>
-          </>
+          <ProgramDiagram
+            periods={draft.periods}
+            curve={draftCurve}
+            mainChannels={mainChannels}
+            profilesById={profilesById}
+            hoveredPeriod={hoveredPeriod?.id === id ? hoveredPeriod : null}
+          />
         )}
 
-        <CTable hover responsive small className="mb-2">
-          <CTableHead>
-            <CTableRow>
-              <CTableHeaderCell>Start</CTableHeaderCell>
-              <CTableHeaderCell>Template</CTableHeaderCell>
-              <CTableHeaderCell>End</CTableHeaderCell>
-              <CTableHeaderCell>Order</CTableHeaderCell>
-              <CTableHeaderCell></CTableHeaderCell>
-            </CTableRow>
-          </CTableHead>
-          <CTableBody>
-            {draft.periods.map((period, i) => (
-              <CTableRow key={i}>
-                <CTableDataCell>
-                  {i === 0 ? (
-                    <span className="text-body-secondary">{minuteToHHMM(period.start)}</span>
-                  ) : (
-                    <div className="d-flex align-items-center gap-1">
-                      <CButton
-                        size="sm"
-                        variant="outline"
-                        color="secondary"
-                        onClick={() => setPeriodBoundary(id, minDuration, i, period.start - minDuration)}
-                      >
-                        -
-                      </CButton>
-                      <span>{minuteToHHMM(period.start)}</span>
-                      <CButton
-                        size="sm"
-                        variant="outline"
-                        color="secondary"
-                        onClick={() => setPeriodBoundary(id, minDuration, i, period.start + minDuration)}
-                      >
-                        +
-                      </CButton>
-                    </div>
-                  )}
-                </CTableDataCell>
-                <CTableDataCell>
-                  <CFormSelect
-                    size="sm"
-                    value={period.lightProfileId ?? ''}
-                    onChange={(e) => setPeriodProfile(id, i, e.target.value ? Number(e.target.value) : null)}
-                  >
-                    <option value="">- (0W)</option>
-                    {profiles.map((prof) => (
-                      <option key={prof.id} value={prof.id}>
-                        {prof.icon ? `${prof.icon} ` : ''}
-                        {prof.name}
-                      </option>
-                    ))}
-                  </CFormSelect>
-                </CTableDataCell>
-                <CTableDataCell>
-                  {i === draft.periods.length - 1 ? (
-                    <span className="text-body-secondary">{minuteToHHMM(period.end)}</span>
-                  ) : (
-                    <div className="d-flex align-items-center gap-1">
-                      <CButton
-                        size="sm"
-                        variant="outline"
-                        color="secondary"
-                        onClick={() => setPeriodBoundary(id, minDuration, i + 1, period.end - minDuration)}
-                      >
-                        -
-                      </CButton>
-                      <span>{minuteToHHMM(period.end)}</span>
-                      <CButton
-                        size="sm"
-                        variant="outline"
-                        color="secondary"
-                        onClick={() => setPeriodBoundary(id, minDuration, i + 1, period.end + minDuration)}
-                      >
-                        +
-                      </CButton>
-                    </div>
-                  )}
-                </CTableDataCell>
-                <CTableDataCell>
-                  <div className="d-flex gap-1">
-                    <CButton size="sm" variant="ghost" disabled={i === 0} onClick={() => swapOrder(id, i, -1)}>
-                      up
-                    </CButton>
-                    <CButton
-                      size="sm"
-                      variant="ghost"
-                      disabled={i === draft.periods.length - 1}
-                      onClick={() => swapOrder(id, i, 1)}
-                    >
-                      down
-                    </CButton>
-                  </div>
-                </CTableDataCell>
-                <CTableDataCell>
+        <div className="d-flex gap-3 mb-2">
+          <CTable hover small className="table-no-last-border mb-0" style={{ flex: 1 }}>
+            <CTableBody>{col1Periods.map((period, j) => renderPeriodRow(period, j))}</CTableBody>
+          </CTable>
+          <CTable hover small className="table-no-last-border mb-0" style={{ flex: 1 }}>
+            <CTableBody>
+              {col2Periods.map((period, j) => renderPeriodRow(period, colSize + j))}
+              <CTableRow>
+                <CTableDataCell colSpan={3} className="p-1">
                   <CButton
                     size="sm"
-                    variant="ghost"
-                    color="danger"
-                    disabled={draft.periods.length <= 1}
-                    onClick={() => removePeriod(id, i)}
+                    variant="outline"
+                    color="secondary"
+                    className="w-100"
+                    disabled={!canAddPeriod}
+                    title={
+                      !canAddPeriod
+                        ? 'Move an earlier period boundary first - the last period is already at minimum length'
+                        : undefined
+                    }
+                    onClick={() => addPeriod(id, minDuration)}
                   >
-                    Remove
+                    Add Period
                   </CButton>
                 </CTableDataCell>
               </CTableRow>
-            ))}
-          </CTableBody>
-        </CTable>
-        <CButton
-          size="sm"
-          variant="outline"
-          color="secondary"
-          className="w-100"
-          disabled={!canAddPeriod}
-          title={!canAddPeriod ? 'Move an earlier period boundary first - the last period is already at minimum length' : undefined}
-          onClick={() => addPeriod(id, minDuration)}
-        >
-          Add Period
-        </CButton>
+            </CTableBody>
+          </CTable>
+        </div>
 
-        <div className="d-flex gap-2 mt-3">
+        <div className="d-flex justify-content-end align-items-center gap-3 mt-3">
+          {hasPlantChannels && metrics && (
+            <span className="text-body-secondary small">
+              Plant: <span style={{ fontWeight: 600 }}>{metrics.plantWh.toFixed(0)} Wh</span>
+              {metrics.totalWh > 0 && ` (${((metrics.plantWh / metrics.totalWh) * 100).toFixed(1)}%)`}
+            </span>
+          )}
+          {metrics && (
+            <span className="text-body-secondary small">
+              Total: <span style={{ fontWeight: 600 }}>{metrics.totalWh.toFixed(0)} Wh</span>
+            </span>
+          )}
           <CButton size="sm" color="success" disabled={busyId === id} onClick={() => save(id)}>
             Save
           </CButton>
@@ -605,11 +908,6 @@ const AquariumLightControlProgramsTab = ({ process }) => {
           >
             Cancel
           </CButton>
-          {id !== 'new' && (
-            <CButton size="sm" variant="outline" color="secondary" disabled={busyId === id} onClick={() => setActive(id)}>
-              Set active
-            </CButton>
-          )}
         </div>
       </div>
     )
@@ -618,44 +916,50 @@ const AquariumLightControlProgramsTab = ({ process }) => {
   return (
     <div>
       {error && <CAlert color="danger">{error}</CAlert>}
-      <div className="mb-2 d-flex justify-content-end">
-        <CButton size="sm" variant="outline" color="secondary" disabled={creating} onClick={startNew}>
-          Add program
-        </CButton>
-      </div>
       <CTable responsive className="table-no-last-border">
         <CTableHead>
           <CTableRow>
             <CTableHeaderCell>Name</CTableHeaderCell>
             <CTableHeaderCell>Description</CTableHeaderCell>
             <CTableHeaderCell>Preview</CTableHeaderCell>
-            <CTableHeaderCell>Info</CTableHeaderCell>
-            <CTableHeaderCell className="text-end">Actions</CTableHeaderCell>
+            <CTableHeaderCell>Max</CTableHeaderCell>
+            <CTableHeaderCell>Plant</CTableHeaderCell>
+            <CTableHeaderCell>Total</CTableHeaderCell>
+            <CTableHeaderCell className="text-end">
+              <CButton size="sm" variant="outline" color="secondary" disabled={creating} onClick={startNew}>
+                Create
+              </CButton>
+            </CTableHeaderCell>
           </CTableRow>
         </CTableHead>
         <CTableBody>
           {creating && (
             <React.Fragment key="new">
               <CTableRow active>
-                <CTableDataCell colSpan={5} className="text-body-secondary small">
+                <CTableDataCell colSpan={7} className="text-body-secondary small border-bottom-0">
                   New program
                 </CTableDataCell>
               </CTableRow>
               <CTableRow>
-                <CTableDataCell colSpan={5} className="p-0">
-                  {renderEditor('new')}
+                <CTableDataCell colSpan={7} className="p-0">
+                  <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)' }}>{renderEditor('new')}</div>
                 </CTableDataCell>
               </CTableRow>
             </React.Fragment>
           )}
-          {programs.map((p) => (
+          {programs.map((p) => {
+            const noBorderWhenExpanded = isExpanded(p.id) ? 'border-bottom-0' : undefined
+            const rowCurve = curves.find((c) => c.id === p.power_curve_id)
+            const rowMetrics = computeProgramMetrics(p.periods, rowCurve, mainChannels, profilesById)
+            const rowMax = rowCurve ? Math.max(...rowCurve.points.map((pt) => pt.powerWatts), 0) : 0
+            return (
             <React.Fragment key={p.id}>
               <CTableRow>
-                <CTableDataCell>
+                <CTableDataCell className={noBorderWhenExpanded}>
                   {p.name}
                   {p.is_active && <span className="text-body-secondary small ms-2">(active)</span>}
                 </CTableDataCell>
-                <CTableDataCell>
+                <CTableDataCell className={noBorderWhenExpanded}>
                   <div
                     style={{ maxWidth: 240, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}
                     title={p.description || ''}
@@ -663,12 +967,21 @@ const AquariumLightControlProgramsTab = ({ process }) => {
                     {p.description}
                   </div>
                 </CTableDataCell>
-                <CTableDataCell>
-                  <AquariumProgramPreview />
+                <CTableDataCell className={noBorderWhenExpanded}>
+                  <AquariumProgramPreview
+                    periods={p.periods}
+                    curve={rowCurve}
+                    mainChannels={mainChannels}
+                    profilesById={profilesById}
+                    maxPower={maxPower}
+                  />
                 </CTableDataCell>
-                <CTableDataCell>{p.periods.length} periods</CTableDataCell>
-                <CTableDataCell className="text-end">
+                <CTableDataCell className={noBorderWhenExpanded}>{rowMax.toFixed(1)}W</CTableDataCell>
+                <CTableDataCell className={noBorderWhenExpanded}>{rowMetrics.plantWh.toFixed(0)}Wh</CTableDataCell>
+                <CTableDataCell className={noBorderWhenExpanded}>{rowMetrics.totalWh.toFixed(0)}Wh</CTableDataCell>
+                <CTableDataCell className={`text-end ${noBorderWhenExpanded ?? ''}`}>
                   <div className="d-flex justify-content-end gap-1">
+                    <DefaultToggle active={p.is_active} disabled={busyId === p.id} onClick={() => setActive(p.id)} label="Active" />
                     <ConfirmDeleteButton
                       itemLabel={p.name}
                       disabled={busyId === p.id || Boolean(deleteBlockReason(p))}
@@ -681,13 +994,14 @@ const AquariumLightControlProgramsTab = ({ process }) => {
               </CTableRow>
               {isExpanded(p.id) && (
                 <CTableRow>
-                  <CTableDataCell colSpan={5} className="p-0">
-                    {renderEditor(p.id)}
+                  <CTableDataCell colSpan={7} className="p-0">
+                    <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)' }}>{renderEditor(p.id)}</div>
                   </CTableDataCell>
                 </CTableRow>
               )}
             </React.Fragment>
-          ))}
+            )
+          })}
         </CTableBody>
       </CTable>
     </div>

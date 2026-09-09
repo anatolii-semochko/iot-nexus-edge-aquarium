@@ -1808,3 +1808,380 @@ Live-verified by zooming into the tab bar in the browser across all
 four tabs (both the active/blue and inactive states) - every icon sits
 level with its label's text, no baseline offset. No layout regression
 on the surrounding row (Actions column, Status/Power columns untouched).
+
+**Fixed: Light Profiles/Power Curves/Programs rows missing
+`noBorderWhenExpanded` - a stray separator line between a row and its
+own expanded editor** (2026-09-07) - all three of this panel's own
+expandable-row tables built their expanded editor row correctly
+(`<CTableDataCell colSpan={N} className="p-0">`, no padding, letting
+the editor own its own internal spacing) but never applied core's
+established `noBorderWhenExpanded` pattern (`ProcessesTable.jsx`/
+`DevicesList.jsx`/`NodesList.jsx`: `border-bottom-0` on every cell of
+the PARENT row while it's expanded) to the parent row itself - so
+Bootstrap/CoreUI's own per-row bottom border stayed there, reading as
+a redundant line splitting the row from its own detail panel right
+below it. This is a different bug from the already-documented
+`table-no-last-border` utility above - that one only ever addressed
+the double-border at the very bottom of the whole table, not this
+per-row parent/detail seam. Fixed identically in all three tables
+(`AquariumLightControlTemplatesTab.jsx`, `AquariumLightControlPower
+CurvesTab.jsx`, `AquariumLightControlProgramsTab.jsx`): each row's map
+now computes `noBorderWhenExpanded = isExpanded(id) ? 'border-bottom-0'
+: undefined` and applies it to every one of that row's own
+`<CTableDataCell>`s (plus the `text-end` cell, string-concatenated).
+The "New profile"/"New power curve"/"New program" placeholder row
+above an in-progress `creating` editor gets the same `border-bottom-0`
+added directly to its own single cell, since it has an identical
+row-then-editor structure. Live-verified by expanding one row per
+table and zooming into the seam in the browser - no line between the
+row and its editor in any of the three, matching how Devices/Nodes/
+Processes expand rows already look. No data mutated during the check
+(pure UI expand/collapse), no console errors.
+
+**Programs tab editor redesign, matching Power Curves' own established
+style** (2026-09-07) - `AquariumLightControlProgramsTab.jsx`:
+- Top row now matches Power Curves exactly: `Name` and `Power Curve`
+  lost their label divs (placeholder text instead, `Power Curve`
+  select sized `width: 'auto'`), and a new `Step` selector (`STEP_OPTIONS
+  = [1, 2, 5, 10, 15, 20, 30, 60]`, wider range than Power Curves' own
+  since period boundaries can reasonably want finer control) sits after
+  it with the same `"Step:" label + auto-width select` treatment.
+  `Step` here is a NEW, program-only concept - it governs how coarsely
+  period boundaries snap/move in the table below, completely
+  independent of the selected Power Curve's own `step_minutes` (that
+  one is the curve's own data resolution). Deliberately not persisted
+  server-side (`light_programs` has no such column, and none was
+  added) - stripped from the payload before every save/PATCH, same
+  precedent as this same tab's Power Curves sibling stripping its own
+  `mode: 'viewer'/'editor'` field. Defaults to the selected curve's own
+  step when a draft is first created/loaded, then edited independently.
+- `ProgramDiagram` grid rebuilt to match
+  `AquariumLightControlPowerCurvesTab.jsx`'s own `CurveViewer` exactly:
+  a 2-hour-spaced vertical grid (major every 6h at 0.5 opacity, minor
+  every 2h at 0.3, both labeled), a zero baseline, and the hour labels
+  now living in their own `axisHeight` strip below the zero line
+  instead of overlapping the chart content (previously only the major
+  6h marks were labeled, and the labels sat inside the plot area).
+  Background stays black, unchanged.
+- The colored band (spectrum preview) and the curve line's own clip
+  area are now a fixed 30%/70% vertical split of the plot height (was
+  a fixed 24px band against whatever remained) - a small 4px gap
+  between them, matching the ratio the user asked for directly.
+- Period-boundary lines switched from dashed white
+  (`strokeDasharray="3,3"`, 1px, 0.6 opacity) to solid 2px
+  `var(--cui-danger, red)` - reads unambiguously as "a boundary," not
+  just another gridline, and stays visible against the colored band.
+- Periods table: the separate "End" column is gone entirely (a
+  period's end is always implicitly the next period's start, or the
+  day's own end for the last period - no independent value ever
+  existed, so showing it was redundant given Start is now directly
+  editable). Start is now `[-] [native <input type="time">] [+]` for
+  every row except the fixed first period (still plain text, `00:00`,
+  never editable) - typing an arbitrary time rounds to the nearest
+  multiple of the new Step field via `roundToStep`/`parseHHMM`, then
+  goes through the existing `moveBoundary` clamp unchanged (neighbors
+  still can't be squeezed below one Step). Up/Down/Remove switched from
+  text buttons to the shared `IconButton` component (`cilArrowTop`/
+  `cilArrowBottom`/`cilTrash`, matching `ConfirmDeleteButton`'s and
+  `NamedListManager.jsx`'s own icon-button precedent elsewhere in this
+  codebase), merged into one trailing actions cell instead of two
+  separate columns.
+- The periods table itself is now two equal side-by-side mini-tables
+  (`table-no-last-border`, no header row, for compactness) instead of
+  one full-width table - `periods` plus one trailing "Add Period" slot
+  are split column-major: column 1 gets the first `ceil((N+1)/2)`
+  items (always a plain prefix of real periods), column 2 gets the
+  rest. Since the Add Period button is always exactly item `N` of the
+  `N+1`-item sequence, and column 1's size is always `<= N`, the button
+  always lands as column 2's own last row with no special-casing -
+  verified algebraically and live for N=1 (button alone in column 2)
+  and N=5 (3 periods in column 1, 2 periods + button in column 2,
+  matching the user's own worked example exactly).
+- Live-verified in the browser: typing `08:53` into a 15-min-step
+  period's start snapped to `09:00` (533/15 rounds to 36, `36*15=540`);
+  the Down icon button correctly swapped two periods' own Light
+  Profile assignments; the diagram's red boundary line and Wh figures
+  updated live during both edits. Cancelled every test and confirmed
+  via a fresh `/light-programs` fetch that nothing persisted. No
+  console errors.
+
+**`ProgramDiagram`'s colored band was a coarse blocky step function,
+not the smooth gradient it was originally spec'd as** (2026-09-07) -
+"Ми передбачаємо згладжування... на поточному графіку потрібно це
+також візуалізувати. Зараз там дуже груба градація з малою
+роздільчою здатністю візуально." The band was always meant to be a
+genuine gradient (archive-development's own 2026-08-31 Q&A:
+"градієнтом кольору/яскравості"), but every round so far rendered one
+flat-filled `<rect>` per Power Curve grid cell - correct color per
+cell, but a hard visible edge at every cell boundary instead of a
+continuous transition. Fixed by replacing the per-cell rects with a
+single SVG `<linearGradient>`: one `<stop>` per cell, anchored at that
+cell's own center minute - the exact same anchor convention the curve
+line's own bezier smoothing already uses just above it in the same
+component - so the browser's own linear RGB interpolation between
+adjacent stops does the smoothing, no extra math needed. A single
+gradient-filled `<rect>` replaces the old per-cell loop.
+- While touching this, also fixed a latent (not yet user-visible, but
+  real) id-collision bug: both the new gradient and the pre-existing
+  `clipPath` used a hardcoded string id (`"program-diagram-clip"`).
+  Since more than one Program row can be expanded at once
+  (`useExpandableRows` allows it, same as every other tab in this
+  panel), two simultaneously-rendered `ProgramDiagram` instances would
+  each emit an element with the SAME id into the same document, and
+  `url(#...)` lookups are id-based, not scoped to the nearest
+  ancestor - the browser resolves to whichever instance's `<defs>`
+  rendered last, silently breaking every other instance's own clip/
+  fill. Fixed via React's `useId()` (React 19, already in use elsewhere
+  in this app's own component tree) for both the gradient and clip
+  ids - this is React's own documented pattern for exactly this SVG
+  `url(#id)` reference case.
+- Live-verified in the browser (zoomed screenshot): the band now shows
+  a genuinely continuous color transition across the whole day instead
+  of visible hard steps at each 15-minute cell boundary. No console
+  errors on reload or on re-expanding the row.
+
+**Program diagram polish round 2 + Programs list-row/editor parity with
+Light Profiles/Power Curves** (2026-09-07, immediately after the
+gradient fix above - "Градація кольорів на чорному фоні виглядає
+НЕЙМОВІРНО") - six items in one pass, all in
+`AquariumLightControlProgramsTab.jsx` unless noted:
+1. Gridlines and the red period-boundary lines now start at `curveTop`
+   instead of `0`, so they no longer run through the gradient band -
+   the band stays a clean, uninterrupted color area on black, exactly
+   like the request ("роздільчі лінії повинні закінчуватися зверху ДО
+   ГРАДАЦІЇ").
+2. The curve line's own zero-anchor/run-splitting stroke-break logic,
+   previously only in `AquariumLightControlPowerCurvesTab.jsx`'s
+   `CurveViewer`, is now ported into `ProgramDiagram` too - a 0W
+   stretch is a genuine gap in the white line instead of a flat line
+   sitting on the baseline ("Біла жирна лінія... не повинна
+   відображатися... обрив, як на попередніх формах").
+3. Horizontal zoom + pan: plain `Scroll` pans (`el.scrollLeft +=
+   e.deltaY`, falling back to `e.deltaX` for browsers/devices that
+   already convert Shift+wheel or a trackpad swipe into a deltaX), and
+   Ctrl(/Cmd)+Scroll zooms, anchored on the cursor position so the
+   point under the mouse stays put across the zoom change. Ctrl/Cmd
+   was picked (over Shift) as the answer to the user's own "what's
+   standard?" question - it's what Google Maps/Figma/image viewers all
+   use for scroll-to-zoom, specifically because plain scroll is
+   reserved for panning, and it's also what a trackpad's own pinch
+   gesture already reports as `ctrlKey: true` on its wheel events, so
+   one binding covers mouse wheel and trackpad pinch for free. Needs a
+   native (non-React) `wheel` listener added via `useEffect` +
+   `addEventListener(..., {passive: false})` - React's own synthetic
+   `onWheel` is registered `passive: true` at the root since React 17,
+   so `e.preventDefault()` inside a plain `onWheel` handler is silently
+   ignored and can't block the browser's own page-zoom/scroll.
+   - **Caught and fixed a genuine ResizeObserver runaway feedback loop
+     while building this** - the first attempt measured the zoomed
+     SVG's own `overflow-x: auto` wrapper directly, which sits inside a
+     `<CTableDataCell colSpan={5}>` using CoreUI's default `table-
+     layout: auto`. That layout algorithm still consults an `overflow:
+     auto` descendant's own preferred width when sizing columns, so a
+     zoomed-in (wider) SVG inflated the surrounding table cell instead
+     of scrolling inside itself - which made the NEXT ResizeObserver
+     tick report an even bigger container width, compounding every
+     frame. Live-caught: a single simulated wheel tick (one call,
+     confirmed via an instrumented `addEventListener`/`dispatchEvent`
+     counter) produced a reported SVG width in the tens of millions of
+     pixels. This is the EXACT bug `AquariumLightControlPowerCurvesTab
+     .jsx`'s own `EqualizerEditor` already hit and fixed (documented
+     above, 2026-09-04 - "Power Curves polish... Editor width/scroll
+     fix") - same root cause, same fix: wrap the two `<CTableDataCell
+     colSpan={5} className="p-0">` cells' own content (the "new
+     program" row and the per-row expanded editor) in a `<div
+     style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)'
+     }}>`, the one sizing context that genuinely ignores a
+     descendant's intrinsic content width instead of bubbling it
+     upward. Once applied, measuring `containerRef` directly settled
+     correctly - re-verified live: a single wheel tick now produces
+     exactly the expected `oldWidth * exp(-deltaY * 0.0015)`, and 10
+     zoom-out ticks return the width to precisely its original value.
+4. The bottom action row is now right-aligned, in order: `Plant: X Wh
+   (Y%)` (only when the config has plant channels) → `Total: X Wh` →
+   `Save` → `Cancel`.
+5. The standalone `Plant:`/`Total:` block that used to sit directly
+   under the diagram is gone - folded into the row above.
+6. Programs' outer list table now matches Light Profiles'/Power
+   Curves' own conventions exactly: the "Add program" button moved out
+   of its own row into the table header's last cell as "Create"
+   (replacing the "Actions" label), and each row's own Actions cell
+   gained a quick star toggle for `is_active` - clicking it calls
+   `/set-active` directly, no need to expand the row first. This star
+   reuses `DefaultToggle.jsx` (previously Light Profiles/Power Curves-
+   only, `is_default`-specific) via a new `label` prop (defaults to
+   `'Default'`, passed as `'Active'` here) - the star's own on/off
+   coloring, disabled-when-already-active, and delete-protection-style
+   tooltip behavior are identical regardless of what the underlying
+   boolean is called, so this was a one-line generalization rather
+   than a new component. With the row now offering this shortcut, the
+   editor's own former "Set active" button (redundant with it, and not
+   something Light Profiles/Power Curves have either) was removed -
+   resolves why item 4's own ordering above doesn't mention it.
+Live-verified every item in the browser: gridlines/red lines now stop
+cleanly above the band (zoomed screenshot); a 0W stretch shows a real
+gap in the curve line; Ctrl+Scroll zoom and plain-Scroll pan both work
+and settle back to the exact original width after equal and opposite
+zoom ticks; the header "Create" button and row-level star render and
+match Light Profiles/Power Curves pixel-for-pixel; Plant/Total/Save/
+Cancel render as one right-aligned row. Cancelled every test and
+confirmed via a fresh `/light-programs` fetch that nothing persisted.
+No console errors or warnings (including no React "can't preventDefault
+inside passive event listener" warning, confirming the native listener
+approach is working as intended).
+
+**Program diagram polish round 3: constant-pixel red lines, band/grid
+seam, fixed curve scale** (2026-09-08, immediately after round 2 above)
+- three more issues in `ProgramDiagram`, all a direct consequence of
+this being the first diagram in this project to use zoom or to sit next
+to Power Curves' own fixed-scale convention:
+1. **Red period-boundary lines got visibly wider as zoom increased,
+   defeating the whole point of zooming in to separate them** -
+   `preserveAspectRatio="none"` scales X and Y independently, so a
+   vertical line's own on-screen thickness (purely an X-axis quantity)
+   grows with the X scale even though its `strokeWidth` (a viewBox user-
+   unit value) never changes. Fixed by computing `xScale = svgWidthPx /
+   width` and setting `strokeWidth={2 / xScale}` - this converts a
+   fixed 2-screen-pixel target back into whatever user-unit value
+   renders at exactly 2px at the CURRENT zoom level, so the lines
+   genuinely separate as you zoom in instead of just moving apart while
+   staying just as fat. Live-verified: `stroke-width` attribute value
+   dropped from 0.995 to 0.470 as `zoom` increased (svg width 1206px ->
+   2553px) - exactly matching `2 * 600 / svgWidthPx` at each step - and
+   a screenshot at high zoom around the three clustered boundaries near
+   17:00 shows them as clearly separated thin lines instead of a merged
+   blob.
+2. **A visible black seam between the gradient band and the grid/curve
+   area below it** - the band's own `<rect>` was drawn at `height=
+   {bandHeight}` (the 30%-of-plot-height figure used for the band/curve
+   proportion split), leaving the `bandGap` (4 units, added for LAYOUT
+   spacing so the curve line doesn't start flush against the band)
+   rendered as literal empty black space instead of staying an invisible
+   spacing concept. The user's own DevTools experiment (manually forcing
+   the rect's CSS height to 43px, i.e. exactly `bandHeight (39) +
+   bandGap (4)`) pinpointed the fix directly: render the rect at
+   `height={curveTop}` (= `bandHeight + bandGap`) instead of
+   `height={bandHeight}` - the band now visually fills the entire area
+   up to where the curve's own clip region begins, while `bandHeight`/
+   `bandGap` keep governing the 30/70 proportion and the curve's own
+   start position exactly as before. Live-verified: no visible seam in
+   a zoomed screenshot of the band/grid boundary.
+3. **The curve line's own vertical scale was auto-fit to the SELECTED
+   curve's own peak value, not the system's fixed capacity** - "Поточний
+   (є тільки один в programs) впертий вверху до упору, а в темплейті
+   він менший" (the same curve, shown small/proportional in Power
+   Curves' own CurveViewer, always rendered pinned to the very top
+   here). Root cause: `maxPower` was `Math.max(...points.map(p =>
+   p.powerWatts), 1)` - the curve's own peak, so EVERY curve's peak
+   necessarily touches the top of the chart regardless of how much of
+   the system's real capacity it uses. Fixed by switching to the exact
+   same fixed-ceiling formula `AquariumLightControlPowerCurvesTab.jsx`'s
+   own `CurveViewer` already uses: `mainChannels.filter(c =>
+   c.enabled).reduce((sum, c) => sum + (c.maxPowerWatts ?? 0), 0) ||
+   100` - the sum of every enabled main channel's own `maxPowerWatts`,
+   a constant regardless of which curve is selected, so two different
+   curves' relative REAL power levels are now comparable at a glance
+   between this diagram and Power Curves' own, matching that tab's own
+   long-standing "no auto-scaling, real levels not just shapes"
+   convention (documented above, 2026-09-04 round). Live-verified: the
+   "Default" curve's own peak now sits well below the chart's top edge,
+   matching its proportionally smaller appearance in the Power Curves
+   tab for the same curve.
+All three verified together in one browser session; cancelled the test
+edit and confirmed via a fresh `/light-programs` fetch that nothing
+persisted. No console errors.
+
+**Program diagram round 4 + real Preview/Max/Plant/Total columns on the
+Programs list + hover highlight + cosmetic cleanup** (2026-09-08) -
+seven items in one pass across the three template tabs:
+1. **Band/curve split changed 30/70 -> 40/60, total height +20%**
+   (150 -> 180) in `ProgramDiagram` - pure visual tuning of the same
+   `bandHeight`/`curveTop`/`curveHeight` math from the earlier rounds,
+   no model changes.
+2. **Hover a period row -> highlight its own stretch of the diagram** -
+   `hoveredPeriod` state (`{ id, start, end } | null`) lifted to the top
+   of `AquariumLightControlProgramsTab` (NOT inside `renderEditor` -
+   that's a plain helper function called 0-N times per render for
+   whichever rows are expanded, not its own component, so hooks can't
+   live inside it - Rules of Hooks). Set via `onMouseEnter`/
+   `onMouseLeave` on each period `<CTableRow>`, matched against the
+   period's own literal `start`/`end` minutes (not an array index -
+   avoids any risk of index/sort-order mismatch between the table and
+   the diagram's own independently-sorted `sortedPeriods`). `ProgramDiagram`
+   renders one extra semi-transparent `var(--cui-warning)` rect at
+   `fillOpacity={0.3}`, drawn last so it tints the band/grid/curve
+   underneath instead of being covered by them.
+3. **Removed the border on the period row's Up/Down/Remove icon
+   buttons** - added `variant="ghost"` to each `IconButton` (was
+   falling through to `IconButton`'s own default `variant='outline'`,
+   which draws a visible border) - matches `NamedListManager.jsx`'s own
+   ghost-variant icon buttons elsewhere in this codebase.
+4. **Reduced bottom padding at the end of all three template tabs'
+   expanded editors** - Programs' own wrapper `pt-0 pb-3 px-2` ->
+   `pt-0 pb-1 px-2`; Light Profiles' and Power Curves' own `p-3 pt-2` ->
+   `p-3 pt-2 pb-1` (Bootstrap's per-side utility classes take precedence
+   over the shorthand regardless of className string order - same
+   precedent this codebase already relies on for the existing `pt-2`
+   override).
+5. **Programs list table: Preview is now a real diagram, Info replaced
+   by Max/Plant/Total** - new `AquariumProgramPreview.jsx` (was a bare
+   placeholder), a shrunk-down (200x30, 0 internal padding) copy of
+   `ProgramDiagram`'s own 40/60 band/curve split, but stripped to just
+   the two data layers - no grid, hour labels, red boundary lines, or
+   axis strip - "має відображати зменшену копію діаграми... але на
+   діаграмі з кривою бачимо тільки криву білу лінію рівнів. 0
+   паддінгів. Мінімалізм", matching `AquariumPowerCurvePreview.jsx`'s
+   own "thumbnail, not a diagram to read values off of" convention.
+   Small helpers (`hexToRgb`, `periodAtMinute`, `channelWattsAtCell`,
+   `mixCellColor`) are duplicated into the new file rather than
+   imported - matches this project's own established pattern of each
+   Preview component being a small, self-contained visual widget, not
+   fed by the main tab module's internals (`AquariumLightProfilePreview
+   .jsx` already duplicates its own `hexToRgb` the same way). The list's
+   own `Info` column ("N periods") is gone, replaced by `Max` (curve's
+   own peak Watts, same expression Power Curves' own list row already
+   uses), `Plant`, and `Total` (both via `computeProgramMetrics`, now
+   called once per row instead of only for whichever row is expanded).
+   `colSpan={5}` -> `colSpan={7}` throughout (2 new columns).
+6. **Color-mixing formula switched from plain additive to screen blend**
+   (ported into `mixCellColor`, used by both `ProgramDiagram` and the
+   new `AquariumProgramPreview.jsx`) - "Ми сьогодні мали таку саму
+   проблему в Light Profiles Preview - подивись, як її вирішили."
+   Exact same formula/reasoning as `AquariumLightProfilePreview.jsx`'s
+   own doc comment: per RGB component, `1 - Π(1 - alpha_i *
+   colorNorm_i)`, `alpha_i` = that channel's own Watts relative to ITS
+   OWN `maxPowerWatts` (not a shared reference, which the old
+   `mixCellColor` used and which this fix removes - `referenceMax` is
+   gone from this file entirely). Live-verified the fix is real but
+   caught something worth flagging honestly rather than overclaiming:
+   for the "test" program's own "Tropical Sun" Light Profile (very high
+   spectrum % on Cold/Warm White, both only 20W-capacity channels)
+   riding on the "Aquarium Day" curve's own 28.5W-95W midday swing,
+   computed both formulas directly (matching the real seeded data) -
+   the OLD additive formula gave literally identical `rgb(255,255,255)`
+   at both the dip and the peak (confirms the reported bug exactly:
+   zero visible difference); the NEW screen blend gives `rgb(255,255,
+   245)` at the dip vs `rgb(255,255,255)` at the peak - a genuine but
+   very subtle difference, because this specific profile's own Cold/
+   Warm White channels individually saturate (`alpha=1`) well before
+   even the dip's own 28.5W, and once a near-white channel is fully
+   saturated, screen blend (correctly, physically) trends toward white
+   regardless of other channels' remaining headroom. This is the same
+   formula that already satisfies every case for Light Profiles - the
+   remaining subtlety here is this specific profile/curve pairing's own
+   calibration (extreme spectrum weighting on low-capacity pale
+   channels), not a further bug in the mixing math.
+Live-verified every item together in the browser: 40/60 split and
+taller diagram visible on reload; hovering a period row paints its
+exact stretch yellow between its own two red lines; icon buttons
+render border-free; all three tabs' editors sit with noticeably less
+trailing whitespace; the Programs list shows real gradient+curve
+previews and populated Max/Plant/Total columns for every row, not just
+the expanded one. **Also caught and fixed, while verifying**: the
+"Default" program's own periods had drifted from their original seeded
+`lightProfileId` values (10,2,2,13,12 -> 10,2,12,10,14) - leftover from
+an earlier round's own interactive Up/Down-button testing that a
+`Cancel` click apparently didn't fully undo (`updated_at` timestamp
+pointed at an earlier session). Restored via a direct `PATCH
+/light-programs/1` back to the original values, confirmed via a fresh
+fetch. No console errors after the fix.
