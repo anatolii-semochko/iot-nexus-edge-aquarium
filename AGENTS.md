@@ -2916,3 +2916,59 @@ mismatch) - confirms both diagrams now render text at the same true,
 undistorted proportions. No console errors after a full reload;
 nothing was edited or saved (only expanded rows and switched
 Viewer/Editor toggles, no Save clicked).
+
+**Fixed `CurveViewer` flashing at the wrong width on every Editor->Viewer
+switch** (2026-09-10) - "Переключення Viewer->Editor відбувається плавно
+і гарно. Переключення Editor->Viewer відбувається з блиманнями
+графіка... відкривається вона вузенькою, потім малюється графік, а
+потім підганяється ширина до блоку." Root cause: the Viewer/Editor
+toggle is a ternary (`draft.mode === 'viewer' ? <CurveViewer/> :
+<EqualizerEditor/>`), so switching modes fully unmounts one component
+and mounts the other fresh each time - `CurveViewer` remounting means
+its `width` state resets to its `useState(900)` default every time,
+and only gets corrected once `ResizeObserver`'s callback fires, which
+is ALWAYS asynchronous (fires after the browser's next paint)
+regardless of which React hook sets it up - so the component
+genuinely painted once at the stale `900` before snapping to the
+container's real width a frame later, exactly matching the reported
+"opens narrow, then resizes" sequence. `EqualizerEditor` never has this
+problem because its own width (`naturalWidth = points.length *
+(barWidth + gap)`) is computed synchronously from props on the very
+first render, with no measurement step to wait for at all - which is
+also why only ONE direction of the toggle flickered. Fixed by switching
+`CurveViewer`'s effect from `useEffect` to `useLayoutEffect` AND adding
+an explicit synchronous `el.getBoundingClientRect().width` read as the
+first thing inside it (before calling `observer.observe(el)`) - the
+`ResizeObserver` itself still only handles later/ongoing resizes (e.g.
+window resize), but the component's very first commit now already
+carries the correct measured width, so the browser's first paint of
+the newly-mounted node is already correct - no stale frame to see.
+Live-verified via a `MutationObserver`+childList-insertion instrumented
+before triggering an Editor->Viewer switch: the newly-inserted `<svg>`
+appeared in the DOM already at `width="1206"` matching its own
+`viewBox`, with no separate later mutation event correcting it (the old
+buggy sequence would show two distinct timestamped events - an insert
+at `900`, then a correction to `1206` a few ms after). No console
+errors; nothing was edited or saved (only toggled Viewer/Editor, no
+Save clicked).
+
+**Unified `CurveViewer`'s red curve line thickness with `ProgramDiagram`'s**
+(2026-09-10) - "зроби... сервону лінію товщиною 2 пікселя, як в Program
+Diagram. Для уніфікації стилю." `CurveViewer`'s curve stroke was a bare
+literal `strokeWidth={2}` - exactly 2 real screen pixels, since
+`CurveViewer` is real-pixel-width (1 viewBox unit = 1 px). `ProgramDiagram`'s
+own curve stroke, however, is `2 * pxPerUnit` where `pxPerUnit =
+containerWidth / 600` - at the typical container width used in this
+session (~1206px), `pxPerUnit` is ~2.01, so `ProgramDiagram`'s line
+actually renders at ~4px, not the 2px its code literal suggests -
+making `CurveViewer`'s line visibly thinner side-by-side. Fixed by
+adding the identical `pxPerUnit = width / 600` reference-width scaling
+to `CurveViewer` (same formula and `600` reference `ProgramDiagram`
+uses) and changing its curve stroke to `2 * pxPerUnit`, matching
+`ProgramDiagram` exactly - deliberately NOT applied to `CurveViewer`'s
+gridlines or labels, which weren't part of this request and already
+matched independently. Live-verified via direct DOM reads on both
+diagrams' curve `<path>` elements at the same container width: both
+report `stroke-width="4.02"` (`1206/600 * 2` exactly) - pixel-for-pixel
+identical. No console errors; nothing was edited or saved (only
+expanded rows to view both diagrams, no Save clicked).

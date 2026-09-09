@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react'
+import React, { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import {
   CAlert,
   CButton,
@@ -116,11 +116,27 @@ const CurveViewer = ({ points, stepMinutes, maxPower }) => {
   // behavior with NO axis mismatch, so text renders at its own natural,
   // undistorted proportions - same fix, same reasoning as
   // `ProgramDiagram`'s own 2026-09-10 zoom-selector rewrite.
+  // `useLayoutEffect`, not `useEffect` - Editor->Viewer remounts this
+  // component fresh each switch (it's a ternary against `EqualizerEditor`,
+  // not toggled visibility), so on mount `width` needs its real value
+  // BEFORE the browser's first paint, or the switch visibly flashes at
+  // the stale default before snapping to the container's real size
+  // (AGENTS_TO_DO.md 2026-09-10 - "Editor->Viewer відбувається з
+  // блиманнями... відкривається вузенькою, потім... підганяється").
+  // `ResizeObserver`'s own callback always fires asynchronously (after
+  // paint) regardless of which hook sets it up, so `useLayoutEffect`
+  // alone doesn't help without also reading the container's width
+  // directly and synchronously here first - the observer then only
+  // handles LATER resizes (window resize, etc.), not the initial one.
+  // `EqualizerEditor`'s own width never has this problem since it's
+  // computed synchronously from `points.length` on the very first
+  // render, with no measurement step to wait for.
   const containerRef = useRef(null)
   const [width, setWidth] = useState(900)
-  useEffect(() => {
+  useLayoutEffect(() => {
     const el = containerRef.current
     if (!el) return undefined
+    setWidth(el.getBoundingClientRect().width)
     const observer = new ResizeObserver((entries) => {
       const entry = entries[0]
       if (entry) setWidth(entry.contentRect.width)
@@ -130,6 +146,14 @@ const CurveViewer = ({ points, stepMinutes, maxPower }) => {
   }, [])
   const axisHeight = 14
   const plotHeight = CHART_TOTAL_HEIGHT - axisHeight
+  // Same reference-width scaling as `ProgramDiagram`'s own `pxPerUnit`
+  // (containerWidth / 600), used only for the curve stroke below - so
+  // the red line renders at the same on-screen thickness in both
+  // diagrams regardless of container width (AGENTS_TO_DO.md 2026-09-10
+  // - "зроби... товщиною 2 пікселя, як в Program Diagram... для
+  // уніфікації стилю"). Not applied to anything else here (gridlines,
+  // labels) - those weren't part of this request.
+  const pxPerUnit = width / 600
 
   const x = (minute) => (minute / MINUTES_PER_DAY) * width
   // Zero maps to the exact bottom edge and maxPower maps to the exact
@@ -332,7 +356,7 @@ const CurveViewer = ({ points, stepMinutes, maxPower }) => {
             2026-09-10 - "змінюємо всюди колір білої жирної кривої
             потужності на червоний"), matching ProgramDiagram's own curve
             line exactly. */}
-        <path d={strokePath} fill="none" stroke="red" strokeWidth={2} strokeOpacity={0.85} />
+        <path d={strokePath} fill="none" stroke="red" strokeWidth={2 * pxPerUnit} strokeOpacity={0.85} />
       </g>
     </svg>
     </div>
