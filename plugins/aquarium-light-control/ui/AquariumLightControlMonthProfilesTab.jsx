@@ -19,6 +19,8 @@ import IconButton from 'src/components/IconButton'
 import ExpandToggleButton from 'src/components/table/ExpandToggleButton'
 import { useExpandableRows } from 'src/hooks/useExpandableRows'
 import ConfirmDeleteButton from './ConfirmDeleteButton'
+import AquariumProfileChart from './AquariumProfileChart'
+import AquariumHierarchyPreview from './AquariumHierarchyPreview'
 
 // "Month Profiles" tab (AGENTS_TO_DO.md 2026-09-12, Seasons/profile-
 // hierarchy spec, step 4) - second of three new levels above Day
@@ -30,12 +32,39 @@ import ConfirmDeleteButton from './ConfirmDeleteButton'
 // NOT tied to any one real month/year - the same row can back both
 // February and July.
 //
-// The chart every other profile tab has is deliberately a STUB here
-// (2026-09-12 Q&A - "якщо це нетривіальна задача, то відкладаємо
-// компоненту графіка на наступний крок") - a fixed-height placeholder
-// only, so the layout doesn't shift once the planned shared chart
-// component (separate backlog task, AGENTS_TO_DO.md) lands here.
-const CHART_STUB_HEIGHT = 196
+// The chart was a deliberate 196px stub until 2026-09-14 (the user's
+// own words - "якщо це нетривіальна задача, то відкладаємо компоненту
+// графіка на наступний крок") - now real, `AquariumProfileChart.jsx`,
+// this tab's own first consumer. One cell per day (1-31, not per
+// minute) - each day resolves to whichever period covers it, then
+// reads THAT period's own template's already-cascaded MPT (step 7,
+// `mpt.ts`) instead of descending to raw curve data. `total_wh`/24 and
+// `plant_wh`/24 (average Watts over the day) are plotted, not
+// `max_watts` (a peak) - averages are the only day-level quantity that
+// stays dimensionally meaningful next to each other on one axis and
+// meshes with a day-to-day Smooth interpolation the way an
+// instantaneous peak wouldn't.
+const dayCells = (periods, dailyProfiles, weekProfiles) => {
+  const sorted = [...periods].sort((a, b) => a.startDay - b.startDay)
+  const templateFor = (day) => {
+    let covering = sorted[0]
+    for (const p of sorted) {
+      if (p.startDay <= day) covering = p
+      else break
+    }
+    const list = covering.type === 'dailyProfile' ? dailyProfiles : weekProfiles
+    return list?.find((t) => t.id === covering.templateId)
+  }
+  return Array.from({ length: 31 }, (_, i) => {
+    const day = i + 1
+    const row = templateFor(day)
+    return {
+      unit: i,
+      totalW: row?.total_wh != null ? row.total_wh / 24 : 0,
+      plantW: row?.plant_wh != null ? row.plant_wh / 24 : 0,
+    }
+  })
+}
 
 const emptyDraft = () => ({
   name: '',
@@ -63,7 +92,10 @@ const moveBoundary = (periods, i, value) => {
   return periods.map((p, idx) => (idx === i ? { ...p, startDay: clamped } : p))
 }
 
-const AquariumLightControlMonthProfilesTab = () => {
+const AquariumLightControlMonthProfilesTab = ({ process }) => {
+  const mainChannels = process?.config?.mainChannels ?? []
+  const maxPower = mainChannels.filter((c) => c.enabled).reduce((sum, c) => sum + (c.maxPowerWatts ?? 0), 0) || 100
+  const hasPlantChannels = mainChannels.some((c) => c.enabled && c.isPlant)
   const [monthProfiles, setMonthProfiles] = useState(null)
   const [dailyProfiles, setDailyProfiles] = useState(null)
   const [weekProfiles, setWeekProfiles] = useState(null)
@@ -72,6 +104,7 @@ const AquariumLightControlMonthProfilesTab = () => {
   const [busyId, setBusyId] = useState(null)
   const [creating, setCreating] = useState(false)
   const [expandedIds, setExpandedIds] = useState([])
+  const [hoveredPeriod, setHoveredPeriod] = useState(null)
   const { isExpanded, toggleOne } = useExpandableRows(expandedIds, setExpandedIds)
 
   const reload = () =>
@@ -244,12 +277,22 @@ const AquariumLightControlMonthProfilesTab = () => {
           onChange={(e) => updateDraft(id, { description: e.target.value })}
         />
 
-        <div
-          className="mb-2 d-flex align-items-center justify-content-center text-body-secondary small"
-          style={{ height: CHART_STUB_HEIGHT, background: '#000', borderRadius: 4 }}
-        >
-          Chart coming soon
-        </div>
+        <AquariumProfileChart
+          totalUnits={31}
+          cellUnits={1}
+          cells={dayCells(draft.periods, dailyProfiles, weekProfiles)}
+          maxPower={maxPower}
+          showPlantLine={hasPlantChannels}
+          smooth={draft.calcMethod === 'smooth'}
+          periods={draft.periods.map((p, i) => ({
+            start: p.startDay - 1,
+            end: (draft.periods[i + 1]?.startDay ?? 32) - 1,
+          }))}
+          hoveredIndex={hoveredPeriod?.id === id ? hoveredPeriod.index : null}
+          formatUnitLabel={(u) => `${u + 1}`}
+          majorUnits={[0, 10, 20, 30]}
+          minorCandidates={[1, 2, 5]}
+        />
 
         <CTable responsive className="table-no-last-border mb-2">
           <CTableHead>
@@ -262,7 +305,11 @@ const AquariumLightControlMonthProfilesTab = () => {
           </CTableHead>
           <CTableBody>
             {draft.periods.map((p, i) => (
-              <CTableRow key={i}>
+              <CTableRow
+                key={i}
+                onMouseEnter={() => setHoveredPeriod({ id, index: i })}
+                onMouseLeave={() => setHoveredPeriod((h) => (h?.id === id ? null : h))}
+              >
                 <CTableDataCell style={{ whiteSpace: 'nowrap', width: 0 }}>
                   {i === 0 ? (
                     <span className="text-body-secondary d-block text-center border rounded-1" style={{ padding: 2 }}>
@@ -362,6 +409,8 @@ const AquariumLightControlMonthProfilesTab = () => {
     )
   }
 
+  const columnCount = hasPlantChannels ? 8 : 7
+
   return (
     <div>
       {error && <CAlert color="danger">{error}</CAlert>}
@@ -371,6 +420,10 @@ const AquariumLightControlMonthProfilesTab = () => {
             <CTableHeaderCell>Name</CTableHeaderCell>
             <CTableHeaderCell>Description</CTableHeaderCell>
             <CTableHeaderCell>Periods</CTableHeaderCell>
+            <CTableHeaderCell>Preview</CTableHeaderCell>
+            <CTableHeaderCell>Max</CTableHeaderCell>
+            {hasPlantChannels && <CTableHeaderCell>Plant</CTableHeaderCell>}
+            <CTableHeaderCell>Total</CTableHeaderCell>
             <CTableHeaderCell className="text-end">
               <CButton size="sm" variant="outline" color="secondary" disabled={creating} onClick={startNew}>
                 Create
@@ -382,12 +435,12 @@ const AquariumLightControlMonthProfilesTab = () => {
           {creating && (
             <React.Fragment key="new">
               <CTableRow active>
-                <CTableDataCell colSpan={4} className="text-body-secondary small border-bottom-0">
+                <CTableDataCell colSpan={columnCount} className="text-body-secondary small border-bottom-0">
                   New month profile
                 </CTableDataCell>
               </CTableRow>
               <CTableRow>
-                <CTableDataCell colSpan={4} className="p-0">
+                <CTableDataCell colSpan={columnCount} className="p-0">
                   {renderEditor('new')}
                 </CTableDataCell>
               </CTableRow>
@@ -418,6 +471,25 @@ const AquariumLightControlMonthProfilesTab = () => {
                       {summary}
                     </div>
                   </CTableDataCell>
+                  <CTableDataCell className={noBorderWhenExpanded}>
+                    <AquariumHierarchyPreview
+                      cells={dayCells(m.periods, dailyProfiles, weekProfiles)}
+                      totalUnits={31}
+                      maxPower={maxPower}
+                      showPlantLine={hasPlantChannels}
+                    />
+                  </CTableDataCell>
+                  <CTableDataCell className={noBorderWhenExpanded}>
+                    {m.max_watts != null ? `${m.max_watts.toFixed(1)}W` : '-'}
+                  </CTableDataCell>
+                  {hasPlantChannels && (
+                    <CTableDataCell className={noBorderWhenExpanded}>
+                      {m.plant_wh != null ? `${m.plant_wh.toFixed(0)}Wh` : '-'}
+                    </CTableDataCell>
+                  )}
+                  <CTableDataCell className={noBorderWhenExpanded}>
+                    {m.total_wh != null ? `${m.total_wh.toFixed(0)}Wh` : '-'}
+                  </CTableDataCell>
                   <CTableDataCell className={`text-end ${noBorderWhenExpanded ?? ''}`}>
                     <div className="d-flex justify-content-end gap-1">
                       <ConfirmDeleteButton
@@ -432,7 +504,7 @@ const AquariumLightControlMonthProfilesTab = () => {
                 </CTableRow>
                 {isExpanded(m.id) && (
                   <CTableRow>
-                    <CTableDataCell colSpan={4} className="p-0">
+                    <CTableDataCell colSpan={columnCount} className="p-0">
                       {renderEditor(m.id)}
                     </CTableDataCell>
                   </CTableRow>

@@ -306,6 +306,22 @@ export default function registerAquariumLightControl(
         targetW = dmctwRow.channelWatts[i] ?? 0;
       }
       if (channel.maxPowerWatts !== undefined) targetW = Math.min(targetW, channel.maxPowerWatts);
+      // Round to 0.1W - `spectrumPercent/100 * basePower` (manual) and
+      // dmctw.ts's own ratio-based distribution (auto) are both plain
+      // floating-point division/multiplication with no rounding of
+      // their own, so an unremarkable spectrum like 25% of a 3.7W base
+      // writes a target device's `value` as a genuine 16-digit float
+      // (e.g. 0.9259259259259031) - not a display bug, the stored value
+      // itself is that noisy. Every OTHER Watts display in this plugin
+      // already normalizes to one decimal for people to read
+      // (`.toFixed(1)`); this is the one write path that never did,
+      // so it round-trips the raw noise straight into the Devices
+      // table's own unformatted Value column, and re-fires on every
+      // tick as the noise itself shifts by float epsilon - reading as
+      // a value that's both too long and constantly "blinking" even
+      // when the real target hasn't meaningfully changed
+      // (AGENTS_TO_DO.md, 2026-09-15 - "Довгі і блимають").
+      targetW = Math.round(targetW * 10) / 10;
 
       // Grace-period clock keys off THIS process's own last-commanded
       // target (a local comparison, not a getDevice round trip before

@@ -19,7 +19,8 @@ import IconButton from 'src/components/IconButton'
 import ExpandToggleButton from 'src/components/table/ExpandToggleButton'
 import { useExpandableRows } from 'src/hooks/useExpandableRows'
 import ConfirmDeleteButton from './ConfirmDeleteButton'
-import { BORDER_GREY } from './theme'
+import AquariumProfileChart from './AquariumProfileChart'
+import AquariumHierarchyPreview from './AquariumHierarchyPreview'
 
 // "Week Profiles" tab (AGENTS_TO_DO.md 2026-09-12, Seasons/profile-
 // hierarchy spec, step 3) - the first of three new levels above Day
@@ -40,6 +41,22 @@ const WEEKDAY_LABELS = {
 }
 const WEEKDAY_SHORT = { monday: 'Mo', tuesday: 'Tu', wednesday: 'We', thursday: 'Th', friday: 'Fr', saturday: 'Sa', sunday: 'Su' }
 
+// One cell per weekday (Monday first, matching `WEEKDAYS`'s own fixed
+// order) - each reads its own assigned Day Profile's already-cascaded
+// MPT average, same "totalW/plantW = child's own total_wh/plant_wh
+// divided by 24" convention `AquariumLightControlMonthProfilesTab.jsx`'s
+// own `dayCells()` already established, just over 7 fixed slots
+// instead of a variable-length covering-period lookup.
+const weekCells = (periods, dailyProfiles) =>
+  periods.map((p, i) => {
+    const row = dailyProfiles?.find((d) => d.id === p.dailyProfileId)
+    return {
+      unit: i,
+      totalW: row?.total_wh != null ? row.total_wh / 24 : 0,
+      plantW: row?.plant_wh != null ? row.plant_wh / 24 : 0,
+    }
+  })
+
 const emptyDraft = () => ({
   name: '',
   description: '',
@@ -54,7 +71,10 @@ const draftFromRow = (w) => ({
   periods: w.periods,
 })
 
-const AquariumLightControlWeekProfilesTab = () => {
+const AquariumLightControlWeekProfilesTab = ({ process }) => {
+  const mainChannels = process?.config?.mainChannels ?? []
+  const maxPower = mainChannels.filter((c) => c.enabled).reduce((sum, c) => sum + (c.maxPowerWatts ?? 0), 0) || 100
+  const hasPlantChannels = mainChannels.some((c) => c.enabled && c.isPlant)
   const [weekProfiles, setWeekProfiles] = useState(null)
   const [dailyProfiles, setDailyProfiles] = useState(null)
   const [error, setError] = useState(null)
@@ -73,8 +93,6 @@ const AquariumLightControlWeekProfilesTab = () => {
     reload()
     request('/light-programs').then(setDailyProfiles)
   }, [])
-
-  const dailyProfileName = (id) => dailyProfiles?.find((p) => p.id === id)?.name ?? null
 
   // "Cannot delete the last remaining" proactive check, same convention
   // as every other profile tab's own `deleteBlockReason` - the API
@@ -202,6 +220,17 @@ const AquariumLightControlWeekProfilesTab = () => {
           onChange={(e) => updateDraft(id, { description: e.target.value })}
         />
 
+        <AquariumProfileChart
+          totalUnits={7}
+          cellUnits={1}
+          cells={weekCells(draft.periods, dailyProfiles)}
+          maxPower={maxPower}
+          showPlantLine={hasPlantChannels}
+          smooth={draft.calcMethod === 'smooth'}
+          formatUnitLabel={(u) => WEEKDAY_SHORT[WEEKDAYS[u % 7]]}
+          majorUnits={[0, 1, 2, 3, 4, 5, 6, 7]}
+        />
+
         <div className="mb-2">
           {draft.periods.map((p, i) => (
             <div key={p.weekday} className="d-flex align-items-center gap-2 mb-2">
@@ -261,6 +290,8 @@ const AquariumLightControlWeekProfilesTab = () => {
     )
   }
 
+  const columnCount = hasPlantChannels ? 7 : 6
+
   return (
     <div>
       {error && <CAlert color="danger">{error}</CAlert>}
@@ -269,7 +300,10 @@ const AquariumLightControlWeekProfilesTab = () => {
           <CTableRow>
             <CTableHeaderCell>Name</CTableHeaderCell>
             <CTableHeaderCell>Description</CTableHeaderCell>
-            <CTableHeaderCell>Days</CTableHeaderCell>
+            <CTableHeaderCell>Preview</CTableHeaderCell>
+            <CTableHeaderCell>Max</CTableHeaderCell>
+            {hasPlantChannels && <CTableHeaderCell>Plant</CTableHeaderCell>}
+            <CTableHeaderCell>Total</CTableHeaderCell>
             <CTableHeaderCell className="text-end">
               <CButton size="sm" variant="outline" color="secondary" disabled={creating} onClick={startNew}>
                 Create
@@ -281,12 +315,12 @@ const AquariumLightControlWeekProfilesTab = () => {
           {creating && (
             <React.Fragment key="new">
               <CTableRow active>
-                <CTableDataCell colSpan={4} className="text-body-secondary small border-bottom-0">
+                <CTableDataCell colSpan={columnCount} className="text-body-secondary small border-bottom-0">
                   New week profile
                 </CTableDataCell>
               </CTableRow>
               <CTableRow>
-                <CTableDataCell colSpan={4} className="p-0">
+                <CTableDataCell colSpan={columnCount} className="p-0">
                   {renderEditor('new')}
                 </CTableDataCell>
               </CTableRow>
@@ -307,26 +341,23 @@ const AquariumLightControlWeekProfilesTab = () => {
                     </div>
                   </CTableDataCell>
                   <CTableDataCell className={noBorderWhenExpanded}>
-                    <div className="d-flex gap-1">
-                      {w.periods.map((p) => (
-                        <span
-                          key={p.weekday}
-                          title={`${WEEKDAY_LABELS[p.weekday]}: ${dailyProfileName(p.dailyProfileId) ?? 'unassigned'}`}
-                          className="small text-center"
-                          style={{
-                            width: '1.6rem',
-                            height: '1.6rem',
-                            lineHeight: '1.6rem',
-                            borderRadius: '50%',
-                            border: `1px solid ${BORDER_GREY}`,
-                            color: p.dailyProfileId ? undefined : 'var(--cui-secondary-color)',
-                            backgroundColor: p.dailyProfileId ? 'var(--cui-info-bg-subtle)' : undefined,
-                          }}
-                        >
-                          {WEEKDAY_SHORT[p.weekday]}
-                        </span>
-                      ))}
-                    </div>
+                    <AquariumHierarchyPreview
+                      cells={weekCells(w.periods, dailyProfiles)}
+                      totalUnits={7}
+                      maxPower={maxPower}
+                      showPlantLine={hasPlantChannels}
+                    />
+                  </CTableDataCell>
+                  <CTableDataCell className={noBorderWhenExpanded}>
+                    {w.max_watts != null ? `${w.max_watts.toFixed(1)}W` : '-'}
+                  </CTableDataCell>
+                  {hasPlantChannels && (
+                    <CTableDataCell className={noBorderWhenExpanded}>
+                      {w.plant_wh != null ? `${w.plant_wh.toFixed(0)}Wh` : '-'}
+                    </CTableDataCell>
+                  )}
+                  <CTableDataCell className={noBorderWhenExpanded}>
+                    {w.total_wh != null ? `${w.total_wh.toFixed(0)}Wh` : '-'}
                   </CTableDataCell>
                   <CTableDataCell className={`text-end ${noBorderWhenExpanded ?? ''}`}>
                     <div className="d-flex justify-content-end gap-1">
@@ -342,7 +373,7 @@ const AquariumLightControlWeekProfilesTab = () => {
                 </CTableRow>
                 {isExpanded(w.id) && (
                   <CTableRow>
-                    <CTableDataCell colSpan={4} className="p-0">
+                    <CTableDataCell colSpan={columnCount} className="p-0">
                       {renderEditor(w.id)}
                     </CTableDataCell>
                   </CTableRow>

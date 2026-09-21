@@ -1,4 +1,4 @@
-import React, { useEffect, useId, useMemo, useRef, useState } from 'react'
+import React, { useEffect, useMemo, useRef, useState } from 'react'
 import {
   CAlert,
   CButton,
@@ -21,6 +21,7 @@ import { useExpandableRows } from 'src/hooks/useExpandableRows'
 import ConfirmDeleteButton from './ConfirmDeleteButton'
 import DefaultToggle from './DefaultToggle'
 import AquariumProgramPreview from './AquariumProgramPreview'
+import AquariumProfileChart from './AquariumProfileChart'
 
 const MINUTES_PER_DAY = 1440
 // Program-only editing granularity for the period table below the
@@ -316,537 +317,6 @@ const computeProgramMetrics = (periods, curve, mainChannels, profilesById) => {
   return { totalWh, plantWh }
 }
 
-// The Program's own daily diagram ("Візуалізація добової блок-
-// діаграми", AGENTS_TO_DO.md 2026-09-01 Light Program Editor roadmap
-// step 7) - three layers over the same 0-1440 horizontal axis:
-// 1. A colored band, a single SVG gradient smoothly interpolated across
-//    every Power Curve grid cell's own additive-mixed color per
-//    `mixCellColor` above - "Діаграма підсвічується градуально по
-//    горизонталі очікуваним кольором і яскравістю" was the original
-//    spec (archive-development's own 2026-08-31 Q&A: "градієнтом
-//    кольору/яскравості"), but an earlier round rendered one flat-
-//    filled rect per cell instead, reading as coarse hard-edged blocks
-//    rather than a real gradient (AGENTS_TO_DO.md 2026-09-07 - "дуже
-//    груба градація з малою роздільчою здатністю візуально") - see the
-//    gradient-stop construction below for the actual fix. Fixed at 30%
-//    of the plot height, the curve line's own clip area gets the
-//    remaining 70% (AGENTS_TO_DO.md 2026-09-07 polish round).
-// 2. The selected Power Curve's own smoothed line on top ("На діаграмі
-//    повинна бути вибрана крива потужності") - same quadratic-bezier-
-//    through-midpoints smoothing AquariumLightControlPowerCurvesTab.jsx's
-//    own Viewer mode uses (including its "break the stroke across a 0W
-//    run instead of drawing a flat line along the baseline" fix,
-//    2026-09-07 - "Біла жирна лінія рівня потужності на нульовій
-//    позначці не повинна відображатися"), duplicated here rather than
-//    shared since each tab's diagram is meant to stand alone.
-// 3. Solid 2px vertical lines at period boundaries (2026-09-07 -
-//    replaced the original dashed white lines, both for visibility
-//    against the colored band and to read unambiguously as "a boundary",
-//    not just another gridline; originally red, swapped to blue in a
-//    2026-09-10 color experiment alongside the curve line itself
-//    swapping from white to red - see that round's own comment on the
-//    curve stroke below).
-//
-// Grid (2026-09-07) originally matched AquariumLightControlPowerCurvesTab
-// .jsx's own CurveViewer exactly - a fixed 2-hour-spaced vertical grid
-// (major every 6h, minor every 2h, both labeled) plus a zero baseline.
-// The major (6h) ticks still always show, but the minor ticks became
-// zoom-adaptive in the 2026-09-10 zoom-selector round (see that round's
-// own comment above `majorMinutes`/`minorMinutes`) - denser as the
-// diagram is zoomed in, rather than staying fixed at 2h regardless of
-// how much extra width zooming reveals. Hour labels live in their own
-// strip below the zero line rather than overlapping the chart content.
-// Both the gridlines and the period-boundary
-// lines stop at `curveTop` (2026-09-07 - "роздільчі лінії повинні
-// закінчуватися зверху ДО ГРАДАЦІЇ") rather than running through the
-// gradient band, so the band stays a clean, uninterrupted color area
-// against the black background.
-const ProgramDiagram = ({ periods, curve, mainChannels, profilesById, hoveredIndex, zoom, smooth }) => {
-  // Derived fresh from the live `periods` prop every render, not a
-  // snapshot taken at hover time - `periods[i]`'s own `start`/`end` can
-  // change afterward (the -/+ buttons or typing a new time) while the
-  // mouse never leaves the row, so a snapshot would silently go stale
-  // and highlight the period's OLD boundaries (AGENTS_TO_DO.md
-  // 2026-09-10 - "відмічений жовтим... період на діаграмі не
-  // перераховується автоматично").
-  const hoveredPeriod = hoveredIndex != null ? periods[hoveredIndex] : null
-  // `useId` keeps the gradient/clip ids unique per rendered instance -
-  // more than one Program row can be expanded at once, and a hardcoded
-  // id would let the browser's own id-based `url(#...)` lookup resolve
-  // to whichever instance's <defs> happened to render last, silently
-  // breaking every OTHER instance's own clip/fill.
-  const gradientId = useId()
-  const clipId = useId()
-
-  // Real-pixel sizing (AGENTS_TO_DO.md 2026-09-10 - see `ZOOM_OPTIONS`'s
-  // own comment for the full "why" of this rewrite). `containerWidth` is
-  // the block's own measured width, unrelated to `zoom` - it's the
-  // reference the diagram fits exactly at `zoom === 1`, same measuring
-  // setup this diagram already had before zoom existed.
-  //
-  // Measuring `containerRef` directly only works because the two
-  // `<CTableDataCell colSpan={7} className="p-0">` cells that host this
-  // diagram (in the outer table below) wrap their content in a
-  // `<div style={{ display: 'grid', gridTemplateColumns: 'minmax(0,
-  // 1fr)' }}>` - the exact same fix already documented in this file's
-  // own history for `AquariumLightControlPowerCurvesTab.jsx`'s
-  // EqualizerEditor: CoreUI's `<CTable>` uses `table-layout: auto` by
-  // default, whose column-sizing algorithm still consults an
-  // `overflow: auto` descendant's own preferred (min-content) width -
-  // without the `minmax(0, 1fr)` grid track breaking that chain, a
-  // zoomed-in SVG here would inflate the surrounding table cell instead
-  // of scrolling inside itself, which in turn would make the NEXT
-  // ResizeObserver tick report an even bigger `containerWidth` -
-  // genuine runaway feedback caught live while this diagram's zoom was
-  // first built (reported widths in the tens of millions of pixels from
-  // a single wheel tick, before the grid wrapper was in place).
-  const containerRef = useRef(null)
-  const [containerWidth, setContainerWidth] = useState(900)
-
-  useEffect(() => {
-    const el = containerRef.current
-    if (!el) return undefined
-    const observer = new ResizeObserver((entries) => {
-      const entry = entries[0]
-      if (entry) setContainerWidth(entry.contentRect.width)
-    })
-    observer.observe(el)
-    return () => observer.disconnect()
-  }, [])
-
-  // Plain wheel scroll pans the (possibly zoomed-wide) diagram
-  // horizontally, same convenience as before - a native (non-React)
-  // listener is required here, not `onWheel`: React 17+ registers its
-  // own synthetic wheel listener as `passive: true` at the root, so
-  // `e.preventDefault()` inside a regular `onWheel` handler is silently
-  // ignored (with a console warning). Ctrl/Cmd+Scroll is left alone
-  // (no `preventDefault`) so the browser's own native page-zoom still
-  // works over this element, now that this diagram no longer hijacks
-  // that gesture for its own (removed) continuous zoom.
-  useEffect(() => {
-    const el = containerRef.current
-    if (!el) return undefined
-    const handleWheel = (e) => {
-      if (e.ctrlKey || e.metaKey) return
-      e.preventDefault()
-      el.scrollLeft += e.deltaY !== 0 ? e.deltaY : e.deltaX
-    }
-    el.addEventListener('wheel', handleWheel, { passive: false })
-    return () => el.removeEventListener('wheel', handleWheel)
-  }, [])
-
-  // The diagram's own on-screen WIDTH scales with `zoom`; nothing else
-  // does. `pxPerUnit` converts the design's original abstract units
-  // (tuned for a 600-wide canvas) into real pixels at the container's
-  // OWN natural density, same at every zoom level - the diagram simply
-  // gets wider (more of the day's own timeline per pixel-row) as zoom
-  // increases, never taller, and never distorted, matching
-  // `EqualizerEditor`'s own "more/wider content scrolls, nothing
-  // stretches unevenly" convention.
-  const width = containerWidth * zoom
-  const pxPerUnit = containerWidth / 600
-  const axisHeightUnits = 16
-  const bandGapUnits = 4
-  // Band/curve split changed from 30/70 to 40/60 (AGENTS_TO_DO.md
-  // 2026-09-08), then the band shrunk another 20% on top of that
-  // (2026-09-10 - "зменши верхню частину діаграми... по висоті на
-  // 20%. Нижню лиши як є"): the curve's own height is kept exactly
-  // what the old 40/60 split gave it, and only the band's own height
-  // (and therefore the diagram's total height) shrinks - the request
-  // was explicitly to shrink the band, not to re-split the same total.
-  // `axisHeightUnits` only ever feeds this abstract band/curve-height
-  // proportion math (via `legacyPlotHeightUnits`) - it is NOT the
-  // actual rendered axis-strip height below, see `axisHeight` there.
-  const legacyPlotHeightUnits = 180 - axisHeightUnits
-  const legacyBandHeightUnits = (legacyPlotHeightUnits - bandGapUnits) * 0.4
-  const curveHeightUnits = legacyPlotHeightUnits - bandGapUnits - legacyBandHeightUnits
-  const bandHeightUnits = legacyBandHeightUnits * 0.8
-  const curveTopUnits = bandHeightUnits + bandGapUnits
-  const plotHeightUnits = curveTopUnits + curveHeightUnits
-  const bandGap = bandGapUnits * pxPerUnit
-  const curveHeight = curveHeightUnits * pxPerUnit
-  const bandHeight = bandHeightUnits * pxPerUnit
-  const curveTop = curveTopUnits * pxPerUnit
-  const plotHeight = plotHeightUnits * pxPerUnit
-  // Fixed pixel literal, NOT `* pxPerUnit` - same convention as the
-  // label's own `fontSize`/y-offset (2026-09-10 round), and the exact
-  // same value CurveViewer's own `axisHeight` uses, so the reserved
-  // strip below the zero line is pixel-for-pixel identical on both
-  // diagrams. Previously this scaled with `pxPerUnit` (container
-  // density) while the label above it didn't anymore, so on any
-  // reasonably wide/zoomed diagram the strip reserved far more room
-  // than the label actually needed, showing up as a big empty black
-  // gap at the very bottom (AGENTS_TO_DO.md 2026-09-10 - "великий
-  // чорний паддінг під лейблами... зробити [лейбли] однаковими
-  // візуально на обох діаграмах").
-  const axisHeight = 14
-  const height = plotHeight + axisHeight
-  const sortedPoints = [...curve.points].sort((a, b) => a.minute - b.minute)
-  // Fixed system ceiling, NOT auto-scaled to this curve's own peak -
-  // same fixed-scale convention AquariumLightControlPowerCurvesTab.jsx's
-  // own CurveViewer already uses, and for the same reason (AGENTS_TO_DO.md
-  // 2026-09-08 - "Масштаб графіка... не відповідає рівню виданого
-  // темплейту... в темплейті він менший"): auto-scaling to each curve's
-  // own max makes every curve's peak touch the top of the chart
-  // regardless of how much of the system's real capacity it actually
-  // uses, hiding exactly what this diagram is for - comparing a
-  // curve's REAL level, not just its shape.
-  const maxPower = mainChannels.filter((c) => c.enabled).reduce((sum, c) => sum + (c.maxPowerWatts ?? 0), 0) || 100
-
-  const x = (minute) => (minute / MINUTES_PER_DAY) * width
-  // Clamped to maxPower - see CurveViewer's own identical fix in
-  // AquariumLightControlPowerCurvesTab.jsx (AGENTS_TO_DO.md 2026-09-10
-  // - "На кроці 30хв зникає заливка під кривою"): a stored curve can
-  // hold a value above the CURRENT maxPower if a main channel was
-  // disabled after the curve was created, and an unclamped y goes
-  // negative, which can make the fill polygon render invisible under
-  // the nonzero winding rule even though the stroke line looks fine.
-  const y = (power) => curveTop + curveHeight - (Math.min(power, maxPower) / maxPower) * curveHeight
-
-  // Zero-aware anchors, ported from CurveViewer's own logic: a non-zero
-  // point contributes one anchor at its segment's center (nice smooth
-  // curvature), a zero point contributes TWO anchors pinned to the
-  // baseline at its segment's exact start/end - so a 0W stretch's own
-  // stroke can be genuinely broken (see the run-splitting loop below)
-  // rather than drawn as a flat line sitting on the zero baseline.
-  const dayAnchors = sortedPoints.flatMap((p) =>
-    p.powerWatts === 0
-      ? [
-          { minute: p.minute, py: y(0), zero: true },
-          { minute: p.minute + curve.step_minutes, py: y(0), zero: true },
-        ]
-      : [{ minute: p.minute + curve.step_minutes / 2, py: y(p.powerWatts), zero: false }],
-  )
-  const firstAnchor = dayAnchors[0]
-  const lastAnchor = dayAnchors[dayAnchors.length - 1]
-  const wrappedAnchors = [
-    { ...lastAnchor, minute: lastAnchor.minute - MINUTES_PER_DAY },
-    ...dayAnchors,
-    { ...firstAnchor, minute: firstAnchor.minute + MINUTES_PER_DAY },
-  ]
-  // A run of consecutive 0W points each contributes its own start/end
-  // anchor pair, so back-to-back zero segments share an exact duplicate
-  // anchor at the boundary between them (same minute, same baseline py)
-  // - collapsing those into one keeps the same visible shape but avoids
-  // feeding a zero-length "Q x,y x,y" curve command into the path for
-  // every extra 0W point in the run. AGENTS_TO_DO.md 2026-09-10 - "В
-  // Programs все одно заливку показувати не хоче, навіть коли масштаб
-  // змінюю": Chrome's SVG rasterizer can drop painting a sliver of an
-  // otherwise-valid fill at certain non-integer zoom/scale factors when
-  // the path is built from many of these redundant no-op segments (a
-  // long run of consecutive 0W points, like the "Test" curve/program's
-  // own multi-hour off periods, was generating dozens of them) - fewer
-  // degenerate segments is a real fix for that, not a workaround.
-  const anchors = wrappedAnchors.filter(
-    (a, i) => i === 0 || a.minute !== wrappedAnchors[i - 1].minute || a.py !== wrappedAnchors[i - 1].py,
-  )
-  const curveCoords = anchors.map((a) => [x(a.minute), a.py])
-
-  // A run of two-or-more consecutive zero anchors breaks the stroke
-  // entirely instead of drawing a flat "phantom" line - 0W means the
-  // light is genuinely off. Only the flat all-off middle disappears; a
-  // ramp up from or down to zero still draws all the way to the
-  // baseline, since only BOTH endpoints being zero anchors hides a
-  // segment.
-  let strokePath = ''
-  let runOpen = false
-  for (let i = 1; i < curveCoords.length; i++) {
-    const [px, py] = curveCoords[i - 1]
-    const [cx, cy] = curveCoords[i]
-    const segmentVisible = !(anchors[i - 1].zero && anchors[i].zero)
-    if (!segmentVisible) {
-      if (runOpen) {
-        strokePath += ` L ${px},${py}`
-        runOpen = false
-      }
-      continue
-    }
-    if (!runOpen) {
-      strokePath += ` M ${px},${py}`
-      runOpen = true
-    }
-    strokePath += ` Q ${px},${py} ${(px + cx) / 2},${(py + cy) / 2}`
-  }
-  if (runOpen) {
-    const [lx, ly] = curveCoords[curveCoords.length - 1]
-    strokePath += ` L ${lx},${ly}`
-  }
-
-  // Monochrome transparent fill under the curve (AGENTS_TO_DO.md
-  // 2026-09-10 - "заливку... потрібно додати також до діаграми в
-  // Programs"), same technique as Power Curves' own `CurveViewer`: one
-  // continuous polygon down to the zero baseline, no zero-gap logic of
-  // its own needed - during a true 0W stretch the polygon's own height
-  // is already ~0 there.
-  let fillPath = `M ${curveCoords[0][0]},${curveCoords[0][1]}`
-  for (let i = 1; i < curveCoords.length; i++) {
-    const [px, py] = curveCoords[i - 1]
-    const [cx, cy] = curveCoords[i]
-    fillPath += ` Q ${px},${py} ${(px + cx) / 2},${(py + cy) / 2}`
-  }
-  fillPath += ` L ${curveCoords[curveCoords.length - 1][0]},${curveCoords[curveCoords.length - 1][1]}`
-  fillPath += ` L ${width},${plotHeight} L 0,${plotHeight} Z`
-
-  // Raw (unsmoothed) alternative to the two paths above - a literal
-  // staircase through the curve's own step-function data, no bezier
-  // curvature at all (AGENTS_TO_DO.md 2026-09-10 - "додати ще один
-  // селектор згладжувати/не згладжувати... для візуалізації червоної
-  // лінії в програмі (згладжена/не згладжена)"). Each point holds its
-  // own value flat across its own cell (`[minute, minute + step)`), with
-  // a vertical riser at the cell boundary into the next point's own
-  // value - the plain step-function reading `resampleToGrid` already
-  // treats this data as elsewhere in this project, just drawn instead
-  // of resampled. Same "0W is a genuine gap" rule as the smoothed
-  // stroke, but simpler to express here: a straight line can't overshoot
-  // the way a bezier through a discontinuity can, so the raw fill needs
-  // no zero-anchor special-casing at all - `y(0)` already sits exactly
-  // on the baseline.
-  //
-  // The stroke ALSO needs an explicit vertical riser down to the
-  // baseline at the start and end of every lit run, not just between
-  // its own internal steps - a bare `M` at the run's first point jumps
-  // the pen there without drawing anything, so the rising/falling edges
-  // (where the run actually touches 0W) were invisible even though the
-  // internal risers between two non-zero steps rendered fine
-  // (AGENTS_TO_DO.md 2026-09-10 - "Немає бокових вертикальних ліній на
-  // початку і кінці освітленого періоду... всередині я їх бачу"). The
-  // fill never had this problem - it already routes through `y(0)` (the
-  // baseline) for every 0W cell, so its own edge is already a plain
-  // vertical line at each transition.
-  let rawStrokePath = ''
-  let rawFillPath = `M 0,${plotHeight}`
-  let rawRunOpen = false
-  sortedPoints.forEach((p) => {
-    const startX = x(p.minute)
-    const endX = x(p.minute + curve.step_minutes)
-    const py = y(p.powerWatts)
-    rawFillPath += ` L ${startX},${py} L ${endX},${py}`
-    if (p.powerWatts === 0) {
-      if (rawRunOpen) {
-        rawStrokePath += ` L ${startX},${plotHeight}`
-        rawRunOpen = false
-      }
-      return
-    }
-    rawStrokePath += rawRunOpen ? ` L ${startX},${py}` : ` M ${startX},${plotHeight} L ${startX},${py}`
-    rawStrokePath += ` L ${endX},${py}`
-    rawRunOpen = true
-  })
-  if (rawRunOpen) rawStrokePath += ` L ${width},${plotHeight}`
-  rawFillPath += ` L ${width},${plotHeight} Z`
-
-  const displayStrokePath = smooth ? strokePath : rawStrokePath
-  const displayFillPath = smooth ? fillPath : rawFillPath
-
-  const sortedPeriods = [...periods].sort((a, b) => a.start - b.start)
-
-  // Major landmarks (quarter-day boundaries) always show, regardless of
-  // zoom - five labels always have room even at the smallest "fit"
-  // width. Minor ticks adapt to zoom instead of staying fixed at every
-  // 2 hours (AGENTS_TO_DO.md 2026-09-10 - "Адаптація кількості часових
-  // лейблів до масштабу"): same tightest-legible-interval search
-  // `EqualizerEditor` already uses for its own axis, scaled by
-  // `pxPerUnit` so the legibility floor tracks the container's own
-  // density rather than a flat pixel count. At `zoom === 1` this picks
-  // exactly the same 120min (2h) interval the diagram always used
-  // before zoom existed - `(120/1440)*width` there equals `50*pxPerUnit`
-  // precisely, since `width` and `pxPerUnit` both derive from the same
-  // `containerWidth`.
-  const majorMinutes = [0, 360, 720, 1080, 1440]
-  const minLabelSpacingPx = 50 * pxPerUnit
-  const minorIntervalMinutes =
-    [15, 30, 60, 120].find((candidate) => (candidate / MINUTES_PER_DAY) * width >= minLabelSpacingPx) ?? 120
-  const minorMinutes = []
-  for (let m = minorIntervalMinutes; m < MINUTES_PER_DAY; m += minorIntervalMinutes) {
-    if (!majorMinutes.includes(m)) minorMinutes.push(m)
-  }
-  // `minuteToHHMM` wraps 1440 back to "00:00", which would misread as
-  // the START of the day at the diagram's own far-right edge instead of
-  // its end.
-  const formatAxisLabel = (m) => (m === MINUTES_PER_DAY ? '24:00' : minuteToHHMM(m))
-
-  // One solid color per grid cell - `smooth` decides only how these get
-  // PAINTED (blended into a continuous gradient, or left as hard-edged
-  // blocks), never how they're COMPUTED: same `channelWattsAtCell`/
-  // `mixCellColor` call this diagram already used before the smoothing
-  // toggle existed (AGENTS_TO_DO.md 2026-09-10 - "ще один селектор
-  // згладжувати/не згладжувати... для побудови робочої таблиці
-  // похвилинних поканальних рівнів потужності").
-  const cellColors = sortedPoints.map((p) => {
-    const period = periodAtMinute(sortedPeriods, p.minute)
-    const watts = channelWattsAtCell(period, profilesById, mainChannels, p.powerWatts)
-    return { minute: p.minute, color: mixCellColor(watts, mainChannels) }
-  })
-  // SVG interpolates linearly between adjacent stops in RGB space, so
-  // the band reads as a continuous color transition across the day
-  // instead of visibly stepping at every cell boundary - only built
-  // (and only rendered, below) when `smooth`; unsmoothed mode paints
-  // `cellColors` as hard-edged blocks instead, one flat `<rect>` per
-  // cell, matching this diagram's own pre-gradient history (see this
-  // component's own top-of-file doc comment).
-  const gradientStops = cellColors.map((c) => ({
-    offset: Math.min(Math.max((c.minute + curve.step_minutes / 2) / MINUTES_PER_DAY, 0), 1),
-    color: c.color,
-  }))
-
-  // Period-boundary line width and the grid/curve stroke widths and
-  // font sizes below are all `* pxPerUnit`, never `* zoom` - zoom only
-  // ever widens the timeline (`width`, above), it never thickens a line
-  // or grows a label, which is exactly the distortion this whole
-  // rewrite was meant to eliminate.
-  const periodLineStrokeWidth = 2 * pxPerUnit
-
-  return (
-    <div ref={containerRef} className="mb-1" style={{ width: '100%', overflowX: 'auto' }} title="Scroll to pan">
-      <svg
-        width={width}
-        height={height}
-        viewBox={`0 0 ${width} ${height}`}
-        style={{ background: '#000', display: 'block' }}
-      >
-        <defs>
-          {smooth && (
-            <linearGradient id={gradientId} x1="0" x2="1" y1="0" y2="0">
-              {gradientStops.map((s, i) => (
-                <stop key={i} offset={s.offset} stopColor={s.color} />
-              ))}
-            </linearGradient>
-          )}
-          <clipPath id={clipId}>
-            <rect x={0} y={curveTop} width={width} height={curveHeight} />
-          </clipPath>
-        </defs>
-        {/* Height is `curveTop`, not `bandHeight` - the band fills the
-            full area up to where the curve's own clip region begins,
-            so `bandGap` stays a pure LAYOUT spacing (how far below the
-            band the curve line starts) without leaving a visible black
-            seam between the two (AGENTS_TO_DO.md 2026-09-08 - "чорний
-            зазор між градацією кольорів і графіком"). Unsmoothed mode
-            paints the same per-cell colors as hard-edged blocks instead
-            of blending them through a gradient. */}
-        {smooth ? (
-          <rect x={0} y={0} width={width} height={curveTop} fill={`url(#${gradientId})`} />
-        ) : (
-          cellColors.map((c) => (
-            <rect
-              key={c.minute}
-              x={x(c.minute)}
-              y={0}
-              width={x(c.minute + curve.step_minutes) - x(c.minute)}
-              height={curveTop}
-              fill={c.color}
-            />
-          ))
-        )}
-        {/* Divider between the color band and the curve area, same
-            style as the zero baseline below (AGENTS_TO_DO.md 2026-09-09
-            - "додай роздільну лінію між цими блоками, як на 0"). */}
-        <line
-          x1={0}
-          y1={curveTop}
-          x2={width}
-          y2={curveTop}
-          stroke="var(--cui-border-color, #444)"
-          strokeWidth={pxPerUnit}
-          strokeOpacity={0.3}
-        />
-        {/* Zero baseline, same convention as CurveViewer's own. */}
-        <line
-          x1={0}
-          y1={plotHeight}
-          x2={width}
-          y2={plotHeight}
-          stroke="var(--cui-border-color, #444)"
-          strokeWidth={pxPerUnit}
-          strokeOpacity={0.3}
-        />
-        {minorMinutes.map((m) => (
-          <g key={m}>
-            <line
-              x1={x(m)}
-              y1={curveTop}
-              x2={x(m)}
-              y2={plotHeight}
-              stroke="var(--cui-border-color, #444)"
-              strokeWidth={pxPerUnit}
-              strokeOpacity={0.3}
-            />
-            {/* Fixed literal, not `* pxPerUnit` - deliberately NOT
-                scaled with container width like the rest of this
-                diagram's stroke widths/fonts are, so it renders at the
-                same literal size as `CurveViewer`'s own axis labels in
-                Power Curves regardless of either diagram's own context
-                (AGENTS_TO_DO.md 2026-09-10 - "на діаграмі programs:
-                зависокі... на prevew Power Curve: занизькі... зроби їх
-                однаковими по висоті... з гармонічною висотою"). */}
-            <text x={x(m)} y={plotHeight + 11} fontSize={10} fill="#aaa" textAnchor="middle">
-              {formatAxisLabel(m)}
-            </text>
-          </g>
-        ))}
-        {majorMinutes.map((m) => (
-          <g key={m}>
-            <line
-              x1={x(m)}
-              y1={curveTop}
-              x2={x(m)}
-              y2={plotHeight}
-              stroke="var(--cui-border-color, #444)"
-              strokeWidth={pxPerUnit}
-              strokeOpacity={0.5}
-            />
-            <text
-              x={x(m)}
-              y={plotHeight + 11}
-              fontSize={10}
-              fill="#aaa"
-              textAnchor={m === 0 ? 'start' : m === MINUTES_PER_DAY ? 'end' : 'middle'}
-            >
-              {formatAxisLabel(m)}
-            </text>
-          </g>
-        ))}
-        {sortedPeriods.slice(1).map((p) => (
-          <line
-            key={p.start}
-            x1={x(p.start)}
-            y1={curveTop}
-            x2={x(p.start)}
-            y2={plotHeight}
-            // Blue, swapped from red in the same 2026-09-10 color
-            // experiment that moved the curve line itself from white to
-            // red (AGENTS_TO_DO.md - "колір білої жирної кривої
-            // потужності на червоний... червоні розділові смуги між
-            // періодами на сині").
-            stroke="var(--cui-info, blue)"
-            strokeWidth={periodLineStrokeWidth}
-          />
-        ))}
-        <g clipPath={`url(#${clipId})`}>
-          <path d={displayFillPath} fill="#fff" fillOpacity={0.15} stroke="none" />
-          <path d={displayStrokePath} fill="none" stroke="red" strokeWidth={2 * pxPerUnit} strokeOpacity={0.85} />
-        </g>
-        {/* Hovering a period row below highlights its own stretch of the
-            diagram - "замалювати жовтим напівпрозорим кольором блок,
-            який відображає відповідний період" (AGENTS_TO_DO.md
-            2026-09-08). Drawn last so it tints the band, grid, and curve
-            underneath it rather than being covered by them. */}
-        {hoveredPeriod && (
-          <rect
-            x={x(hoveredPeriod.start)}
-            y={0}
-            width={x(hoveredPeriod.end) - x(hoveredPeriod.start)}
-            height={plotHeight}
-            fill="var(--cui-warning, #ffc107)"
-            fillOpacity={0.3}
-            style={{ pointerEvents: 'none' }}
-          />
-        )}
-      </svg>
-    </div>
-  )
-}
-
 const emptyDraft = (curves) => ({
   name: '',
   description: '',
@@ -885,18 +355,24 @@ const draftFromRow = (p, curves) => ({
 //
 // Table-with-expandable-rows redesign (AGENTS_TO_DO.md 2026-09-04) -
 // same per-row `drafts` (keyed by id) pattern as the other two tabs.
-// List columns (2026-09-08): Preview is now a real shrunk-down
-// `ProgramDiagram` (`AquariumProgramPreview.jsx`, was a placeholder),
-// and Info (a bare "N periods" count) is replaced by three real
-// metrics - Max/Plant/Total - computed the same way the expanded
-// editor's own bottom row already does, just per row instead of only
-// for whichever one is expanded.
+// List columns (2026-09-08): Preview is now a real shrunk-down diagram
+// (`AquariumProgramPreview.jsx`, a self-contained widget, was a
+// placeholder), and Info (a bare "N periods" count) is replaced by
+// three real metrics - Max/Plant/Total - computed the same way the
+// expanded editor's own bottom row already does, just per row instead
+// of only for whichever one is expanded. The expanded editor's own
+// diagram was `ProgramDiagram` (this file's own local component) until
+// 2026-09-14, when it was replaced by `AquariumProfileChart.jsx` (the
+// unification that also replaced `CurveViewer`/`EqualizerEditor` in
+// AquariumLightControlPowerCurvesTab.jsx) - see that file's own header
+// comment for the full "why one component" reasoning.
 const AquariumLightControlProgramsTab = ({ process }) => {
   const mainChannels = process.config.mainChannels ?? []
   const hasPlantChannels = mainChannels.some((c) => c.enabled && c.isPlant)
-  // Same fixed system ceiling `ProgramDiagram` uses for its own curve
-  // scale - shared here so the list's own Preview column and Max column
-  // both render against the same reference the expanded editor does.
+  // Same fixed system ceiling `AquariumProfileChart` uses for its own
+  // curve scale - shared here so the list's own Preview column and Max
+  // column both render against the same reference the expanded editor
+  // does.
   const maxPower = mainChannels.filter((c) => c.enabled).reduce((sum, c) => sum + (c.maxPowerWatts ?? 0), 0) || 100
 
   const [programs, setPrograms] = useState(null)
@@ -909,7 +385,7 @@ const AquariumLightControlProgramsTab = ({ process }) => {
   const [expandedIds, setExpandedIds] = useState([])
   const { isExpanded, toggleOne } = useExpandableRows(expandedIds, setExpandedIds)
   // { id, start, end } | null - which row's period is currently hovered
-  // in the period table, so ProgramDiagram can highlight that stretch
+  // in the period table, so the diagram can highlight that stretch
   // (AGENTS_TO_DO.md 2026-09-08). Lifted up here rather than local state
   // inside `renderEditor` - that function isn't its own component (it's
   // a plain helper called 0-N times per render for whichever rows are
@@ -1230,14 +706,41 @@ const AquariumLightControlProgramsTab = ({ process }) => {
         </div>
 
         {draftCurve && (
-          <ProgramDiagram
-            periods={draft.periods}
-            curve={draftCurve}
-            mainChannels={mainChannels}
-            profilesById={profilesById}
-            hoveredIndex={hoveredPeriod?.id === id ? hoveredPeriod.index : null}
-            zoom={draft.zoom}
+          <AquariumProfileChart
+            totalUnits={MINUTES_PER_DAY}
+            cellUnits={draftCurve.step_minutes}
+            cells={draftCurve.points.map((point) => {
+              const period = periodAtMinute(draft.periods, point.minute)
+              const watts = channelWattsAtCell(period, profilesById, mainChannels, point.powerWatts)
+              // `totalW` is the curve's own raw value - same convention
+              // the original `ProgramDiagram` always used for its own
+              // red line (AGENTS_TO_DO.md 2026-09-15 - "червона лінія
+              // не відповідає Day Curves Viewer"), NOT a per-channel-
+              // weighted sum, which flatlines to 0 for any period with
+              // no assigned Light Profile (a period the curve itself
+              // still has real power at) and can otherwise diverge
+              // whenever a Light Profile's own spectrum doesn't sum to
+              // exactly 100% - both would visibly distort the shape
+              // away from what Day Curves shows for the same curve.
+              // `plantW` is genuinely per-channel (Plant's own share of
+              // that raw value), unlike `totalW` - there's no "raw"
+              // equivalent to fall back to for it.
+              let plantW = 0
+              mainChannels.forEach((ch, i) => {
+                if (ch.isPlant) plantW += watts[i]
+              })
+              return { unit: point.minute, totalW: point.powerWatts, plantW, color: mixCellColor(watts, mainChannels) }
+            })}
+            maxPower={maxPower}
+            showPlantLine={hasPlantChannels}
+            cellColor={(c) => c.color}
             smooth={draft.smooth}
+            periods={draft.periods}
+            hoveredIndex={hoveredPeriod?.id === id ? hoveredPeriod.index : null}
+            formatUnitLabel={(m) => (m === MINUTES_PER_DAY ? '24:00' : minuteToHHMM(m))}
+            majorUnits={[0, 360, 720, 1080, 1440]}
+            minorCandidates={[15, 30, 60, 120]}
+            zoom={draft.zoom}
           />
         )}
 

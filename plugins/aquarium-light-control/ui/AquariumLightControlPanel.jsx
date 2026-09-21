@@ -12,6 +12,7 @@ import {
 } from '@coreui/icons'
 import { api, request } from 'src/api/client'
 import { useProcessLiveState } from 'src/api/useLiveProcess'
+import { useNow } from 'src/hooks/useNow'
 import NumericStepper from 'src/views/devices/NumericStepper'
 import AquariumLightControlTemplatesTab from './AquariumLightControlTemplatesTab'
 import AquariumLightControlPowerCurvesTab from './AquariumLightControlPowerCurvesTab'
@@ -19,6 +20,7 @@ import AquariumLightControlProgramsTab from './AquariumLightControlProgramsTab'
 import AquariumLightControlWeekProfilesTab from './AquariumLightControlWeekProfilesTab'
 import AquariumLightControlMonthProfilesTab from './AquariumLightControlMonthProfilesTab'
 import AquariumLightControlYearProfilesTab from './AquariumLightControlYearProfilesTab'
+import AquariumProfileChart from './AquariumProfileChart'
 
 // Labels renamed 2026-09-12 (Seasons/profile-hierarchy spec,
 // AGENTS_TO_DO.md) - these three become the bottom three levels of a
@@ -69,6 +71,38 @@ const channelWattsAtCell = (period, profilesById, mainChannels, curvePowerAtCell
   })
 }
 
+// Also duplicated from AquariumLightControlProgramsTab.jsx (same
+// "screen blend" formula, its own doc comment has the full history) -
+// needed here for the day diagram's own color band, driven by
+// `/dmctw`'s already-resolved `channelWatts` per minute rather than a
+// Day Profile's own periods+curve.
+const hexToRgb = (hex) => {
+  const clean = (hex || '#000000').replace('#', '')
+  const n = parseInt(clean, 16)
+  return [(n >> 16) & 255, (n >> 8) & 255, n & 255]
+}
+const mixCellColor = (channelWatts, mainChannels) => {
+  let productR = 1
+  let productG = 1
+  let productB = 1
+  mainChannels.forEach((ch, i) => {
+    if (!ch.enabled || !ch.maxPowerWatts) return
+    const alpha = Math.min((channelWatts[i] ?? 0) / ch.maxPowerWatts, 1)
+    if (alpha <= 0) return
+    const [cr, cg, cb] = hexToRgb(ch.color)
+    productR *= 1 - alpha * (cr / 255)
+    productG *= 1 - alpha * (cg / 255)
+    productB *= 1 - alpha * (cb / 255)
+  })
+  return `rgb(${Math.round((1 - productR) * 255)}, ${Math.round((1 - productG) * 255)}, ${Math.round((1 - productB) * 255)})`
+}
+
+const minuteToHHMM = (minute) => {
+  const h = Math.floor(minute / 60) % 24
+  const m = minute % 60
+  return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`
+}
+
 // "1. Control" (Node Aquarium Light.txt) - mode/template/power totals,
 // live via the process's own metrics (plugins/aquarium-light-control/
 // process.ts's setMetrics call, same mechanism every other process
@@ -81,6 +115,7 @@ const ControlTab = ({ process }) => {
   const mode = metrics.mode ?? 'auto'
   const mainChannels = process.config.mainChannels ?? []
   const hasPlantChannels = mainChannels.some((c) => c.enabled && c.isPlant)
+  const maxPower = mainChannels.filter((c) => c.enabled).reduce((sum, c) => sum + (c.maxPowerWatts ?? 0), 0) || 100
 
   const [profiles, setProfiles] = useState(null)
   useEffect(() => {
@@ -211,92 +246,84 @@ const ControlTab = ({ process }) => {
   }
   const maxPlant = computeMaxPlant()
 
+  // Today's actual resolved output (AGENTS_TO_DO.md 2026-09-15 - "діаграма
+  // дня... поточний денний темплейт") - the exact same `/dmctw` route
+  // `process.ts`'s own AUTO mode reads every tick, reused here rather
+  // than re-implementing the Year->Month->Week->Day resolution client-
+  // side: whatever level `activeType`/`activeId` actually is, `/dmctw`
+  // already walks it down to today's real per-minute per-channel Watts,
+  // WHDAY-scaled and hardware-clamped exactly like the real output.
+  // Refetched on mount and after either commit below changes what it
+  // would resolve to - the whole day's plan doesn't otherwise change
+  // tick to tick, unlike `metrics` above (which does, over the live
+  // WS `process` domain).
+  const [dmctw, setDmctw] = useState(null)
+  const reloadDmctw = () => request('/dmctw').then(setDmctw).catch(() => setDmctw(null))
+  useEffect(() => {
+    reloadDmctw()
+  }, [])
+
   const commitProfile = async (nextType, nextId) => {
     setActiveType(nextType)
     setActiveId(nextId)
     await api.setProcessConfig(process.id, { activeProfileType: nextType, activeProfileId: nextId })
+    reloadDmctw()
   }
 
   const commitWhDay = async (value) => {
     setWhDay(value)
     await api.setProcessConfig(process.id, { whDay: value })
+    reloadDmctw()
   }
 
-  // "До візуалізації назви темплейту додаємо добову Вт/год" (AGENTS_TO_DO.md
-  // 2026-09-01 Light Program Editor roadmap step 10, the original spec's
-  // own example: "Active Plant with Siesta (180/432Wh)"). Well-defined
-  // here without needing a Power Curve - MANUAL mode holds a Light
-  // Profile's own `base_power_watts` constant indefinitely once
-  // selected (plugins/aquarium-light-control/process.ts's own MANUAL
-  // branch), so "if this ran all day" is just `base_power_watts * 24`,
-  // no curve integral needed (unlike the Power Curves tab's own dropped
-  // %Plant attempt, which genuinely had no "total" to work from).
-  const activeProfile = profiles?.find((p) => p.name === metrics.templateName)
-  let whSuffix = null
-  if (activeProfile) {
-    const totalWh = activeProfile.base_power_watts * 24
-    if (!hasPlantChannels) {
-      whSuffix = `(${totalWh.toFixed(0)}Wh)`
-    } else {
-      let plantSpectrum = 0
-      let totalSpectrum = 0
+  // Minute-of-day "now" marker (AquariumProfileChart's own `nowUnit`) -
+  // refreshed every minute, no finer resolution needed since `/dmctw`
+  // itself is a per-minute table.
+  const nowMs = useNow(60000)
+  const nowMinute = nowMs ? new Date(nowMs).getHours() * 60 + new Date(nowMs).getMinutes() : null
+
+  const dayCells = useMemo(() => {
+    if (!dmctw) return null
+    return dmctw.rows.map((row) => {
+      let totalW = 0
+      let plantW = 0
       mainChannels.forEach((ch, i) => {
         if (!ch.enabled) return
-        const s = activeProfile.channel_spectrum?.[i] ?? 0
-        totalSpectrum += s
-        if (ch.isPlant) plantSpectrum += s
+        const w = row.channelWatts[i] ?? 0
+        totalW += w
+        if (ch.isPlant) plantW += w
       })
-      const plantWh = totalSpectrum > 0 ? totalWh * (plantSpectrum / totalSpectrum) : 0
-      whSuffix = `(${plantWh.toFixed(0)} / ${totalWh.toFixed(0)}Wh)`
-    }
-  }
+      return { unit: row.minute, totalW, plantW, color: mixCellColor(row.channelWatts, mainChannels) }
+    })
+  }, [dmctw, mainChannels])
+
+  // Single unified row (2026-09-14 fix - was two visually-disconnected
+  // rows split by an `<hr>`, unclear what related to what) - Mode/Type/
+  // Template drive AUTO's own output (DMCTW), Max/Plant is the selected
+  // profile's own native (unscaled by WHDAY) summary, Total/Day is the
+  // WHDAY target itself, and the trailing Plant/Total are the live
+  // REAL current output (`process.ts`'s own `setMetrics`, same numbers
+  // the old separate live row used to show). Every column left-aligned
+  // (AGENTS.md's own Resource Monitor/Control Node style note - labels/
+  // fields align left, not centered) and every label/value pair uses
+  // the same bold-for-live/regular-for-static weight distinction this
+  // tab already established.
+  const maxPlantDisplay =
+    maxPlant?.maxW != null && maxPlant?.plantWh != null
+      ? `${maxPlant.maxW.toFixed(1)}W/${maxPlant.plantWh.toFixed(0)}Wh`
+      : maxPlant?.maxW != null
+        ? `${maxPlant.maxW.toFixed(1)}W`
+        : '-'
 
   return (
-    <>
-      <CRow className="g-4">
-        <CCol xs="auto" className="text-center">
+    <div>
+      <CRow className="g-4 align-items-end">
+        <CCol xs="auto">
           <div className="text-body-secondary small">Mode</div>
-          <CBadge
-            color={mode === 'manual' ? 'warning' : 'success'}
-            className="px-3 py-2"
-            style={{ fontSize: '1rem' }}
-          >
+          <CBadge color={mode === 'manual' ? 'warning' : 'success'} className="px-3 py-2" style={{ fontSize: '1rem' }}>
             {mode.toUpperCase()}
           </CBadge>
         </CCol>
-        <CCol xs="auto" className="text-center">
-          <div className="text-body-secondary small">Template</div>
-          <div style={{ fontSize: '1.5rem', fontWeight: 600, lineHeight: 1.6 }}>
-            {metrics.templateName ?? (mode === 'manual' ? 'OFF' : '-')}
-          </div>
-          {whSuffix && <div className="text-body-secondary small">{whSuffix}</div>}
-        </CCol>
-        <CCol xs="auto" className="text-center">
-          <div className="text-body-secondary small">Plant power</div>
-          <div style={{ fontSize: '1.5rem', fontWeight: 600, lineHeight: 1.6 }}>
-            {metrics.plantPowerW !== undefined ? `${metrics.plantPowerW.toFixed(1)}W` : '-'}
-          </div>
-        </CCol>
-        <CCol xs="auto" className="text-center">
-          <div className="text-body-secondary small">Total power</div>
-          <div style={{ fontSize: '1.5rem', fontWeight: 600, lineHeight: 1.6 }}>
-            {metrics.totalPowerW !== undefined ? `${metrics.totalPowerW.toFixed(1)}W` : '-'}
-          </div>
-        </CCol>
-        <CCol xs="auto" className="text-center">
-          <div className="text-body-secondary small">Non-plant power</div>
-          <div style={{ fontSize: '1.5rem', fontWeight: 600, lineHeight: 1.6 }}>
-            {metrics.nonPlantPowerW !== undefined ? `${metrics.nonPlantPowerW.toFixed(1)}W` : '-'}
-          </div>
-        </CCol>
-      </CRow>
-
-      <hr className="my-4" />
-
-      <div className="text-body-secondary small mb-2">
-        Seasons profile - drives AUTO output live (DMCTW, step 8)
-      </div>
-      <CRow className="g-4 align-items-end">
         <CCol xs="auto">
           <div className="text-body-secondary small">Type</div>
           <CFormSelect
@@ -327,24 +354,46 @@ const ControlTab = ({ process }) => {
             ))}
           </CFormSelect>
         </CCol>
-        <CCol xs="auto" className="text-center">
-          <div className="text-body-secondary small">Max</div>
-          <div style={{ fontSize: '1.25rem', fontWeight: 600 }}>
-            {maxPlant ? `${maxPlant.maxW.toFixed(1)}W` : '-'}
-          </div>
+        <CCol xs="auto">
+          <div className="text-body-secondary small">Max/Plant</div>
+          <div style={{ fontSize: '1.25rem' }}>{maxPlantDisplay}</div>
         </CCol>
-        <CCol xs="auto" className="text-center">
-          <div className="text-body-secondary small">Plant</div>
-          <div style={{ fontSize: '1.25rem', fontWeight: 600 }}>
-            {maxPlant?.plantWh != null ? `${maxPlant.plantWh.toFixed(0)}Wh` : '-'}
-          </div>
-        </CCol>
-        <CCol xs="auto" className="text-center">
-          <div className="text-body-secondary small">Total (WHDAY)</div>
+        <CCol xs="auto">
+          <div className="text-body-secondary small">Total/Day</div>
           <NumericStepper value={whDay} step={1} min={0} editable onCommit={commitWhDay} />
         </CCol>
+        <CCol xs="auto">
+          <div className="text-body-secondary small">Plant</div>
+          <div style={{ fontSize: '1.25rem', fontWeight: 600 }}>
+            {metrics.plantPowerW !== undefined ? `${metrics.plantPowerW.toFixed(1)}W` : '-'}
+          </div>
+        </CCol>
+        <CCol xs="auto">
+          <div className="text-body-secondary small">Total</div>
+          <div style={{ fontSize: '1.25rem', fontWeight: 600 }}>
+            {metrics.totalPowerW !== undefined ? `${metrics.totalPowerW.toFixed(1)}W` : '-'}
+          </div>
+        </CCol>
       </CRow>
-    </>
+
+      {dayCells && (
+        <div className="mt-4">
+          <AquariumProfileChart
+            totalUnits={1440}
+            cellUnits={1}
+            cells={dayCells}
+            maxPower={maxPower}
+            showPlantLine={hasPlantChannels}
+            cellColor={(c) => c.color}
+            smooth={dmctw.calcMethod === 'smooth'}
+            formatUnitLabel={(m) => (m === 1440 ? '24:00' : minuteToHHMM(m))}
+            majorUnits={[0, 360, 720, 1080, 1440]}
+            minorCandidates={[15, 30, 60, 120]}
+            nowUnit={nowMinute}
+          />
+        </div>
+      )}
+    </div>
   )
 }
 
@@ -377,9 +426,9 @@ const AquariumLightControlPanel = ({ process }) => {
         </CTabList>
       </CTabs>
       {activeTab === 'control' && <ControlTab process={process} />}
-      {activeTab === 'year-profiles' && <AquariumLightControlYearProfilesTab />}
-      {activeTab === 'month-profiles' && <AquariumLightControlMonthProfilesTab />}
-      {activeTab === 'week-profiles' && <AquariumLightControlWeekProfilesTab />}
+      {activeTab === 'year-profiles' && <AquariumLightControlYearProfilesTab process={process} />}
+      {activeTab === 'month-profiles' && <AquariumLightControlMonthProfilesTab process={process} />}
+      {activeTab === 'week-profiles' && <AquariumLightControlWeekProfilesTab process={process} />}
       {activeTab === 'programs' && <AquariumLightControlProgramsTab process={process} />}
       {activeTab === 'templates' && <AquariumLightControlTemplatesTab process={process} />}
       {activeTab === 'power-curves' && <AquariumLightControlPowerCurvesTab process={process} />}

@@ -3582,3 +3582,665 @@ item (shared chart component for Month/Year Profiles' own "coming
 soon" stubs) and, whenever the physical light-control hardware is
 actually wired up, re-confirming AUTO mode's real-world behavior
 against real devices instead of the simulation.
+
+**Control tab redesign - one unified row** (2026-09-14 fix). The user
+pointed out three problems with the previous layout: (1) it was two
+visually-separate rows (live metrics, then an `<hr>`, then the Seasons
+selector) when it's really one coherent concept; (2) alignment was
+inconsistent - Mode/Template were left, Plant/Total/Non-plant were
+centered, for no principled reason; (3) the `<hr>` divider itself made
+the two halves look unrelated. Merged into a single `CRow`: Mode, Type
+<select>, Template<select>, Max/Plant (the selected profile's own
+native/unscaled summary, combined into one non-bold cell -
+`"85.0W/654Wh"` - instead of two separate bold-looking columns),
+Total/Day (renamed from "Total (WHDAY)", same stepper), then the
+trailing live Plant/Total columns (bold, matching the same weight the
+old separate live-metrics row used) showing the REAL current output
+straight from `process.ts`'s own `setMetrics`. "Non-plant power" was
+dropped - not in the requested column list, and derivable as Total
+minus Plant if ever needed again. Every column left-aligned now
+(`CCol xs="auto"` with no `text-center`), consistent with the
+Resource Monitor/Control Node style convention already established
+elsewhere in this app. General rule going forward, not just this tab:
+don't split an expand-row's own content with a divider line - if two
+groups of fields are related enough to share one expand row, they
+render as one visually continuous block, not two.
+
+**Shared chart component - phase 1 (2026-09-14).** The previously-
+logged backlog item (unify the three chart components that grew
+independently) turned out to be exactly what the user wanted next, and
+in a stronger form than originally scoped: not just something new for
+Month/Year Profiles, but a genuine REPLACEMENT for `CurveViewer`/
+`EqualizerEditor` (`AquariumLightControlPowerCurvesTab.jsx`) and
+`ProgramDiagram` (`AquariumLightControlProgramsTab.jsx`) too, once its
+own rendering is approved. The user's own reasoning: "Дві різні
+компоненти підтримувати складно... зараз додаємо як мінімум третю...
+одна компонента - один стиль - обслуговування і покращення - в одному
+місці."
+
+New `AquariumProfileChart.jsx` - the generalization the user's own
+clarification made explicit: every chart in this plugin is some number
+of discrete UNITS (1440 minutes for a daily chart, up to 366 days for
+a Year Profile) grouped into fixed-width CELLS, each carrying a
+`totalW` (red line) and optional `plantW` (green line, `showPlantLine`
+- the Plant-line half of the original 2026-09-12 spec that was never
+built until now). "Адаптувати X вісь" turned out to mean exactly one
+thing per the user's own words - "розрахунок точок Y" - compute a
+different Y value per cell, not a different rendering algorithm; Y
+axis (fixed system ceiling, never auto-scaled - same reasoning
+`CurveViewer`/`ProgramDiagram` each already had independently) and the
+whole rendering algorithm (zero-aware anchors, Smooth quadratic-bezier
+vs Raw step-function paths, adaptive gridline density, period hover-
+highlight, optional color band) stay identical regardless of what a
+"unit" means to the caller.
+
+One deliberate departure from both existing components: FIXED pixel
+height (`CHART_TOTAL_HEIGHT = 196`, matching `CurveViewer`'s own
+convention), not `ProgramDiagram`'s own container-width-scaled height
+(`plotHeightUnits * pxPerUnit`) - the two already disagreed with each
+other before this unification, fixed height is simpler and already
+proven not to visibly jump on a container-width change.
+
+Phase 1 consumers - Month/Year Profiles' own "Chart coming soon" 196px
+stubs, now real. Both compute one cell per calendar day (31 or 366),
+resolving each day to whichever period covers it and reading THAT
+period's own template's already-cascaded MPT (step 7) - `total_wh/24`
+and `plant_wh/24` (average Watts over the day), deliberately NOT
+`max_watts` (a peak): averages are the only day-level quantity that
+stays dimensionally meaningful next to each other on one shared axis,
+and pairs correctly with a day-to-day Smooth interpolation the way an
+instantaneous peak wouldn't. Both tabs gained the `process` prop they
+never needed before (for `mainChannels`/`maxPower`/`hasPlantChannels`)
+and their own period-row hover state (`onMouseEnter`/`onMouseLeave`,
+same pattern `AquariumLightControlProgramsTab.jsx`'s own period table
+already used).
+
+Live-verified: both charts render (flat red/green lines for the single
+seeded "Default" period spanning the whole range, correct axis labels
+- day numbers 1/6/11.../31 for Month, real mm/dd for Year). Temporarily
+added a second test period with a different template (never saved) -
+confirmed the RAW step-function correctly shows a distinct level per
+period with a blue divider line at the boundary, and that hovering a
+period row highlights exactly its own day-range on the chart (a
+`- none -` second period highlighted correctly as "days 2-31," a
+`fillOpacity: 0.3` warning-color tint that we mistook for stray orange
+fill before realizing it was working exactly as designed). Reverted via
+Cancel, confirmed via a fresh `GET /monthly-profiles` that nothing was
+persisted. No console errors.
+
+**Explicitly paused here for the user's own visual approval** before
+touching `AquariumLightControlPowerCurvesTab.jsx`/
+`AquariumLightControlProgramsTab.jsx` - per their own two-phase
+request ("Додавай нову компоненту. Я погоджую, що відмальовує добре.
+Замінюємо старі."). Phase 2 (pending approval): retrofit
+`AquariumProfileChart` into Day Curves (needs an EDITOR mode this
+component doesn't have yet - drag-to-edit points, `EqualizerEditor`'s
+own job today) and Day Profiles (viewer-only, straightforward swap for
+`ProgramDiagram`), then delete the three old components once nothing
+references them.
+
+**Shared chart component - phase 2, replacing the old ones (2026-09-14).**
+Approved after phase 1's Month/Year Profiles rendering - `CurveViewer`/
+`EqualizerEditor` (`AquariumLightControlPowerCurvesTab.jsx`) and
+`ProgramDiagram` (`AquariumLightControlProgramsTab.jsx`) are gone,
+replaced by `AquariumProfileChart` everywhere. Both files' own list-row
+preview thumbnails (`AquariumPowerCurvePreview.jsx`/
+`AquariumProgramPreview.jsx`) are untouched - genuinely separate,
+already self-contained small widgets per this plugin's own established
+convention, not one of the three components the user asked to unify.
+
+**Editor mode**, new capability added to `AquariumProfileChart` for
+this phase - a transparent, vertically-draggable rect per cell layered
+on top of the SAME red-line/fill rendering the viewer already uses,
+rather than switching to `EqualizerEditor`'s own separate bar-per-cell
+visualization. Dragging reshapes the live curve/line directly (the
+caller's own `cells` state updates on every `onCellChange`, same "dumb
+renderer" split as the rest of this component) - arguably a clearer
+live preview than discrete bars, since it shows the actual
+interpolated shape while editing. Y-to-Watts math and 0.5W snap
+precision are a direct port of `EqualizerEditor`'s own
+`powerFromClientY`; `onDragChange({ unit, totalW } | null)` mirrors its
+"Editing HH:MM: 45.0W" caption hook exactly, so
+`AquariumLightControlPowerCurvesTab.jsx`'s own `dragInfo` state and
+caption UI needed no changes at all beyond a one-line prop-shape
+adapter.
+
+**Day Curves** (`AquariumLightControlPowerCurvesTab.jsx`) - the
+Viewer/Editor toggle buttons stay, only what they render changed:
+`cells = draft.points.map(p => ({ unit: p.minute, totalW: p.powerWatts
+}))`, no `cellColor`/`showPlantLine` (a bare curve has no channel/
+spectrum context to compute a Plant share from - same reasoning
+`mpt.ts`'s own `power_curves.plant_wh` staying `NULL` already
+established). `mode={draft.mode}`, `onCellChange` converts the chart's
+own `unit` (a minute) back to `updatePointPower`'s own array index
+(`unit / draft.stepMinutes`, always exact since points are a fixed
+even grid). Axis: `majorUnits` at the quarter-day marks (0/6/12/18/24h
+in minutes), `minorCandidates=[15,30,60,120]` - an upgrade from
+`CurveViewer`'s own old FIXED 2-hour minor ticks (it never had zoom, so
+never needed to adapt) to the same width-adaptive selection
+`ProgramDiagram` already used, at no cost since this tab's own zoom
+stays fixed at 1 (no zoom control was added here - out of scope for
+this pass).
+
+**Day Profiles** (`AquariumLightControlProgramsTab.jsx`) - the bigger
+win: `showPlantLine={hasPlantChannels}` finally renders the green
+Plant line the original 2026-09-12 spec asked for and nothing had
+ever built, computed per-cell from the exact same `periodAtMinute`/
+`channelWattsAtCell` this file already used for its own Max/Plant/
+Total metrics (`{ unit: point.minute, totalW, plantW, color:
+mixCellColor(watts, mainChannels) }` - `color` piggybacks on the same
+per-cell loop so `cellColor` is a trivial `(c) => c.color` instead of
+recomputing `channelWattsAtCell` a second time). `periods` passes
+straight through (`{start, end, lightProfileId}` already matches the
+chart's own expected `{start, end}` shape, the extra field is simply
+ignored) - no conversion needed, unlike Month/Year Profiles' own
+`startDay`/`startMonth+startDay` period shapes which needed mapping to
+`{start, end}` in phase 1. `zoom`/`smooth`/`hoveredIndex` pass straight
+through from existing state, unchanged.
+
+Live-verified all of it, not just by inspection: Day Curves viewer
+(Raw and Smooth both render correctly, matching the old look);
+switched to Editor and dragged a real point via `left_click_drag` -
+confirmed a genuine notch appears in the live curve and `Total: Wh`
+recalculates, reverted via Cancel and confirmed via a fresh `GET
+/power-curves` that the underlying `points` array was untouched. Day
+Profiles: confirmed the new green Plant line renders distinctly under
+the red Total line with its own fill; hovering a period row correctly
+highlights exactly that period's own stretch (the yellow tint reads as
+"orange" over the color band underneath it, which briefly looked like
+a rendering bug before realizing it was the highlight compositing
+correctly); zoomed to 4x and confirmed horizontal scroll/panning still
+works. Also created a brand-new (never-saved) Day Curve via "Create" to
+confirm the empty/all-zero draft state renders without error. No
+console errors at any point, nothing left mutated in the database.
+
+**Phase 2 bug fixes (2026-09-15).** Two issues reported after phase 2
+landed, plus a suspicion of a wider pattern - all three tracked down.
+
+1. **Day Profiles' red line distorted vs. Day Curves' own Viewer for
+   the identical underlying curve.** Root cause:
+   `AquariumLightControlProgramsTab.jsx`'s cell construction used a
+   per-channel-weighted sum (`channelWattsAtCell` summed across
+   `mainChannels`) as the chart's `totalW`, instead of the curve's own
+   raw `point.powerWatts` - the value the original (now-deleted)
+   `ProgramDiagram` always drew its red line from, channel computation
+   being color-band-only there. The weighted sum silently flatlines to
+   0 for any period with `lightProfileId: null` (a period the curve
+   itself still has real power at) and otherwise diverges whenever a
+   Light Profile's `channel_spectrum` doesn't sum to exactly 100% -
+   both visibly reshape the curve away from what Day Curves shows for
+   the same data. Fix: `totalW: point.powerWatts` directly; `plantW`
+   correctly stays the per-channel Plant sum (a genuinely different
+   metric with no "raw" equivalent to fall back to). Live-verified: the
+   "Default" program's diagram now reproduces the exact peak/dip/bump
+   shape the "Default" curve's own Viewer shows.
+
+2. **Day Curves' Editor mode "stopped activating."** Not actually
+   broken - `mode="editor"` was wiring through correctly and dragging
+   genuinely reshaped the curve the whole time (confirmed via
+   `left_click_drag`, `Total: Wh` recalculating live). The real gap:
+   editor mode intentionally renders IDENTICAL to viewer mode (same
+   red-line/fill, editable rects are `fill="transparent"`, only cue is
+   `cursor: ns-resize` on hover) - with no persistent visual marker,
+   clicking "Editor" produced no visible change at all until a drag was
+   already in progress, reading as "nothing happened." Fixed by adding
+   a `2px solid` warning-colored border around the chart's own
+   container whenever `mode === 'editor'` (transparent otherwise) -
+   `AquariumProfileChart.jsx`'s outer `<div>`. Purely a missing
+   affordance, not a functional regression.
+
+3. **Audited every other `channelWattsAtCell`/chart-line consumer** for
+   the same raw-vs-weighted-sum pattern per the user's own suspicion
+   ("Підозоюю в інших місцях теж"): `AquariumProgramPreview.jsx`'s
+   row-thumbnail already used raw `p.powerWatts` for its own line
+   (`channelWattsAtCell` there feeds only the gradient color band,
+   exactly the correct split) - never touched by phase 2, not affected.
+   `AquariumLightControlPanel.jsx`'s Control tab Max/Plant computation
+   for a `dailyProfile` uses `channelWattsAtCell` too, but only to
+   accumulate a scalar `plantWh` total (`maxW` already comes from the
+   curve's own raw max) - not a chart line, nothing to distort. Month/
+   Year Profiles' own `dayCells()` use `total_wh/24` (an average Watts
+   derived from each covering period's already-cascaded MPT) - a
+   structurally different aggregate metric with no single underlying
+   curve to compare against, not an instance of this bug. No other
+   occurrences found.
+
+**Target device value: unrounded float noise + apparent blink
+(2026-09-15).** A follow-up report on the same "rounding/blinking"
+theme, this time about `light-power-target` device rows in the generic
+Devices table - not a UI display bug at all this time, the underlying
+stored `value` itself was noisy. `process.ts`'s per-channel target
+computation - `targetW = (spectrumPercent / 100) * basePower` (manual
+mode) and `dmctwRow.channelWatts[i]` (auto mode, `dmctw.ts`'s own
+ratio-based `flatDistribute`/`spectrumDistribute`) - is plain
+floating-point division/multiplication with no rounding anywhere in
+either path, so an unremarkable spectrum percentage could write a
+device's `value` as a genuine 16-digit float (e.g.
+`0.9259259259259031`, confirmed live). The paired `light-power-actual`
+device looked fine by comparison (`0.926`) only because the simulation
+ramp that drives it happens to converge to visually-shorter floats,
+not because anything actually rounds it either - a coincidence, not a
+fix. Every OTHER Watts display in this plugin already normalizes to
+one decimal for people to read (`.toFixed(1)`); this was the one WRITE
+path that never did, so the raw noise round-tripped straight into the
+Devices table's own unformatted Value column (`ValueCell`,
+`DevicesList.jsx`, core) - and shifted by float epsilon on every tick
+even when the real target hadn't meaningfully changed, reading as
+"long and blinking" simultaneously. Fixed with a single
+`targetW = Math.round(targetW * 10) / 10` right after the existing
+`maxPowerWatts` clamp, before both the write (`setDeviceAuto`) and the
+grace-period "did it actually change" comparison - the latter also
+means that comparison now fires only on real 0.1W-or-more changes,
+not on unmeasurable noise. Live-verified: "2 - WHITE Warm (target)"
+went from `0.9259259259259031` to a stable `0.9`, unchanged across
+repeated observations a few seconds apart.
+
+**Day Profiles zoom: minor gridline density stuck one candidate too
+coarse at 2x/4x/8x (2026-09-15).** User praised "Fit"'s own minor-
+gridline density as the reference and asked for it to be doubled at
+2x/4x/8x (leaving 16x untouched). Live-measured (reading the rendered
+`<text>` labels directly) that "Fit" showed 2h spacing as intended, but
+2x/4x/8x ALL showed that exact same spacing progression one candidate
+coarser than the design clearly intends (2x still 2h instead of 1h, 4x
+still 1h instead of 30m, 8x still 30m instead of 15m) - only 16x
+reached its intended 15m. Root cause: `AquariumProfileChart.jsx`'s own
+`minorInterval` selection (`(candidate/totalUnits)*width >=
+minLabelSpacingPx`) is a floating-point EQUALITY test in disguise -
+`minorCandidates` (15/30/60/120) and `ProgramsTab.jsx`'s own
+`ZOOM_OPTIONS` (1/2/4/8/16) are both powers of 2 apart specifically so
+each candidate's pixel spacing lands exactly on the threshold at one
+particular zoom level, but `candidate/totalUnits` doesn't have an
+exact binary floating-point representation, so the "exact" case landed
+a hair under the threshold in every case except 1x (masked by the
+`?? last candidate` fallback happening to already agree with the
+correct answer) and 16x (not a boundary case - the finest candidate,
+15, cleared the threshold with real margin at that zoom). Fixed with a
+`- 1e-6` tolerance on the comparison, resolving every boundary tie in
+favor of the finer candidate the design already intended, with no
+effect on any genuinely-non-boundary comparison. Live-verified by
+reading the actual rendered labels at each zoom level: 2x now 1h, 4x
+now 30m, 8x now 15m (each exactly double its prior density), 16x still
+15m (unchanged, as asked), Fit still 2h (unchanged).
+
+**Day Curves: added the same zoom selector Day Profiles already had
+(2026-09-15).** User's own words: "незручно редагувати малі інтервали
+(хв). Потрібно додати тут селектор масштабу, як в Day Profiles" - a 1-
+or 5-minute step packs up to 1440 cells into one fixed-width chart, too
+narrow to grab/drag individually in Editor mode. `AquariumProfileChart`
+already supported this (`width = containerWidth * zoom`, the same
+mechanism Day Profiles' own zoom already used) - Day Curves just never
+exposed a control for it. Added verbatim from
+`AquariumLightControlProgramsTab.jsx`: `ZOOM_OPTIONS = [1, 2, 4, 8,
+16]`, a `zoom` field on the draft (`emptyDraft`/`draftFromRow`,
+defaulting to `1`/Fit, stripped before `save()` alongside the existing
+`mode` field - UI-only, never persisted, same precedent that field
+already set), and the same `CFormSelect` next to Calc/before the
+Viewer/Editor toggle. Live-verified: switched a curve to 1min step,
+zoomed to 16x, and dragged a single minute-cell in Editor mode - the
+resulting notch landed exactly on the intended minute with no drift
+onto a neighboring cell (confirmed via a fresh `GET /power-curves`
+after Cancel that nothing was actually persisted from the test drag).
+
+**Day Curves: removed the Viewer/Editor toggle, Editor is now the only
+mode (2026-09-15).** User's own words, immediately after the zoom fix
+above: "я бачу, що viewer і editor мають однаковий вигляд :о)" - a
+direct consequence of Editor's own design (this file's earlier
+"Editor mode" entry above): it overlays draggable rects on the exact
+same red-line/fill rendering Viewer already used, so the two modes
+never looked different beyond the button state and (since the zoom-
+selector round) the border - a Viewer mode that costs an extra click
+before every edit and buys nothing visually. Removed from
+`AquariumLightControlPowerCurvesTab.jsx`: the `mode` field from
+`emptyDraft`/`draftFromRow` and the `save()` destructure (only `zoom`
+still gets stripped there), the Viewer/Editor `btn-group`, and
+`draft.mode`'s own usages - `AquariumProfileChart` now always gets a
+literal `mode="editor"`. The component itself is untouched (Day
+Profiles never passes `mode` at all, still defaults to `'viewer'` -
+this was a caller-side simplification, not a capability the shared
+chart needed to lose). Live-verified: expanding a curve goes straight
+to the always-editable chart with its border already showing, no
+button to click first; dragged a cell to confirm editing still works
+identically, Cancelled, and confirmed via a fresh `GET /power-curves`
+that the row's own total was unchanged.
+
+**Templates library reorganization pass, before the big Year/Month/
+Week/Day content-population task (2026-09-15, AGENTS_TO_DO.md line
+1746).** User's own words: "Реорганізувати структуру шаблонів у
+бібліотеці перед тим, як заповнювати їх даними... Почни з дочірніх
+ентіті. Паренти останні. Додай до старших ентіті списки періодів, які
+би виглядали натурально." Scoped down (user picked "structure/cleanup
+only" over creating new child rows) to: fix cosmetic disorder at the
+leaf/child levels first, then give the parent levels (which currently
+had only one degenerate "Default" row each, single period covering the
+whole container) a properly structured, hierarchy-respecting shape -
+entirely via the REST API (not raw SQL), so `recalcAndReturn`'s own MPT
+cascade and the route layer's own referential-integrity checks stayed
+in effect throughout, per the earlier research pass's own explicit
+warning about raw SQL leaving stale `max_watts`/`plant_wh`/`total_wh`
+behind.
+
+Children (`light_templates`/`power_curves`) - `is_default` had drifted
+onto a `TEST`-named row (`Daytime TEST`) and a leftover 1-minute-step
+scratch curve (`Custom Day`) neither of which represents anything a
+real default should - reassigned to `Blue Sky` (the process's own
+actually-active Spectrum Profile right now) and `Default` (id 1, the
+power curve the actually-active Day Profile's own `power_curve_id`
+already points to). Purely cosmetic/ordering - `is_default` only
+governs list sort order (`ORDER BY is_default DESC, name`) and delete
+protection, confirmed by grep before touching it, never anything DMCTW/
+live-output-affecting.
+
+Parents (`weekly_profiles`/`monthly_profiles`/`yearly_profiles`) - two
+distinct problems fixed:
+1. `weekly_profiles` "Default" had a stray `dailyProfileId: 3` (the
+   `test` Day Profile) sitting on Tuesday for no real reason (an
+   artifact of earlier ad-hoc UI testing) - reset to uniform `1`
+   (Default) across all 7 days, since a coherent "Default" week
+   shouldn't leak a scratch/test reference into its own baseline.
+2. `monthly_profiles`/`yearly_profiles` "Default" each had their one
+   period pointing `type: 'dailyProfile'` straight at the Day Profile,
+   completely bypassing the Week/Month layer beneath them - the
+   middle levels existed as rows but did no actual hierarchical work.
+   Re-pointed Month's period to `type: 'weeklyProfile'` (→ week id 1)
+   and Year's to `type: 'monthlyProfile'` (→ month id 1), so the full
+   chain (Year → Month → Week → Day) is now genuinely exercised end to
+   end for the very first time - confirmed via the API response that
+   every level's own cascaded `max_watts`/`plant_wh`/`total_wh`
+   (93.5W / 96.36Wh / 416.375Wh) stayed byte-identical through the
+   re-pointing, proving the cascade recomputes correctly regardless of
+   which layer a period resolves through.
+
+Also added a `TEST` row at each of Week/Month/Year - the three levels
+below (Spectrum Profiles/Day Curves/Day Profiles) already each carry
+one per the project's own "every template list gets a TEST entry for
+exercising functionality" convention (AGENTS_TO_DO.md line 1778, from
+the very next task this pass is preparing for); Week/Month/Year had
+none until now. Each new `TEST` row deliberately mixes reference types
+and both existing Day Profiles rather than repeating one flat value,
+specifically to give the UI something non-trivial to exercise before
+real named content exists: Week TEST = Mon-Fri `Default`, Sat-Sun
+`test`; Month TEST = 3 periods mixing `dailyProfile`/`weeklyProfile`
+(days 1/15/25); Year TEST = 4 periods cycling through all three
+delegation types plus a `dailyProfile` reference to `test` (Jan/Apr/
+Jul/Oct starts) - genuinely exercises every `type` value the schema
+supports in one row.
+
+Live-verified every change in the browser after a hard reload (the tab
+had cached stale pre-change list ordering once, resolved by a forced
+reload - not a real bug, just a stale client fetch): Day Curves/
+Spectrum Profiles show the new default star on the right row; Week
+Profiles' `TEST` row's own expanded editor shows the intended Mon-Fri/
+Sat-Sun split; Year Profiles' `TEST` row's own chart renders a
+coherent 4-period year with the right Day/Week/Month/Day type sequence
+and no console errors. No code changes this round - a pure data-layer
+reorganization via existing CRUD routes, so nothing to commit in git.
+
+**Content population - Year/Month/Week/Day templates, per
+AGENTS_TO_DO.md line 1746's spec (2026-09-15).** Same approach as the
+reorg pass above - everything via the REST API (never raw SQL), bottom-
+up, so `recalcAndReturn`'s own cascade stayed correct at every step
+and every reference could be validated against something that already
+existed by the time it was pointed at.
+
+**Day Curves fix + addition.** `Aquarium Day`'s own points were
+reshaped to a real Siesta profile matching the spec's exact schedule
+(dawn 8:00, period 1 max 11:00-14:00, quick dip to 25% by 15:00 and
+back by 16:30, period 2 max 17:00-20:00, decline to ~0 by sunset
+22:30) - the OLD points had a Siesta-shaped dip already but at the
+wrong times (peaked 10:00/16:00, dipped 13:00) - never matching what
+the spec called for, just coincidentally similar-looking. Added
+`Slow Siesta Day` (id in the low 500s - sequence had already advanced
+past the visible id range from this project's own earlier testing) as
+a second, gentler Siesta curve (60W peak/15W dip vs `Aquarium Day`'s
+100W/25W) - one clean `Math` computation in Python generated both
+point arrays at once (same shape, 0.6x scale) rather than hand-typing
+a second 48-point array. The rest of the existing Day Curves (`Natural
+Day`, `Tropical Day`, `Summer Day`, `Long Day`, `Short Day`, `Winter
+Day`, `Plant Growth`) were reviewed and left untouched - already
+distinct, already smooth-enough bell shapes, good raw material to pair
+with the new Day Profiles below without needing their own rework.
+
+**Day Profiles (9 new).** Two period-schedule shapes, shared across
+every non-Siesta/Siesta Day Profile respectively (both 5 periods,
+`calcMethod: 'smooth'`): standard = Moonlight(0-8h) / dawn(8-12h) /
+daytime(12-20h) / dusk(20-22:30h) / Moonlight(22:30-24h); Siesta =
+same but dawn/dusk shifted to 8-11h/21-22:30h and daytime spanning
+11-21h as ONE period (the Siesta dip itself comes entirely from the
+paired curve's own shape, not from splitting the spectrum period -
+periods assign COLOR, curves assign INTENSITY, and only the intensity
+needs to dip). The 7 named profiles pair a curve + daytime Spectrum
+Profile: `Regular`→Natural Day curve/Blue Sky, `Tropic`→Tropical Day/
+Tropical Sun, `Sunny`→Summer Day/Sunny Day, `Rainy`→Low Light/Rainy Day
+(dawn+dusk use Overcast instead of Sunrise/Sunset - the one
+intentional deviation from the shared schedule, for mood), `Fast
+grow`→Long Day/Partly Cloudy, `Regular grow`→Plant Growth/Blue Sky,
+`Slow grow`→Short Day/Misty - growth PACE is expressed through which
+curve backs the profile (Long/Short Day's own already-different
+photoperiod length and peak), not through inventing new spectra, since
+that's a more botanically honest signal than color would be. Two more
+cover the Siesta pattern the spec's own line 1789 asked for but never
+named a Day Profile for: `Regular Siesta Grow` (Aquarium Day curve,
+Blue Sky daytime) and `Slow Siesta Grow` (Slow Siesta Day curve, Misty
+daytime) - needed because Year's own "___ Siesta Grow" variants (see
+below) have nothing else to resolve to.
+
+**Week Profiles (6 new).** Each uniform across all 7 weekdays with one
+of the new Day Profiles (`Regular`/`Sunny`/`Rainy`/`Fast grow`/
+`Regular grow`/`Slow grow`) - deliberately NOT inventing weekday-to-
+weekday variation on top of already-invented day-to-day content with
+no real distinguishing data behind it yet; the reorg pass above
+already established "don't leak arbitrary noise into a baseline" as
+the house rule here (that's literally what got cleaned out of Week
+`Default`).
+
+**Month Profiles (12, one per named month).** Each a single period
+delegating (`type: 'weeklyProfile'`) to whichever new Week Profile
+matches its own Northern-hemisphere season: Jan/Feb/Dec→Slow grow,
+Mar/Apr/Nov→Regular grow, May/Sep→Regular, Jun→Sunny, Jul/Aug→Fast
+grow, Oct→Rainy. No hemisphere was specified anywhere in the spec -
+Northern was picked as the unremarked default, worth flagging if this
+aquarium is meant to track the opposite hemisphere's own seasons.
+
+**Year Profiles (7).** `Regular` composes all 12 Month Profiles into
+one real annual cycle (`type: 'monthlyProfile'` x12, Jan1 through
+Dec1) - the first time this level's own child rows actually get used
+for something, rather than a single pass-through period.
+`Active/Regular/Slow Grow` are each a single year-round
+`weeklyProfile` period (Fast grow/Regular grow/Slow grow week
+respectively) - deliberately flat, no seasonal variation, matching
+"Active"/"Slow" reading as a PACE choice, not a calendar one.
+`Active/Regular/Slow Siesta Grow` needed real differentiation to avoid
+three variants resolving to the same handful of Day Profiles and
+looking identical: `Active` is year-round `Regular Siesta Grow` (day),
+`Slow` is year-round `Slow Siesta Grow` (day, the dimmer curve),
+`Regular` sits between them structurally rather than in intensity - 3
+periods, `Slow grow` week Jan-Feb, `Regular Siesta Grow` day Mar-Oct
+(the actual growing season), `Slow grow` week again Nov-Dec - genuine
+seasonal siesta with an off-season rest, not just a third intensity
+level.
+
+Live-verified every layer in the browser after a hard reload: Day
+Curves list shows both Siesta curves with a visibly correct two-hump-
+with-dip preview; Day Profiles' `Regular Siesta Grow` row's own
+expanded chart shows the dawn ramp, plateau, quick natural dip
+centered right around 15:00, second plateau, and smooth decline to
+sunset - matching the spec closely with no sharp cliffs; Week/Month
+tabs render all 6/12 new rows without errors; Year Profile `Regular`'s
+own chart shows a genuinely natural-looking annual cycle (low in Jan/
+Feb, rising through spring, peak in Jul/Aug, tapering through autumn)
+built entirely from the Month layer; `Regular Siesta Grow` (Year) shows
+the intended seasonal step - low/low/high plateau/low, distinctly
+different from both `Active`'s flat-high and `Slow`'s flat-low
+Siesta variants. No code changes - pure data population via the
+existing CRUD routes, nothing to commit in git.
+
+**Editor-mode border removed from Day Curves; Preview/Max/Plant/Total
+added to Week/Month/Year Profiles (2026-09-15).** Two small UI fixes
+requested right after seeing the populated data live.
+
+1. Day Curves' chart showed a persistent amber border - the same
+   border added earlier to distinguish Editor mode from Viewer mode,
+   now permanently visible because Day Curves dropped its Viewer mode
+   entirely (this file's own "Editor is now the only mode" entry
+   above). With no Viewer left to contrast against, the border no
+   longer communicated anything - just visual noise the user flagged
+   ("з'явився якийсь жовтуватий бордер... потрібно прибрати"). Removed
+   the `mode === 'editor'` border styling from
+   `AquariumProfileChart.jsx`'s own outer `<div>` entirely, rather than
+   just disabling it for this one caller - no other consumer
+   (Day Profiles, Month, Year) ever passes `mode="editor"`, so nothing
+   else was relying on it.
+
+2. Week/Month/Year Profiles' own list tables had no `Preview`/`Max`/
+   `Plant`/`Total` columns at all, unlike Day Curves/Day Profiles -
+   asked for explicitly ("як в Day Profiles"). Added a new shared
+   `AquariumHierarchyPreview.jsx` (200x30 thumbnail, same visual
+   convention as `AquariumPowerCurvePreview.jsx`/
+   `AquariumProgramPreview.jsx`) rather than a third bespoke component -
+   it takes generic pre-resolved `{unit, totalW, plantW}` cells instead
+   of raw curve points, since Week/Month/Year have no per-channel
+   spectrum of their own to draw a color band from anyway (unlike the
+   Day-level previews), so there was nothing band-specific left to
+   duplicate per level. Month/Year already had a `dayCells()`-shaped
+   helper for their own big chart (`AquariumLightControlMonthProfilesTab
+   .jsx`/`...YearProfilesTab.jsx`) - reused directly for the new row
+   preview, no new cell-resolution logic needed there. Week had no such
+   helper yet (its own periods reference a `dailyProfileId` directly,
+   no covering-period lookup needed) - added a small `weekCells()` (7
+   fixed slots, Monday first). `Max`/`Plant`/`Total` columns read
+   straight from each row's own already-cascaded `max_watts`/
+   `plant_wh`/`total_wh` API fields - no client-side recomputation
+   needed, unlike Day Profiles' own `rowMax` (which deliberately reads
+   the raw curve peak instead of the channel-weighted field, for
+   reasons specific to that level - Week/Month/Year's own `max_watts`
+   is already a plain max with no such distortion to work around).
+   `Plant` column only renders when `hasPlantChannels` (matching Day
+   Profiles' own convention), so `columnCount` is computed once per
+   tab and reused for every `colSpan`.
+
+   Week Profiles tab had never received the `process` prop at all
+   (`AquariumLightControlPanel.jsx` rendered it with no props, unlike
+   every other tab) - it had no need for `mainChannels`/`maxPower`
+   before this, having no chart of its own. Added `process={process}`
+   at the call site and the same `mainChannels`/`maxPower`/
+   `hasPlantChannels` derivation Month/Year already had.
+
+   Live-verified all three tabs: Day Curves' chart has no border in
+   either state; Week/Month/Year each show a correctly-shaped
+   thumbnail per row (uniform weeks/months render as a flat line, the
+   `Regular` Year row's own preview visibly shows the same seasonal
+   step shape its big chart does); every expanded editor still renders
+   at the correct column span with no layout break.
+
+**Week Profiles' own expanded editor had no big chart at all
+(2026-09-15 follow-up).** Missed in the round above - "Preview/Max/
+Plant/Total in the LIST table" and "the big chart in the EXPANDED
+editor" are two separate things, and only the former was in scope for
+Week Profiles per the user's own literal wording ("в табличках" - "in
+the [list] tables"). Month/Year's own expanded editors already had
+`AquariumProfileChart`; Week's never did, and the user noticed
+("Не бачу діаграми-графіка в розгортці Week Profiles"). Added it,
+mirroring Month/Year's own placement (between the description
+textarea and the weekday list): `totalUnits={7}`, `cellUnits={1}`,
+`cells={weekCells(draft.periods, dailyProfiles)}`,
+`formatUnitLabel={(u) => WEEKDAY_SHORT[WEEKDAYS[u % 7]]}` (cyclic mod
+so the wrap-around edge label reads "Mo" again, same convention a
+day chart's own midnight-wrap edge already uses), `majorUnits={[0..7]}`
+(every day boundary - at only 7 units there's no need for the minor-
+tick adaptive selection the day-granularity charts use). Live-verified:
+expanding any week now shows the diagram, correctly rendering each
+weekday's own assigned Day Profile as a step/line across the week.
+
+**Found in the same verification pass, NOT fixed - flagging for the
+user**: `Regular grow` (weekly_profiles id 9)'s periods no longer match
+its own seed-time uniform assignment (`total_wh` now 1760Wh vs the
+1893Wh every other tab/doc entry so far has recorded) - its own
+`updated_at` is ~2.5 hours after creation, with Mon/Fri = Regular grow
+but Tue/Wed/Thu/Sat/Sun scattered across Slow Siesta Grow/Rainy/
+Tropic/Sunny. Not something this session's own tool calls did (no
+Save was ever clicked on that row from here) - most likely someone
+swapped days via the UI's own swap-arrows while exploring the new
+Preview columns, then saved. Left untouched pending confirmation this
+wasn't intentional, rather than silently reverting a possibly-real
+edit.
+
+**Removed Week Profiles' own "Days" column (2026-09-15).** The 7 small
+circle badges it showed (one per weekday, filled if assigned) were
+already fully redundant with the new `Preview` thumbnail right next to
+it - user's own words: "Вона не несе змісту" (it carries no meaning).
+Removed the header cell and the whole badge-rendering block from
+`AquariumLightControlWeekProfilesTab.jsx`, and cleaned up what that
+removal made dead rather than leaving it behind: the `dailyProfileName`
+helper (only ever called from inside that block's own `title`
+attribute) and the `BORDER_GREY` import (only used for the badges' own
+circle border) both had no other callers left, so both are gone too.
+`columnCount` dropped from 8/7 to 7/6 (with/without a Plant column) to
+match one fewer header. Live-verified: the list goes straight from
+Description to Preview now, and the expanded editor still spans the
+full (now one-narrower) row with no layout break.
+
+**Control tab: fixed Plant/Total column styling, added a live "today's
+diagram" (2026-09-15).** Two asks in one message.
+
+1. The trailing `Plant`/`Total` columns (the row's own REAL live
+   output, `process.ts`'s own `setMetrics`) had `fontSize: '1.5rem'` +
+   `lineHeight: 1.6`, visibly taller/more padded than every other value
+   in the same row (`Max/Plant` next to them uses `1.25rem`, no
+   `lineHeight` override) - user's own words: "вибиваються з стилів
+   попередніх. Паддінги, висота." Normalized to `1.25rem` with no
+   `lineHeight` override, keeping `fontWeight: 600` (the deliberate
+   bold-for-live/regular-for-static distinction this row's own header
+   comment already documents - only the SIZE/height was the actual
+   inconsistency, not the weight).
+
+2. Added the day diagram itself below the row, reusing
+   `AquariumProfileChart` "exactly like Day Profiles, with the spectral
+   band on top" (user's own words) - but driven by `GET /dmctw` rather
+   than a Day Profile's own periods+curve, since whatever
+   `activeType`/`activeId` actually is (could be any of the 6 levels)
+   needs to first resolve down to a concrete per-minute per-channel
+   output for TODAY specifically - `/dmctw` already does exactly that
+   server-side (the same route `process.ts`'s own AUTO mode reads every
+   tick), so this reuses it rather than re-implementing the
+   Year->Month->Week->Day resolution client-side a second time. Cells
+   are built straight from each `channelWatts` row: `totalW`/`plantW`
+   are plain per-channel sums (no `channelWattsAtCell` needed - dmctw's
+   own output already IS the per-channel breakdown, not a curve+period
+   pair to resolve), and `mixCellColor`/`hexToRgb` were duplicated from
+   `AquariumLightControlProgramsTab.jsx` for the color band, same
+   "self-contained per-file widget" convention this file's own
+   `periodAtMinute`/`channelWattsAtCell` duplication already
+   established a few lines above. `smooth` reads `/dmctw`'s own
+   returned `calcMethod` (the resolved level's real setting, not a
+   guess). Refetched on mount and after either `commitProfile`/
+   `commitWhDay` succeeds - the whole day's plan doesn't otherwise
+   change tick to tick, unlike `metrics` (which already updates live
+   over the WS `process` domain).
+
+   Added a new `nowUnit` prop to `AquariumProfileChart.jsx` itself (not
+   Control-tab-specific data massaging) - a single unit position drawn
+   as a bold yellow (`#ffeb3b`) vertical line, `strokeWidth={3}`, full
+   plot height including the band, on top of everything else. "Try
+   3px" (user's own words) works out exactly right without any zoom-
+   aware scaling the way the grid/period lines need (`pxPerUnit`) - the
+   component's own `width = containerWidth * zoom` convention (its top-
+   of-file comment) already guarantees 1 viewBox unit = 1 real CSS
+   pixel at every zoom level, so a literal `strokeWidth={3}` is always
+   exactly 3 real screen pixels. Fed from `useNow(60000)` (imported
+   from nexus-edge core, same hook `DevicesList.jsx`'s own "keep
+   ticking" reasoning already uses) converted to minute-of-day - a
+   1-minute refresh is plenty since `/dmctw` itself is only per-minute
+   resolution.
+
+   Live-verified: with the actually-active profile (a constant
+   `lightProfile`, WHDAY-scaled down to ~8.4W) the diagram correctly
+   showed a flat near-baseline line - genuinely correct, not a bug,
+   for a constant-type profile under a tight WHDAY budget. Temporarily
+   switched Type/Template to `dailyProfile`/"Regular Siesta Grow" to
+   confirm the interesting case: the two-hump Siesta shape, the color
+   band, the green Plant line, and the yellow now-line all rendered
+   together correctly, with the line's own position matching the
+   system clock (~20:08 at verification time). Reverted the selection
+   back to the original `lightProfile`/"Sunrise" afterward via the same
+   UI controls, confirmed via a fresh screenshot that Max/Plant (35.0W/
+   148Wh) and Total (8.4W) matched the pre-test values exactly.
