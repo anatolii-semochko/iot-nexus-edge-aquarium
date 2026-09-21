@@ -1,5 +1,7 @@
 import type { FastifyInstance } from "fastify";
 import type { Pool } from "pg";
+import { recalcAndReturn, TABLE_BY_TYPE, type ProfileType } from "./mpt.ts";
+import { computeDmctw } from "./dmctw.ts";
 
 // Light templates (Node Aquarium Light.txt, AGENTS_TO_DO.md 2026-08-23,
 // item 3 "Templates") - see migrations/004_create_light_templates.sql's
@@ -27,6 +29,9 @@ interface LightTemplateRow {
   channel_spectrum: number[];
   icon: string | null;
   description: string | null;
+  max_watts: number | null;
+  plant_wh: number | null;
+  total_wh: number | null;
   created_at: string;
   updated_at: string;
 }
@@ -43,6 +48,10 @@ interface PowerCurveRow {
   step_minutes: number;
   points: PowerCurvePoint[];
   description: string | null;
+  calc_method: CalcMethod;
+  max_watts: number | null;
+  plant_wh: number | null;
+  total_wh: number | null;
   created_at: string;
   updated_at: string;
 }
@@ -53,6 +62,231 @@ interface LightProgramPeriod {
   lightProfileId: number | null;
 }
 
+// weeklyProfile ("Week Profiles" tab, AGENTS_TO_DO.md 2026-09-12
+// Seasons/profile-hierarchy spec) - see
+// migrations/014_create_weekly_profiles.sql's own header comment for
+// the full schema reasoning. Always exactly 7 fixed slots in
+// `WEEKDAYS` order - never added/removed/reordered, only which
+// `dailyProfileId` sits in a slot ever changes.
+const WEEKDAYS = ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"] as const;
+type Weekday = (typeof WEEKDAYS)[number];
+
+interface WeeklyProfilePeriod {
+  weekday: Weekday;
+  dailyProfileId: number | null;
+}
+
+interface WeeklyProfileRow {
+  id: number;
+  name: string;
+  description: string | null;
+  periods: WeeklyProfilePeriod[];
+  calc_method: CalcMethod;
+  max_watts: number | null;
+  plant_wh: number | null;
+  total_wh: number | null;
+  created_at: string;
+  updated_at: string;
+}
+
+function defaultWeeklyPeriods(): WeeklyProfilePeriod[] {
+  return WEEKDAYS.map((weekday) => ({ weekday, dailyProfileId: null }));
+}
+
+// Exactly 7 slots, in the fixed Monday->Sunday order - a weeklyProfile
+// is never a variable-length periods list (unlike monthly/yearly,
+// below), so this checks array shape/order, not start/end coverage.
+function isValidWeeklyPeriods(periods: WeeklyProfilePeriod[]): boolean {
+  if (!Array.isArray(periods) || periods.length !== WEEKDAYS.length) return false;
+  return periods.every((p, i) => p.weekday === WEEKDAYS[i] && (p.dailyProfileId === null || typeof p.dailyProfileId === "number"));
+}
+
+async function dailyProfileIdsExist(pool: Pool, periods: WeeklyProfilePeriod[]): Promise<boolean> {
+  const ids = [...new Set(periods.map((p) => p.dailyProfileId).filter((id): id is number => id !== null))];
+  if (ids.length === 0) return true;
+  const result = await pool.query<{ count: string }>("SELECT count(*) FROM light_programs WHERE id = ANY($1)", [
+    ids,
+  ]);
+  return Number(result.rows[0].count) === ids.length;
+}
+
+// monthlyProfile ("Month Profiles" tab, AGENTS_TO_DO.md 2026-09-12
+// Seasons/profile-hierarchy spec) - see
+// migrations/015_create_monthly_profiles.sql's own header comment for
+// the schema reasoning. Unlike weeklyProfile's fixed 7 slots, this is a
+// VARIABLE-length periods list - the same start/next-start-is-end shape
+// `light_programs.periods` already uses, just day-granularity (1-31,
+// an ABSTRACT repeating slot number, not a real calendar day) instead
+// of minute-granularity, and with a `type` field since a period can
+// resolve to either a `dailyProfile` or a `weeklyProfile`.
+type MonthlyPeriodType = "dailyProfile" | "weeklyProfile";
+
+interface MonthlyProfilePeriod {
+  startDay: number;
+  type: MonthlyPeriodType;
+  templateId: number | null;
+}
+
+interface MonthlyProfileRow {
+  id: number;
+  name: string;
+  description: string | null;
+  periods: MonthlyProfilePeriod[];
+  calc_method: CalcMethod;
+  max_watts: number | null;
+  plant_wh: number | null;
+  total_wh: number | null;
+  created_at: string;
+  updated_at: string;
+}
+
+function defaultMonthlyPeriods(dailyProfileId: number | null): MonthlyProfilePeriod[] {
+  return [{ startDay: 1, type: "dailyProfile", templateId: dailyProfileId }];
+}
+
+// No explicit `end` per period (unlike light_programs' own periods) -
+// the next period's own `startDay` (or day 31, for the last period) IS
+// the implicit end, same "periods have no independent identity outside
+// their own parent" reasoning migrations/009's own header comment gives
+// for light_programs.periods. So this only has to check: at least one
+// period, first starts at day 1, days strictly increasing (also
+// guarantees no duplicates/no gaps-that-matter), everything within
+// 1-31, and `type` is one of the two allowed values.
+function isValidMonthlyPeriods(periods: MonthlyProfilePeriod[]): boolean {
+  if (!Array.isArray(periods) || periods.length === 0) return false;
+  if (periods[0].startDay !== 1) return false;
+  for (let i = 0; i < periods.length; i++) {
+    const p = periods[i];
+    if (p.startDay < 1 || p.startDay > 31) return false;
+    if (p.type !== "dailyProfile" && p.type !== "weeklyProfile") return false;
+    if (p.templateId !== null && typeof p.templateId !== "number") return false;
+    if (i > 0 && p.startDay <= periods[i - 1].startDay) return false;
+  }
+  return true;
+}
+
+async function monthlyTemplateIdsExist(pool: Pool, periods: MonthlyProfilePeriod[]): Promise<boolean> {
+  const dailyIds = [
+    ...new Set(periods.filter((p) => p.type === "dailyProfile").map((p) => p.templateId).filter((id): id is number => id !== null)),
+  ];
+  const weeklyIds = [
+    ...new Set(periods.filter((p) => p.type === "weeklyProfile").map((p) => p.templateId).filter((id): id is number => id !== null)),
+  ];
+  if (dailyIds.length > 0) {
+    const result = await pool.query<{ count: string }>("SELECT count(*) FROM light_programs WHERE id = ANY($1)", [
+      dailyIds,
+    ]);
+    if (Number(result.rows[0].count) !== dailyIds.length) return false;
+  }
+  if (weeklyIds.length > 0) {
+    const result = await pool.query<{ count: string }>("SELECT count(*) FROM weekly_profiles WHERE id = ANY($1)", [
+      weeklyIds,
+    ]);
+    if (Number(result.rows[0].count) !== weeklyIds.length) return false;
+  }
+  return true;
+}
+
+// yearlyProfile ("Year Profiles" tab, AGENTS_TO_DO.md 2026-09-12
+// Seasons/profile-hierarchy spec) - see
+// migrations/016_create_yearly_profiles.sql's own header comment for
+// the schema reasoning. Same variable-length periods shape as
+// monthlyProfile, but `startMonth`/`startDay` are REAL calendar mm/dd
+// values (this is the top of the hierarchy, the level that answers
+// "what's active today"), and `type` extends to a third option -
+// `monthlyProfile`.
+type YearlyPeriodType = "dailyProfile" | "weeklyProfile" | "monthlyProfile";
+
+interface YearlyProfilePeriod {
+  startMonth: number;
+  startDay: number;
+  type: YearlyPeriodType;
+  templateId: number | null;
+}
+
+interface YearlyProfileRow {
+  id: number;
+  name: string;
+  description: string | null;
+  periods: YearlyProfilePeriod[];
+  calc_method: CalcMethod;
+  max_watts: number | null;
+  plant_wh: number | null;
+  total_wh: number | null;
+  created_at: string;
+  updated_at: string;
+}
+
+// Jan->Dec day counts, Feb given as 29 (not 28) - deliberately
+// permissive so a period can start on a leap day; real membership on
+// any given real year is ordinary date-range comparison at DMCTW-
+// compute time (2026-09-12 Q&A - "не окрема проблема формату даних"),
+// this table only bounds what's a structurally valid mm/dd and orders
+// periods against each other.
+const MONTH_DAYS = [31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+
+function dayOfYear(month: number, day: number): number {
+  let total = 0;
+  for (let m = 1; m < month; m++) total += MONTH_DAYS[m - 1];
+  return total + day;
+}
+
+function defaultYearlyPeriods(dailyProfileId: number | null): YearlyProfilePeriod[] {
+  return [{ startMonth: 1, startDay: 1, type: "dailyProfile", templateId: dailyProfileId }];
+}
+
+// Same "no explicit end" reasoning as monthlyProfile's own
+// `isValidMonthlyPeriods` - the next period's own mm/dd (or Dec 31 for
+// the last one) is the implicit end. `dayOfYear` orders periods across
+// month boundaries in one comparison instead of a nested (month, day)
+// tuple compare.
+function isValidYearlyPeriods(periods: YearlyProfilePeriod[]): boolean {
+  if (!Array.isArray(periods) || periods.length === 0) return false;
+  if (periods[0].startMonth !== 1 || periods[0].startDay !== 1) return false;
+  let previousDoy = 0;
+  for (const p of periods) {
+    if (p.startMonth < 1 || p.startMonth > 12) return false;
+    if (p.startDay < 1 || p.startDay > MONTH_DAYS[p.startMonth - 1]) return false;
+    if (p.type !== "dailyProfile" && p.type !== "weeklyProfile" && p.type !== "monthlyProfile") return false;
+    if (p.templateId !== null && typeof p.templateId !== "number") return false;
+    const doy = dayOfYear(p.startMonth, p.startDay);
+    if (doy <= previousDoy) return false;
+    previousDoy = doy;
+  }
+  return true;
+}
+
+async function yearlyTemplateIdsExist(pool: Pool, periods: YearlyProfilePeriod[]): Promise<boolean> {
+  const dailyIds = [
+    ...new Set(periods.filter((p) => p.type === "dailyProfile").map((p) => p.templateId).filter((id): id is number => id !== null)),
+  ];
+  const weeklyIds = [
+    ...new Set(periods.filter((p) => p.type === "weeklyProfile").map((p) => p.templateId).filter((id): id is number => id !== null)),
+  ];
+  const monthlyIds = [
+    ...new Set(periods.filter((p) => p.type === "monthlyProfile").map((p) => p.templateId).filter((id): id is number => id !== null)),
+  ];
+  if (dailyIds.length > 0) {
+    const result = await pool.query<{ count: string }>("SELECT count(*) FROM light_programs WHERE id = ANY($1)", [
+      dailyIds,
+    ]);
+    if (Number(result.rows[0].count) !== dailyIds.length) return false;
+  }
+  if (weeklyIds.length > 0) {
+    const result = await pool.query<{ count: string }>("SELECT count(*) FROM weekly_profiles WHERE id = ANY($1)", [
+      weeklyIds,
+    ]);
+    if (Number(result.rows[0].count) !== weeklyIds.length) return false;
+  }
+  if (monthlyIds.length > 0) {
+    const result = await pool.query<{ count: string }>("SELECT count(*) FROM monthly_profiles WHERE id = ANY($1)", [
+      monthlyIds,
+    ]);
+    if (Number(result.rows[0].count) !== monthlyIds.length) return false;
+  }
+  return true;
+}
+
 interface LightProgramRow {
   id: number;
   name: string;
@@ -60,8 +294,23 @@ interface LightProgramRow {
   is_active: boolean;
   periods: LightProgramPeriod[];
   description: string | null;
+  calc_method: CalcMethod;
+  max_watts: number | null;
+  plant_wh: number | null;
+  total_wh: number | null;
   created_at: string;
   updated_at: string;
+}
+
+// Smooth/Raw DMCTW calculation method (AGENTS_TO_DO.md 2026-09-12 spec,
+// migrations/017_add_calc_method.sql's own header comment) - every
+// profile level except lightProfile (constant power, no curve to
+// interpolate) has its own. Read by `dmctw.ts` at compute time from
+// whichever row is the CURRENTLY ACTIVE one, not inherited from
+// whatever it resolves down to.
+type CalcMethod = "smooth" | "raw";
+function isValidCalcMethod(value: unknown): value is CalcMethod {
+  return value === "smooth" || value === "raw";
 }
 
 function isUniqueViolation(err: unknown): boolean {
@@ -144,7 +393,7 @@ export default async function (app: FastifyInstance, { pool }: { pool: Pool }): 
             request.body.description?.trim() || null,
           ],
         );
-        return reply.code(201).send(result.rows[0]);
+        return reply.code(201).send(await recalcAndReturn(pool, "lightProfile", "light_templates", result.rows[0].id));
       } catch (err) {
         if (isUniqueViolation(err)) {
           return reply.code(409).send({ error: "a template with this name already exists" });
@@ -184,7 +433,7 @@ export default async function (app: FastifyInstance, { pool }: { pool: Pool }): 
          WHERE id = $6 RETURNING *`,
         [name, basePowerWatts, JSON.stringify(channelSpectrum), icon, description, request.params.id],
       );
-      return result.rows[0];
+      return await recalcAndReturn(pool, "lightProfile", "light_templates", result.rows[0].id);
     } catch (err) {
       if (isUniqueViolation(err)) {
         return reply.code(409).send({ error: "a template with this name already exists" });
@@ -266,7 +515,13 @@ export default async function (app: FastifyInstance, { pool }: { pool: Pool }): 
   });
 
   app.post<{
-    Body: { name: string; stepMinutes?: number; points?: PowerCurvePoint[]; description?: string | null };
+    Body: {
+      name: string;
+      stepMinutes?: number;
+      points?: PowerCurvePoint[];
+      description?: string | null;
+      calcMethod?: CalcMethod;
+    };
   }>("/power-curves", async (request, reply) => {
     const name = request.body.name?.trim();
     if (!name) return reply.code(400).send({ error: "name is required" });
@@ -276,14 +531,18 @@ export default async function (app: FastifyInstance, { pool }: { pool: Pool }): 
     if (!isValidPowerCurveGrid(points, stepMinutes)) {
       return reply.code(400).send({ error: "points must have exactly 1440/stepMinutes evenly-spaced entries" });
     }
+    const calcMethod = request.body.calcMethod ?? "raw";
+    if (!isValidCalcMethod(calcMethod)) {
+      return reply.code(400).send({ error: "calcMethod must be 'smooth' or 'raw'" });
+    }
 
     try {
       const result = await pool.query<PowerCurveRow>(
-        `INSERT INTO power_curves (name, step_minutes, points, description)
-         VALUES ($1, $2, $3, $4) RETURNING *`,
-        [name, stepMinutes, JSON.stringify(points), request.body.description?.trim() || null],
+        `INSERT INTO power_curves (name, step_minutes, points, description, calc_method)
+         VALUES ($1, $2, $3, $4, $5) RETURNING *`,
+        [name, stepMinutes, JSON.stringify(points), request.body.description?.trim() || null, calcMethod],
       );
-      return reply.code(201).send(result.rows[0]);
+      return reply.code(201).send(await recalcAndReturn(pool, "dailyCurve", "power_curves", result.rows[0].id));
     } catch (err) {
       if (isUniqueViolation(err)) {
         return reply.code(409).send({ error: "a power curve with this name already exists" });
@@ -294,7 +553,13 @@ export default async function (app: FastifyInstance, { pool }: { pool: Pool }): 
 
   app.patch<{
     Params: { id: string };
-    Body: { name?: string; stepMinutes?: number; points?: PowerCurvePoint[]; description?: string | null };
+    Body: {
+      name?: string;
+      stepMinutes?: number;
+      points?: PowerCurvePoint[];
+      description?: string | null;
+      calcMethod?: CalcMethod;
+    };
   }>("/power-curves/:id", async (request, reply) => {
     const existing = await pool.query<PowerCurveRow>("SELECT * FROM power_curves WHERE id = $1", [
       request.params.id,
@@ -308,17 +573,21 @@ export default async function (app: FastifyInstance, { pool }: { pool: Pool }): 
       request.body.description !== undefined
         ? request.body.description?.trim() || null
         : existing.rows[0].description;
+    const calcMethod = request.body.calcMethod ?? existing.rows[0].calc_method;
+    if (!isValidCalcMethod(calcMethod)) {
+      return reply.code(400).send({ error: "calcMethod must be 'smooth' or 'raw'" });
+    }
     if (!isValidPowerCurveGrid(points, stepMinutes)) {
       return reply.code(400).send({ error: "points must have exactly 1440/stepMinutes evenly-spaced entries" });
     }
 
     try {
       const result = await pool.query<PowerCurveRow>(
-        `UPDATE power_curves SET name = $1, step_minutes = $2, points = $3, description = $4, updated_at = now()
-         WHERE id = $5 RETURNING *`,
-        [name, stepMinutes, JSON.stringify(points), description, request.params.id],
+        `UPDATE power_curves SET name = $1, step_minutes = $2, points = $3, description = $4, calc_method = $5, updated_at = now()
+         WHERE id = $6 RETURNING *`,
+        [name, stepMinutes, JSON.stringify(points), description, calcMethod, request.params.id],
       );
-      return result.rows[0];
+      return await recalcAndReturn(pool, "dailyCurve", "power_curves", result.rows[0].id);
     } catch (err) {
       if (isUniqueViolation(err)) {
         return reply.code(409).send({ error: "a power curve with this name already exists" });
@@ -392,6 +661,7 @@ export default async function (app: FastifyInstance, { pool }: { pool: Pool }): 
       powerCurveId?: number | null;
       periods?: LightProgramPeriod[];
       description?: string | null;
+      calcMethod?: CalcMethod;
     };
   }>("/light-programs", async (request, reply) => {
     const name = request.body.name?.trim();
@@ -404,14 +674,24 @@ export default async function (app: FastifyInstance, { pool }: { pool: Pool }): 
     if (!(await lightProfileIdsExist(pool, periods))) {
       return reply.code(400).send({ error: "a period references a Light Profile that doesn't exist" });
     }
+    const calcMethod = request.body.calcMethod ?? "raw";
+    if (!isValidCalcMethod(calcMethod)) {
+      return reply.code(400).send({ error: "calcMethod must be 'smooth' or 'raw'" });
+    }
 
     try {
       const result = await pool.query<LightProgramRow>(
-        `INSERT INTO light_programs (name, power_curve_id, periods, description)
-         VALUES ($1, $2, $3, $4) RETURNING *`,
-        [name, request.body.powerCurveId ?? null, JSON.stringify(periods), request.body.description?.trim() || null],
+        `INSERT INTO light_programs (name, power_curve_id, periods, description, calc_method)
+         VALUES ($1, $2, $3, $4, $5) RETURNING *`,
+        [
+          name,
+          request.body.powerCurveId ?? null,
+          JSON.stringify(periods),
+          request.body.description?.trim() || null,
+          calcMethod,
+        ],
       );
-      return reply.code(201).send(result.rows[0]);
+      return reply.code(201).send(await recalcAndReturn(pool, "dailyProfile", "light_programs", result.rows[0].id));
     } catch (err) {
       if (isUniqueViolation(err)) {
         return reply.code(409).send({ error: "a program with this name already exists" });
@@ -427,6 +707,7 @@ export default async function (app: FastifyInstance, { pool }: { pool: Pool }): 
       powerCurveId?: number | null;
       periods?: LightProgramPeriod[];
       description?: string | null;
+      calcMethod?: CalcMethod;
     };
   }>("/light-programs/:id", async (request, reply) => {
     const existing = await pool.query<LightProgramRow>("SELECT * FROM light_programs WHERE id = $1", [
@@ -437,6 +718,10 @@ export default async function (app: FastifyInstance, { pool }: { pool: Pool }): 
     const name = request.body.name?.trim() ?? existing.rows[0].name;
     const powerCurveId = request.body.powerCurveId !== undefined ? request.body.powerCurveId : existing.rows[0].power_curve_id;
     const periods = request.body.periods ?? existing.rows[0].periods;
+    const calcMethod = request.body.calcMethod ?? existing.rows[0].calc_method;
+    if (!isValidCalcMethod(calcMethod)) {
+      return reply.code(400).send({ error: "calcMethod must be 'smooth' or 'raw'" });
+    }
     const description =
       request.body.description !== undefined
         ? request.body.description?.trim() || null
@@ -450,11 +735,11 @@ export default async function (app: FastifyInstance, { pool }: { pool: Pool }): 
 
     try {
       const result = await pool.query<LightProgramRow>(
-        `UPDATE light_programs SET name = $1, power_curve_id = $2, periods = $3, description = $4, updated_at = now()
-         WHERE id = $5 RETURNING *`,
-        [name, powerCurveId, JSON.stringify(periods), description, request.params.id],
+        `UPDATE light_programs SET name = $1, power_curve_id = $2, periods = $3, description = $4, calc_method = $5, updated_at = now()
+         WHERE id = $6 RETURNING *`,
+        [name, powerCurveId, JSON.stringify(periods), description, calcMethod, request.params.id],
       );
-      return result.rows[0];
+      return await recalcAndReturn(pool, "dailyProfile", "light_programs", result.rows[0].id);
     } catch (err) {
       if (isUniqueViolation(err)) {
         return reply.code(409).send({ error: "a program with this name already exists" });
@@ -497,5 +782,388 @@ export default async function (app: FastifyInstance, { pool }: { pool: Pool }): 
 
     await pool.query("DELETE FROM light_programs WHERE id = $1", [request.params.id]);
     return reply.code(204).send();
+  });
+
+  // weeklyProfile - see migrations/014_create_weekly_profiles.sql's own
+  // header comment for the schema reasoning. No `is_default`/
+  // `is_active` here (unlike the three tables above) - "which single
+  // profile, of any of the six levels, is currently driving the
+  // system" is a discriminated (type, id) reference that will live on
+  // the process's own config once the Control tab's own type/template
+  // selector exists (2026-09-12 spec, not built yet), not a per-table
+  // boolean flag.
+  app.get("/weekly-profiles", async () => {
+    const result = await pool.query<WeeklyProfileRow>("SELECT * FROM weekly_profiles ORDER BY name");
+    return result.rows;
+  });
+
+  app.post<{
+    Body: { name: string; description?: string | null; periods?: WeeklyProfilePeriod[]; calcMethod?: CalcMethod };
+  }>("/weekly-profiles", async (request, reply) => {
+    const name = request.body.name?.trim();
+    if (!name) return reply.code(400).send({ error: "name is required" });
+
+    const periods = request.body.periods ?? defaultWeeklyPeriods();
+    if (!isValidWeeklyPeriods(periods)) {
+      return reply.code(400).send({ error: "periods must have exactly 7 entries, one per weekday in order" });
+    }
+    if (!(await dailyProfileIdsExist(pool, periods))) {
+      return reply.code(400).send({ error: "a day references a Day Profile that doesn't exist" });
+    }
+    const calcMethod = request.body.calcMethod ?? "raw";
+    if (!isValidCalcMethod(calcMethod)) {
+      return reply.code(400).send({ error: "calcMethod must be 'smooth' or 'raw'" });
+    }
+
+    try {
+      const result = await pool.query<WeeklyProfileRow>(
+        `INSERT INTO weekly_profiles (name, description, periods, calc_method) VALUES ($1, $2, $3, $4) RETURNING *`,
+        [name, request.body.description?.trim() || null, JSON.stringify(periods), calcMethod],
+      );
+      return reply.code(201).send(await recalcAndReturn(pool, "weeklyProfile", "weekly_profiles", result.rows[0].id));
+    } catch (err) {
+      if (isUniqueViolation(err)) {
+        return reply.code(409).send({ error: "a week profile with this name already exists" });
+      }
+      throw err;
+    }
+  });
+
+  app.patch<{
+    Params: { id: string };
+    Body: { name?: string; description?: string | null; periods?: WeeklyProfilePeriod[]; calcMethod?: CalcMethod };
+  }>("/weekly-profiles/:id", async (request, reply) => {
+    const existing = await pool.query<WeeklyProfileRow>("SELECT * FROM weekly_profiles WHERE id = $1", [
+      request.params.id,
+    ]);
+    if (!existing.rows[0]) return reply.code(404).send({ error: "week profile not found" });
+
+    const name = request.body.name?.trim() ?? existing.rows[0].name;
+    const description =
+      request.body.description !== undefined
+        ? request.body.description?.trim() || null
+        : existing.rows[0].description;
+    const periods = request.body.periods ?? existing.rows[0].periods;
+    if (!isValidWeeklyPeriods(periods)) {
+      return reply.code(400).send({ error: "periods must have exactly 7 entries, one per weekday in order" });
+    }
+    if (!(await dailyProfileIdsExist(pool, periods))) {
+      return reply.code(400).send({ error: "a day references a Day Profile that doesn't exist" });
+    }
+    const calcMethod = request.body.calcMethod ?? existing.rows[0].calc_method;
+    if (!isValidCalcMethod(calcMethod)) {
+      return reply.code(400).send({ error: "calcMethod must be 'smooth' or 'raw'" });
+    }
+
+    try {
+      const result = await pool.query<WeeklyProfileRow>(
+        `UPDATE weekly_profiles SET name = $1, description = $2, periods = $3, calc_method = $4, updated_at = now()
+         WHERE id = $5 RETURNING *`,
+        [name, description, JSON.stringify(periods), calcMethod, request.params.id],
+      );
+      return await recalcAndReturn(pool, "weeklyProfile", "weekly_profiles", result.rows[0].id);
+    } catch (err) {
+      if (isUniqueViolation(err)) {
+        return reply.code(409).send({ error: "a week profile with this name already exists" });
+      }
+      throw err;
+    }
+  });
+
+  // Same "last remaining can't be deleted" guard as every other profile
+  // table, plus "in use by a higher level" - monthly/yearly profiles
+  // can already reference a weeklyProfile by id in their own `periods`
+  // (migrations/015-016), even though this project doesn't have any UI
+  // to create those references yet.
+  app.delete<{ Params: { id: string } }>("/weekly-profiles/:id", async (request, reply) => {
+    const existing = await pool.query<WeeklyProfileRow>("SELECT * FROM weekly_profiles WHERE id = $1", [
+      request.params.id,
+    ]);
+    if (!existing.rows[0]) return reply.code(404).send({ error: "week profile not found" });
+
+    const count = await pool.query<{ count: string }>("SELECT count(*) FROM weekly_profiles");
+    if (Number(count.rows[0].count) <= 1) {
+      return reply.code(409).send({ error: "cannot delete the last remaining week profile" });
+    }
+
+    const inUse = await pool.query<{ exists: boolean }>(
+      `SELECT
+         EXISTS (
+           SELECT 1 FROM monthly_profiles, jsonb_array_elements(periods) AS period
+           WHERE period->>'type' = 'weeklyProfile' AND (period->>'templateId')::int = $1
+         )
+         OR EXISTS (
+           SELECT 1 FROM yearly_profiles, jsonb_array_elements(periods) AS period
+           WHERE period->>'type' = 'weeklyProfile' AND (period->>'templateId')::int = $1
+         ) AS exists`,
+      [request.params.id],
+    );
+    if (inUse.rows[0].exists) {
+      return reply.code(409).send({ error: "cannot delete a week profile used by a Month/Year Profile's own period" });
+    }
+
+    await pool.query("DELETE FROM weekly_profiles WHERE id = $1", [request.params.id]);
+    return reply.code(204).send();
+  });
+
+  // monthlyProfile - see migrations/015_create_monthly_profiles.sql's
+  // own header comment for the schema reasoning. Same "no is_default/
+  // is_active" reasoning as weekly_profiles above.
+  app.get("/monthly-profiles", async () => {
+    const result = await pool.query<MonthlyProfileRow>("SELECT * FROM monthly_profiles ORDER BY name");
+    return result.rows;
+  });
+
+  app.post<{
+    Body: { name: string; description?: string | null; periods?: MonthlyProfilePeriod[]; calcMethod?: CalcMethod };
+  }>("/monthly-profiles", async (request, reply) => {
+    const name = request.body.name?.trim();
+    if (!name) return reply.code(400).send({ error: "name is required" });
+
+    const periods = request.body.periods ?? defaultMonthlyPeriods(null);
+    if (!isValidMonthlyPeriods(periods)) {
+      return reply
+        .code(400)
+        .send({ error: "periods must start at day 1, stay within 1-31, and have strictly increasing days" });
+    }
+    if (!(await monthlyTemplateIdsExist(pool, periods))) {
+      return reply.code(400).send({ error: "a period references a Day/Week Profile that doesn't exist" });
+    }
+    const calcMethod = request.body.calcMethod ?? "raw";
+    if (!isValidCalcMethod(calcMethod)) {
+      return reply.code(400).send({ error: "calcMethod must be 'smooth' or 'raw'" });
+    }
+
+    try {
+      const result = await pool.query<MonthlyProfileRow>(
+        `INSERT INTO monthly_profiles (name, description, periods, calc_method) VALUES ($1, $2, $3, $4) RETURNING *`,
+        [name, request.body.description?.trim() || null, JSON.stringify(periods), calcMethod],
+      );
+      return reply.code(201).send(await recalcAndReturn(pool, "monthlyProfile", "monthly_profiles", result.rows[0].id));
+    } catch (err) {
+      if (isUniqueViolation(err)) {
+        return reply.code(409).send({ error: "a month profile with this name already exists" });
+      }
+      throw err;
+    }
+  });
+
+  app.patch<{
+    Params: { id: string };
+    Body: { name?: string; description?: string | null; periods?: MonthlyProfilePeriod[]; calcMethod?: CalcMethod };
+  }>("/monthly-profiles/:id", async (request, reply) => {
+    const existing = await pool.query<MonthlyProfileRow>("SELECT * FROM monthly_profiles WHERE id = $1", [
+      request.params.id,
+    ]);
+    if (!existing.rows[0]) return reply.code(404).send({ error: "month profile not found" });
+
+    const name = request.body.name?.trim() ?? existing.rows[0].name;
+    const description =
+      request.body.description !== undefined
+        ? request.body.description?.trim() || null
+        : existing.rows[0].description;
+    const periods = request.body.periods ?? existing.rows[0].periods;
+    if (!isValidMonthlyPeriods(periods)) {
+      return reply
+        .code(400)
+        .send({ error: "periods must start at day 1, stay within 1-31, and have strictly increasing days" });
+    }
+    if (!(await monthlyTemplateIdsExist(pool, periods))) {
+      return reply.code(400).send({ error: "a period references a Day/Week Profile that doesn't exist" });
+    }
+    const calcMethod = request.body.calcMethod ?? existing.rows[0].calc_method;
+    if (!isValidCalcMethod(calcMethod)) {
+      return reply.code(400).send({ error: "calcMethod must be 'smooth' or 'raw'" });
+    }
+
+    try {
+      const result = await pool.query<MonthlyProfileRow>(
+        `UPDATE monthly_profiles SET name = $1, description = $2, periods = $3, calc_method = $4, updated_at = now()
+         WHERE id = $5 RETURNING *`,
+        [name, description, JSON.stringify(periods), calcMethod, request.params.id],
+      );
+      return await recalcAndReturn(pool, "monthlyProfile", "monthly_profiles", result.rows[0].id);
+    } catch (err) {
+      if (isUniqueViolation(err)) {
+        return reply.code(409).send({ error: "a month profile with this name already exists" });
+      }
+      throw err;
+    }
+  });
+
+  app.delete<{ Params: { id: string } }>("/monthly-profiles/:id", async (request, reply) => {
+    const existing = await pool.query<MonthlyProfileRow>("SELECT * FROM monthly_profiles WHERE id = $1", [
+      request.params.id,
+    ]);
+    if (!existing.rows[0]) return reply.code(404).send({ error: "month profile not found" });
+
+    const count = await pool.query<{ count: string }>("SELECT count(*) FROM monthly_profiles");
+    if (Number(count.rows[0].count) <= 1) {
+      return reply.code(409).send({ error: "cannot delete the last remaining month profile" });
+    }
+
+    const inUse = await pool.query<{ exists: boolean }>(
+      `SELECT EXISTS (
+         SELECT 1 FROM yearly_profiles, jsonb_array_elements(periods) AS period
+         WHERE period->>'type' = 'monthlyProfile' AND (period->>'templateId')::int = $1
+       ) AS exists`,
+      [request.params.id],
+    );
+    if (inUse.rows[0].exists) {
+      return reply.code(409).send({ error: "cannot delete a month profile used by a Year Profile's own period" });
+    }
+
+    await pool.query("DELETE FROM monthly_profiles WHERE id = $1", [request.params.id]);
+    return reply.code(204).send();
+  });
+
+  // yearlyProfile - see migrations/016_create_yearly_profiles.sql's own
+  // header comment for the schema reasoning. No "used by a higher
+  // level" DELETE guard - this is the top of the hierarchy
+  // (quarterlyProfile was dropped, 2026-09-12 decision), nothing
+  // references a yearlyProfile from above.
+  app.get("/yearly-profiles", async () => {
+    const result = await pool.query<YearlyProfileRow>("SELECT * FROM yearly_profiles ORDER BY name");
+    return result.rows;
+  });
+
+  app.post<{
+    Body: { name: string; description?: string | null; periods?: YearlyProfilePeriod[]; calcMethod?: CalcMethod };
+  }>("/yearly-profiles", async (request, reply) => {
+    const name = request.body.name?.trim();
+    if (!name) return reply.code(400).send({ error: "name is required" });
+
+    const periods = request.body.periods ?? defaultYearlyPeriods(null);
+    if (!isValidYearlyPeriods(periods)) {
+      return reply
+        .code(400)
+        .send({ error: "periods must start at 01/01, use valid mm/dd values, and be in strictly increasing calendar order" });
+    }
+    if (!(await yearlyTemplateIdsExist(pool, periods))) {
+      return reply.code(400).send({ error: "a period references a Day/Week/Month Profile that doesn't exist" });
+    }
+    const calcMethod = request.body.calcMethod ?? "raw";
+    if (!isValidCalcMethod(calcMethod)) {
+      return reply.code(400).send({ error: "calcMethod must be 'smooth' or 'raw'" });
+    }
+
+    try {
+      const result = await pool.query<YearlyProfileRow>(
+        `INSERT INTO yearly_profiles (name, description, periods, calc_method) VALUES ($1, $2, $3, $4) RETURNING *`,
+        [name, request.body.description?.trim() || null, JSON.stringify(periods), calcMethod],
+      );
+      return reply.code(201).send(await recalcAndReturn(pool, "yearlyProfile", "yearly_profiles", result.rows[0].id));
+    } catch (err) {
+      if (isUniqueViolation(err)) {
+        return reply.code(409).send({ error: "a year profile with this name already exists" });
+      }
+      throw err;
+    }
+  });
+
+  app.patch<{
+    Params: { id: string };
+    Body: { name?: string; description?: string | null; periods?: YearlyProfilePeriod[]; calcMethod?: CalcMethod };
+  }>("/yearly-profiles/:id", async (request, reply) => {
+    const existing = await pool.query<YearlyProfileRow>("SELECT * FROM yearly_profiles WHERE id = $1", [
+      request.params.id,
+    ]);
+    if (!existing.rows[0]) return reply.code(404).send({ error: "year profile not found" });
+
+    const name = request.body.name?.trim() ?? existing.rows[0].name;
+    const description =
+      request.body.description !== undefined
+        ? request.body.description?.trim() || null
+        : existing.rows[0].description;
+    const periods = request.body.periods ?? existing.rows[0].periods;
+    if (!isValidYearlyPeriods(periods)) {
+      return reply
+        .code(400)
+        .send({ error: "periods must start at 01/01, use valid mm/dd values, and be in strictly increasing calendar order" });
+    }
+    if (!(await yearlyTemplateIdsExist(pool, periods))) {
+      return reply.code(400).send({ error: "a period references a Day/Week/Month Profile that doesn't exist" });
+    }
+    const calcMethod = request.body.calcMethod ?? existing.rows[0].calc_method;
+    if (!isValidCalcMethod(calcMethod)) {
+      return reply.code(400).send({ error: "calcMethod must be 'smooth' or 'raw'" });
+    }
+
+    try {
+      const result = await pool.query<YearlyProfileRow>(
+        `UPDATE yearly_profiles SET name = $1, description = $2, periods = $3, calc_method = $4, updated_at = now()
+         WHERE id = $5 RETURNING *`,
+        [name, description, JSON.stringify(periods), calcMethod, request.params.id],
+      );
+      return await recalcAndReturn(pool, "yearlyProfile", "yearly_profiles", result.rows[0].id);
+    } catch (err) {
+      if (isUniqueViolation(err)) {
+        return reply.code(409).send({ error: "a year profile with this name already exists" });
+      }
+      throw err;
+    }
+  });
+
+  app.delete<{ Params: { id: string } }>("/yearly-profiles/:id", async (request, reply) => {
+    const existing = await pool.query<YearlyProfileRow>("SELECT * FROM yearly_profiles WHERE id = $1", [
+      request.params.id,
+    ]);
+    if (!existing.rows[0]) return reply.code(404).send({ error: "year profile not found" });
+
+    const count = await pool.query<{ count: string }>("SELECT count(*) FROM yearly_profiles");
+    if (Number(count.rows[0].count) <= 1) {
+      return reply.code(409).send({ error: "cannot delete the last remaining year profile" });
+    }
+
+    await pool.query("DELETE FROM yearly_profiles WHERE id = $1", [request.params.id]);
+    return reply.code(204).send();
+  });
+
+  // DMCTW ("Daily Minute-Channel Table of Watts", dmctw.ts's own header
+  // comment) - the orchestrator's own AUTO-mode tick (process.ts) calls
+  // this via `apiClient.request()` every tick (same escape-hatch
+  // pattern it already uses for `/light-templates`, since process.ts
+  // runs in a different container/process entirely and can't import
+  // this plugin's own TS modules directly). Reads the currently active
+  // (type, id) + WHDAY straight off the process's own config - no
+  // request body/params needed, "today" is always the server's own
+  // current date.
+  app.get("/dmctw", async (_request, reply) => {
+    const processResult = await pool.query<{
+      config: {
+        mainChannels?: { enabled?: boolean; isPlant?: boolean; maxPowerWatts?: number }[];
+        activeProfileType?: ProfileType;
+        activeProfileId?: number;
+        whDay?: number;
+      };
+    }>("SELECT config FROM processes WHERE kind = 'aquarium-light-control' LIMIT 1");
+    const config = processResult.rows[0]?.config;
+    if (!config || config.activeProfileType === undefined || config.activeProfileId === undefined) {
+      return reply.code(409).send({ error: "aquarium-light-control process has no active profile configured yet" });
+    }
+
+    const { activeProfileType, activeProfileId } = config;
+    const mainChannels = config.mainChannels ?? [];
+    const whDay = config.whDay ?? 0;
+
+    // lightProfile has no `calc_method` column (constant power, no
+    // curve to interpolate) - the value is never read for that type,
+    // 'raw' here is just a type-safe placeholder.
+    let calcMethod: CalcMethod = "raw";
+    if (activeProfileType !== "lightProfile") {
+      const table = TABLE_BY_TYPE[activeProfileType];
+      const r = await pool.query<{ calc_method: CalcMethod }>(`SELECT calc_method FROM ${table} WHERE id = $1`, [
+        activeProfileId,
+      ]);
+      if (r.rows[0]) calcMethod = r.rows[0].calc_method;
+    }
+
+    const result = await computeDmctw(pool, mainChannels, calcMethod, {
+      activeProfileType,
+      activeProfileId,
+      today: new Date(),
+      whDay,
+    });
+    return { ...result, activeProfileType, activeProfileId, whDay, calcMethod };
   });
 }

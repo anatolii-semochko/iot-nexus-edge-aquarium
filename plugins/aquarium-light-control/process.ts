@@ -12,19 +12,23 @@
  * established (that file's own header comment explains the mechanism
  * itself in full).
  *
- * Scope note: Programs/ADLT (the minute-by-minute daily light table)
- * doesn't exist yet - explicitly deferred by the user
- * ("Систему роботи і редагування імітації світлового дня будемо робити
- * окремою таскою, на початок - встанови якусь заглушку"). AUTO mode
- * today simply means "all main channels at 0" - there is no schedule to
- * follow yet. MANUAL mode (driven by the panel's own Button 2) is fully
- * functional: it applies a Template's own spectrum/base-power to the
- * main channels. "Scheduled" vs "full" template list (Button 2's own
- * long-press switch) both resolve to the SAME full alphabetical list for
- * now, for the same reason - there's no Program yet to define which
- * templates are "scheduled" - the state machine's shape is already
- * correct for when one exists, it just has one list to draw from
- * meanwhile.
+ * AUTO mode (AGENTS_TO_DO.md 2026-09-12/13, Seasons/profile-hierarchy
+ * spec, execution plan step 8) is driven by DMCTW - see the "--- 4.5."
+ * section below for the fetch, `plugins/aquarium-light-control/
+ * dmctw.ts` (API container) for the actual per-minute per-channel
+ * computation. Originally a permanent 0W stub ("Систему роботи і
+ * редагування імітації світлового дня будемо робити окремою таскою, на
+ * початок - встанови якусь заглушку") until the full profile hierarchy
+ * (dailyCurve/lightProfile/dailyProfile/weeklyProfile/monthlyProfile/
+ * yearlyProfile) existed to compute a real target from.
+ *
+ * MANUAL mode (driven by the panel's own Button 2) is unrelated to any
+ * of that - it applies a Template's own spectrum/base-power directly to
+ * the main channels, no DMCTW/profile-hierarchy involvement at all.
+ * "Scheduled" vs "full" template list (Button 2's own long-press
+ * switch) both still resolve to the SAME full alphabetical list - MANUAL
+ * cycling was never tied to Programs/Seasons, this is unchanged by any
+ * of the above.
  */
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- registry/apiClient/logger/alarm-policy types live in nexus-edge's own orchestrator package, not importable here (see file header) - keeping this file dependency-free is the point, not a shortcut.
@@ -247,6 +251,38 @@ export default function registerAquariumLightControl(
 
     const activeTemplate = mode === "manual" && index > 0 ? activeList[index - 1] : undefined;
 
+    // --- 4.5. DMCTW (AGENTS_TO_DO.md 2026-09-12/13, Seasons/profile-
+    // hierarchy spec, execution plan step 8, the last step) - AUTO
+    // mode's own per-minute per-channel target table, "what should
+    // every channel's power be, right now, today" given whichever
+    // profile is currently active on the process's own config
+    // (`activeProfileType`/`activeProfileId`/`whDay`). Fetched fresh
+    // every tick via this plugin's own private `/dmctw` route (same
+    // `apiClient.request()` escape hatch already used for
+    // `/light-templates` below - this file runs in the orchestrator's
+    // own process, a different container entirely from the API's own
+    // `dmctw.ts`, so it can't import that module directly). No local
+    // caching - `dmctw.ts`'s own header comment explains why that's a
+    // deliberate simplification at this project's actual scale (a
+    // single aquarium, 1 tick/sec).
+    //
+    // Confirmed with the user before wiring this live (2026-09-13) -
+    // no physical light-control hardware is connected yet (radio
+    // components still on order), only the "Aquarium Light
+    // Simulation" virtual devices, so flipping AUTO mode from its
+    // previous permanent 0W stub to real DMCTW output is safe now.
+    let dmctwRow: { channelWatts: number[] } | undefined;
+    if (mode === "auto") {
+      try {
+        const dmctw = await apiClient.request<{ rows: { channelWatts: number[] }[] }>("/dmctw");
+        const nowDate = new Date();
+        const minuteOfDay = nowDate.getHours() * 60 + nowDate.getMinutes();
+        dmctwRow = dmctw.rows[minuteOfDay];
+      } catch (err) {
+        logger.warn({ processId: process.id, err }, "failed to fetch DMCTW table for AUTO mode");
+      }
+    }
+
     // --- 5. Main channels - compute + write targets, check tolerance ---
     let totalPowerW = 0;
     // Plant-channel power, tracked separately from the rest - the
@@ -263,7 +299,12 @@ export default function registerAquariumLightControl(
 
       const spectrumPercent = activeTemplate?.channel_spectrum?.[i] ?? 0;
       const basePower = activeTemplate?.base_power_watts ?? 0;
-      let targetW = mode === "manual" && activeTemplate ? (spectrumPercent / 100) * basePower : 0;
+      let targetW = 0;
+      if (mode === "manual" && activeTemplate) {
+        targetW = (spectrumPercent / 100) * basePower;
+      } else if (mode === "auto" && dmctwRow) {
+        targetW = dmctwRow.channelWatts[i] ?? 0;
+      }
       if (channel.maxPowerWatts !== undefined) targetW = Math.min(targetW, channel.maxPowerWatts);
 
       // Grace-period clock keys off THIS process's own last-commanded

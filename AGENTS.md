@@ -2972,3 +2972,613 @@ diagrams' curve `<path>` elements at the same container width: both
 report `stroke-width="4.02"` (`1206/600 * 2` exactly) - pixel-for-pixel
 identical. No console errors; nothing was edited or saved (only
 expanded rows to view both diagrams, no Save clicked).
+
+**Started the Seasons/profile-hierarchy feature - schema groundwork
+(step 1 of the plan)** (2026-09-12) - full spec Q&A is in
+AGENTS_TO_DO.md (2026-09-12 entries), not duplicated here; this entry
+covers only what's now live in the DB/codebase. The Light Program
+Editor's three existing entities become the bottom three levels of a
+6-level profile hierarchy (renamed in the UI only, DB tables untouched):
+`dailyCurve` = `power_curves` ("Day Curves"), `lightProfile` =
+`light_templates` ("Spectrum Profiles"), `dailyProfile` =
+`light_programs` ("Day Profiles"). Three new levels sit above them,
+each a REUSABLE template (not tied to one real calendar instance),
+referenced by id from the level above:
+
+- `weekly_profiles` (migrations/014) - always exactly 7 fixed slots
+  (`monday`..`sunday`, array-position order, never added/removed/
+  reordered), each holding one `dailyProfileId`. The UI's "swap" action
+  exchanges which `dailyProfileId` sits in two ADJACENT slots - it
+  never touches the `weekday` labels themselves.
+- `monthly_profiles` (migrations/015) - a variable-length `periods`
+  array, same start/next-start-is-end shape `light_programs.periods`
+  already uses, but with a `type` field (`dailyProfile` |
+  `weeklyProfile`) per period, since a period can span multiple days.
+  `startDay` (1-31) is an ABSTRACT repeating-template slot number, NOT
+  tied to any one real month/year - the same row can back both
+  February and July, and slots past a given month's real day count
+  (e.g. day 30 in February) simply never fire.
+- `yearly_profiles` (migrations/016) - same periods shape, `type`
+  extended to `dailyProfile` | `weeklyProfile` | `monthlyProfile`, but
+  `startMonth`/`startDay` here are REAL calendar mm/dd values, not
+  abstract slots - this is the one level that answers "what's active
+  today", so it needs genuine dates. A `quarterlyProfile` fourth level
+  was considered and dropped (2026-09-12 decision, reasoning in
+  AGENTS_TO_DO.md) - a multi-month "season" is already expressible as
+  consecutive `monthlyProfile`/`weeklyProfile` periods directly inside
+  a yearly profile, without a dedicated level. Leap years need no
+  special handling as a result - Feb 29 just falls inside whichever
+  real mm/dd range it belongs to that year, ordinary date-range
+  comparison, no 365-vs-366 day-count bookkeeping.
+
+All three new tables also get `max_watts`/`plant_wh`/`total_wh`
+columns (migrations/013 adds the same three, nullable, to the existing
+`power_curves`/`light_templates`/`light_programs` too) - MPT is now
+STORED per profile (populated by the route layer on save, not written
+by these migrations), not recomputed live on every read, so a
+yearly-profile's own MPT can cheaply read its children's already-
+computed MPT instead of walking down to raw curve data through
+potentially hundreds of day-references. Not every column is meaningful
+on every table (`power_curves` has no channel/spectrum awareness of its
+own, so `plant_wh` stays NULL there) - documented per-table in
+migrations/013's own header comment.
+
+Also added `plugins/aquarium-light-control/dmctw.ts` - a stub
+`computeDmctw()` with its params/return shape fixed
+(`activeProfileType`/`activeProfileId`/`today`/`whDay` ->
+per-channel Watts), throwing "not implemented yet". Deliberately last
+to implement (user's own explicit sequencing) - exists now only so
+later steps (Control tab, orchestrator AUTO mode, a node's daily 00:00
+maintenance step) have a stable import to build against. `whDay` is a
+single global "how much light today, Wh total" dial that is NEVER
+stored on any profile and never affects any profile's own MPT - it only
+scales the final resolved per-channel curve at DMCTW-compute time,
+preserving whatever spectrum/shape the resolved profile already has.
+
+Live-verified: ran `docker compose run --rm migrate-extra` - all 3 new
+tables created, each seeded with one `Default` row referencing
+`light_programs` id 1 (the existing default Program), weekly seed's 7
+slots confirmed in correct Monday->Sunday order via `jsonb_pretty`. API
+container logs show no errors after the schema change (purely
+additive - no existing table's own columns were removed/renamed).
+Nothing in the running UI/API code reads or writes these new
+tables/columns yet - this step is schema-only.
+
+**Seasons/profile-hierarchy - step 2, tab rebrand** (2026-09-12) -
+label-only rename of the three existing Aquarium Light Control tabs
+(`AquariumLightControlPanel.jsx`'s own `TABS` array) to match the new
+6-level profile hierarchy's own naming: "Programs" -> "Day Profiles",
+"Power Curves" -> "Day Curves", "Light Profiles" -> "Spectrum
+Profiles". `key` values, icons, underlying entities/routes/DB tables
+(`light_programs`/`power_curves`/`light_templates`) all untouched - a
+pure label change. Also reordered the array to the planned final
+sequence's own relative order for these three (Day Profiles, Day
+Curves, Spectrum Profiles, in that order) - Year/Month/Week Profiles
+will be inserted between Control and Day Profiles once their own tabs
+exist (steps 3-5). Confirmed the reorder is safe before making it:
+`activeTab` state and rendering are both keyed by the `key` string, not
+array index (`activeTab === 'programs' && <...ProgramsTab/>` etc.), so
+`.map()` order changes only visual tab position, nothing else.
+
+Live-verified: rebuilt/restarted the UI container, logged in, opened
+Aquarium Light Control - tabs read "Control | Day Profiles | Day
+Curves | Spectrum Profiles" in that order; clicked into each of the
+three renamed tabs and confirmed each still shows its own correct,
+untouched data (Day Profiles - Default/test programs with diagrams;
+Day Curves - the full curve list with previews; Spectrum Profiles -
+the full profile list with color previews). No console errors; nothing
+edited or saved.
+
+**Seasons/profile-hierarchy - step 3, Week Profiles CRUD + UI**
+(2026-09-12) - the first of three new levels above Day Profiles is now
+fully wired end to end: API routes (`plugins/aquarium-light-control/
+api.ts`, appended after `light_programs`' own routes) and a new tab
+component (`AquariumLightControlWeekProfilesTab.jsx`), inserted into
+`AquariumLightControlPanel.jsx`'s own `TABS` array between Control and
+Day Profiles.
+
+API: `GET/POST/PATCH/DELETE /weekly-profiles`, matching the same CRUD
+shape every other profile route already uses (`isUniqueViolation`,
+last-remaining-row guard). No `is_default`/`set-default` route here -
+see migrations/014's own header comment for why (the eventual "one
+active profile across all six levels" reference will live on the
+process's own config, not a per-table flag). Two validators specific to
+this table's own fixed-7-slot shape: `isValidWeeklyPeriods` (exactly 7
+entries, in `WEEKDAYS` order, each a real weekday matching its own
+array position) and `dailyProfileIdsExist` (every non-null
+`dailyProfileId` must reference a real `light_programs` row). DELETE
+also checks `monthly_profiles`/`yearly_profiles` for any period
+referencing this row (`type = 'weeklyProfile'`) even though no UI can
+create that reference yet (steps 4-5) - the guard is already correct
+for when one exists.
+
+UI: table (Name/Description/Days/Actions) + expandable-row editor,
+same skeleton every other profile tab already uses
+(`useExpandableRows`, `drafts` keyed by id, `ConfirmDeleteButton`). The
+"Days" column previews all 7 slots as small circular badges (weekday
+short-name, filled `--cui-info-bg-subtle` when assigned, plain when
+not, title = full weekday + assigned Day Profile name). The editor
+renders exactly 7 fixed rows (Monday->Sunday, `WEEKDAYS` order, never
+added/removed) - each a `CFormSelect` of Day Profiles plus two
+`IconButton`s (`cilArrowTop`/`cilArrowBottom`) that call `swapDays`,
+which exchanges `dailyProfileId` between two ADJACENT array entries
+only - the `weekday` field on each entry is never touched, matching the
+2026-09-12 Q&A ("зміна темплейтів між днями... як в Programs").
+Monday's own "swap up" and Sunday's own "swap down" are disabled
+(`i === 0` / `i === periods.length - 1`) rather than wrapping.
+
+Live-verified end to end: `docker compose build/up ui`, then in-browser
+- new "Week Profiles" tab appears in the right position with the right
+icon (`cilGrid`); list shows the seeded "Default" row with all 7
+badges filled (pointing at Day Profile id 1); expanded it and confirmed
+all 7 selects pre-populated correctly, Monday's up-arrow and Sunday's
+down-arrow both disabled. Changed Monday's own select to the other
+seeded Day Profile ("test", id 3) via the DOM directly (native
+`<select>` value setter + `change` event, more reliable than screenshot-
+driven interaction for this control) and confirmed only Monday's own
+value changed, the other 6 stayed at "Default" - no cross-day jitter.
+Clicked Monday's "swap down" arrow and confirmed "test" moved to
+Tuesday while Monday reverted to "Default" (a real swap, not a copy).
+Clicked Cancel and confirmed the edits were discarded (row collapsed
+back to its original, unswapped state). Created a new "Weekend Off"
+row via Create+Save, confirmed it appeared in the list with all 7
+badges unfilled, then deleted it via the confirm-delete modal (which
+correctly showed its name) and confirmed the list returned to exactly
+one row. A fresh `curl` fetch of `/api/weekly-profiles` after all of
+this confirms the seeded "Default" row is still byte-identical to its
+original seed. No console errors at any point.
+
+**Seasons/profile-hierarchy - step 4, Month Profiles CRUD + UI**
+(2026-09-13) - the second of three new levels above Day Profiles.
+Unlike Week Profiles' fixed 7 slots, this is a VARIABLE-length periods
+list (same start/next-start-is-end shape `light_programs.periods`
+already uses, day-granularity 1-31 instead of minute-granularity), and
+each period picks a `type` (`dailyProfile` | `weeklyProfile`) alongside
+its `templateId`, since a period can resolve to either level.
+
+API (`plugins/aquarium-light-control/api.ts`, appended after
+weekly_profiles' own routes): `GET/POST/PATCH/DELETE
+/monthly-profiles`. `isValidMonthlyPeriods` checks: at least one
+period, first starts at day 1, every `startDay` within 1-31 and
+STRICTLY increasing (no explicit `end` field needed - the next
+period's own `startDay`, or day 31 for the last one, already implies
+it - simpler than Day Profiles' own periods, which do need an explicit
+`end` since removing a boundary there requires merging two
+neighbors' `start`/`end`; here a plain `splice` suffices, only
+period 0 needs `startDay` forced back to 1 if it's the one removed).
+`monthlyTemplateIdsExist` groups periods by `type` and checks the
+right table per group (`light_programs` for `dailyProfile`,
+`weekly_profiles` for `weeklyProfile`). DELETE guards the same
+last-remaining-row case plus `yearly_profiles` periods referencing
+this row (`type = 'monthlyProfile'`), same forward-compatible-guard
+pattern as Week Profiles' own DELETE.
+
+UI (`AquariumLightControlMonthProfilesTab.jsx`): table
+(Name/Description/Periods-summary/Actions) + expandable editor. The
+periods table mirrors Day Profiles' own (start input, type + template
+selectors, up/down `swapOrder` - swaps `{type, templateId}` between
+ADJACENT periods only, boundaries untouched - remove, Add Period), but
+simplified for day-granularity: `moveBoundary` only ever touches the
+ONE period being edited (no explicit `end` to also update on a
+neighbor); `addPeriod` just carves the next unclaimed day off the tail
+(`last.startDay + 1`) rather than splitting a duration in half, since
+"the split point" has no natural midpoint when there's no explicit
+duration to begin with. Changing a period's `type` resets its own
+`templateId` to `null` (the two id spaces are unrelated) and swaps
+which template list is shown. The graph is a deliberate STUB - a
+fixed-`196px` black placeholder ("Chart coming soon"), per the
+2026-09-12 Q&A decision to defer the shared chart component to a
+separate backlog task - so no layout shift happens once it lands here.
+
+Live-verified end to end: `docker compose build/up ui`, new "Month
+Profiles" tab appears between Control and Week Profiles with the right
+icon (`cilCalendarCheck`); list shows seeded "Default" row as "1:
+Default"; expanded it, confirmed the stub chart and single period row
+(day fixed at "1", type "Day", template "Default", up/down/delete all
+correctly disabled - only period, can't remove it or reorder against
+nothing). Clicked Add Period - a second row appeared at day 2,
+editable, matching a fresh `GET /monthly-profiles` (`templateId: null`
+for the new row, unchanged first row). Typed into the new row's own
+day input - confirmed live per-keystroke clamping (typing "1" then "5"
+in sequence read back as "2" then "25", since the lower bound is
+`periods[0].startDay + 1 = 2` - the clamp fires on every keystroke, not
+just on blur). Changed a period's own type to "Week" via the DOM
+directly (native `<select>` value setter + `change` event) and
+confirmed its own template dropdown immediately switched to the Week
+Profiles list (`- none -, Default` only) with `templateId` reset.
+Clicked Cancel and confirmed the whole draft (both periods) was
+discarded. Created a new "Summer" profile via Create + Add Period +
+Save - confirmed via `curl` it persisted as two periods (`startDay: 1`
+and `2`, both `templateId: null`) exactly matching what the UI showed
+("1: unassigned, 2: unassigned"); deleted it via the confirm-delete
+modal (showed "Summer" correctly) and confirmed via a fresh `curl`
+fetch that only the original seeded "Default" row remains, byte-
+identical to its own original seed. No console errors at any point.
+
+**Seasons/profile-hierarchy - step 5, Year Profiles CRUD + UI (last of
+the six planned levels)** (2026-09-13) - top of the hierarchy, and the
+only level with REAL calendar anchoring. Same variable-length periods
+shape as Month Profiles, but `startMonth`/`startDay` are genuine mm/dd
+values (not an abstract repeating slot), and `type` extends to a third
+option - `monthlyProfile` (quarterlyProfile was dropped from the
+hierarchy entirely, 2026-09-12 decision - documented already in step
+1's own AGENTS.md entry).
+
+API (`plugins/aquarium-light-control/api.ts`, appended after
+monthly_profiles' own routes): `GET/POST/PATCH/DELETE
+/yearly-profiles`. A shared `MONTH_DAYS` table (`[31,29,31,...]`,
+Feb given as 29 deliberately, not 28) both bounds valid mm/dd and
+orders periods against each other via a single `dayOfYear(month, day)`
+value - comparing periods across month boundaries this way needs no
+nested (month, day) tuple compare. `isValidYearlyPeriods` requires the
+first period at 01/01 and each subsequent period's own `dayOfYear`
+strictly greater than the previous - same "no explicit end, next
+period's own start implies it" reasoning Month Profiles' own
+validation uses. `yearlyTemplateIdsExist` now groups periods by `type`
+across THREE tables (`light_programs`/`weekly_profiles`/
+`monthly_profiles`). DELETE only guards the last-remaining-row case -
+no "used by a higher level" check is needed here, since this is the
+top of the hierarchy and nothing references a yearlyProfile from
+above.
+
+UI (`AquariumLightControlYearProfilesTab.jsx`) mirrors Month Profiles'
+own structure almost exactly, with the day-editor becoming a
+month/day PAIR of number inputs (`mm/dd`) instead of one plain day
+input, and the same `MONTH_DAYS`/`dayOfYear`/`fromDayOfYear` helpers
+duplicated client-side (JS can't import the API's own TS module) to
+keep `moveBoundary`'s clamping logic identical: a proposed month/day is
+first clamped to that month's own real day count, converted to a
+day-of-year, clamped against neighbors' own day-of-year values, then
+converted back to mm/dd for storage. `addPeriod`/`removePeriod`/
+`swapOrder` are the direct day-of-year analogues of Month Profiles' own
+day-number versions. The graph is the same deliberate 196px stub as
+Month Profiles, for the same reason (shared chart component deferred
+to its own backlog task).
+
+Live-verified end to end: `docker compose build/up ui` - the full
+final tab order now reads "Control | Year Profiles | Month Profiles |
+Week Profiles | Day Profiles | Day Curves | Spectrum Profiles",
+completing the plan from step 1. Opened Year Profiles, confirmed the
+seeded "Default" row shows as "01/01: Default" (mm/dd-formatted, not a
+bare day number); expanded it - fixed "01/01" badge, stub chart,
+single period row all correct. Clicked Add Period - a second row
+appeared at "1/2" (Jan 2) with separate month/day inputs. Edited the
+new row's own month to 6 and day to 15 - confirmed both fields accept
+and hold valid values (June 15 sits well inside its own neighbor
+bounds, so no clamp needed to fire visibly for this particular edit).
+Changed a period's own type to "Month" via the DOM directly - confirmed
+its own template dropdown switched to the Month Profiles list with
+`templateId` reset, same pattern already proven for Week/Month's own
+type switches. Clicked Cancel and confirmed the whole draft was
+discarded. Created a new "Seasonal" profile via Create + Add Period +
+Save - confirmed via `curl` it persisted exactly as the UI showed
+("01/01: unassigned, 01/02: unassigned"); deleted it via the confirm-
+delete modal (showed "Seasonal" correctly) and confirmed via a fresh
+`curl` fetch that only the original seeded "Default" row remains,
+untouched. No console errors at any point.
+
+This completes the schema+UI portion of the Seasons/profile-hierarchy
+plan (steps 1-5) - remaining work (Control tab's own type/template
+selector with the discriminated active-profile reference, cascading
+MPT recalculation, and the real `computeDmctw()` implementation) is
+tracked as its own next phase in AGENTS_TO_DO.md, along with the
+already-logged separate backlog task for the shared chart component.
+
+**Seasons/profile-hierarchy - step 6, Control tab type/template
+selector + WHDAY** (2026-09-13) - the discriminated "which single
+profile, of any of the 6 levels, is currently driving the system"
+reference now exists, stored on the process's own config
+(`activeProfileType`/`activeProfileId`/`whDay`) via the SAME generic
+`PATCH /processes/:id/config` mechanism `ControlNodePanel`/
+`ResourceMonitorPanel` already use for their own arbitrary config
+fields (`api.setProcessConfig`, nexus-edge core) - no new private
+route needed, this project's own `api.ts` was untouched for this step.
+
+**Confirmed with the user before writing any of this**: this is
+config-storage + UI wiring ONLY - `process.ts`'s own AUTO-mode branch
+(`plugins/aquarium-light-control/process.ts`) is completely untouched,
+still commands 0W regardless of what's selected here, since
+`computeDmctw()` (`dmctw.ts`) is still a stub and this process drives
+REAL physical hardware. The UI carries an explicit note ("Seasons
+profile - not yet applied to AUTO output (pending DMCTW
+implementation)") so this isn't mistaken for already-live automation.
+
+`AquariumLightControlPanel.jsx`'s own `ControlTab` gained a second
+section below the existing (untouched) live-metrics row:
+- `PROFILE_TYPES` - the 6 levels, each with a label and its own API
+  route, used to build both the type `<select>` and to pick which
+  already-fetched list (`curves`/`profiles`/`programs`/
+  `weekProfiles`/`monthProfiles`/`yearProfiles`, all fetched once on
+  mount) backs the paired template `<select>`.
+- Changing type resets `activeId` to `null` (same "the two id spaces
+  are unrelated" convention Month/Year Profiles' own period `type`
+  switches already use) and immediately PATCHes the new selection -
+  no separate "activate" click, matching how every other live process
+  setting in this app already commits instantly.
+- Max/Plant are computed live, client-side, ONLY for the three levels
+  with an existing per-minute/per-channel breakdown somewhere in this
+  plugin already:
+  - `dailyCurve` - `Max` is the curve's own raw peak Watts (matches
+    Day Curves' list its own displayed value exactly), `Plant` is
+    always "-" (a bare curve has no channel/spectrum awareness of its
+    own, same reasoning migrations/013's own header comment gives for
+    `power_curves.plant_wh` staying NULL).
+  - `lightProfile` - `Max` is `base_power_watts`, `Plant` reuses the
+    exact same plant-share-of-spectrum formula this same `ControlTab`
+    already had for its own pre-existing `whSuffix` display.
+  - `dailyProfile` - `Max` DELIBERATELY matches
+    `AquariumLightControlProgramsTab.jsx`'s own list-row `rowMax`
+    convention (the underlying curve's own raw peak, not a per-cell
+    channel-weighted sum) - a first draft computed the per-cell sum
+    instead and it disagreed with the Day Profiles list's own number
+    for the exact same program (80.2W vs the list's own 93.5W) despite
+    both nominally describing "this program's own Max" - fixed to use
+    the identical computation so the same program never shows two
+    different "Max" numbers depending which tab you're looking at.
+    `Plant` still uses the real per-cell channel-weighted sum
+    (`periodAtMinute`/`channelWattsAtCell`, duplicated from
+    `AquariumLightControlProgramsTab.jsx` per this plugin's own
+    established "self-contained widget" convention) - there's no
+    simpler proxy for Plant the way there is for Max.
+  - `weeklyProfile`/`monthlyProfile`/`yearlyProfile` - both show "-"
+    (no live computation exists anywhere yet for these three; that's
+    cascading MPT, the next step - showing a fabricated number here
+    would be worse than an honest blank).
+- A one-time effect seeds `activeProfileId` (only when the config field
+  is entirely absent, i.e. an existing install predating this step)
+  from whichever `light_programs` row is already `is_active` - so a
+  pre-existing deployment doesn't start on an arbitrary empty
+  selection.
+
+Live-verified end to end: rebuilt/restarted (had to hard-reload once -
+the very first check showed a stale bundle's own `Max: 80.2W`, not the
+freshly-fixed `93.5W`, purely a cache issue, not a logic bug - a hard
+reload immediately showed the correct number). Confirmed the type
+select offers exactly the 6 planned options in the planned order.
+Switched type to "Day Curve" via the DOM directly - confirmed template
+reset to "- none -" and Max/Plant both went to "-"; picked "Default"
+curve - confirmed `Max: 93.5W` (matching the Day Curves list's own
+displayed value for that same curve exactly) and `Plant: -`. Clicked
+the WHDAY stepper's own "+" - confirmed via a fresh `GET /processes`
+that `config.whDay` became `1`. Reverted every test change back to the
+exact natural-default state (`activeProfileType: "dailyProfile"`,
+`activeProfileId: 1`, `whDay: 0`) via the UI itself (the generic core
+config route needs a real session cookie, not the plain `curl`
+credentials used for the profile-CRUD checks elsewhere this session)
+and confirmed via a final fresh `GET /processes` fetch that
+`metrics.totalPowerW` is still exactly `0` - AUTO mode's own real
+output is provably unaffected by any of this, exactly as scoped. No
+console errors at any point.
+
+**Seasons/profile-hierarchy - step 7, cascading MPT recalculation**
+(2026-09-13) - new module `plugins/aquarium-light-control/mpt.ts`,
+exporting `recalcAndCascade(pool, type, id)` and a convenience
+`recalcAndReturn(pool, type, table, id)` wrapper. Wired into all 12
+CREATE/UPDATE route handlers across the 6 profile tables in `api.ts`
+(every POST/PATCH now returns `recalcAndReturn(...)`'s result instead
+of the raw `RETURNING *` row, so the response always reflects the
+row's own freshly-cascaded MPT immediately, not stale/null values).
+`set-default`/`set-active`/DELETE routes are untouched - none of them
+change any content MPT depends on.
+
+Per-level computation mirrors the Control tab's own (step 6)
+`computeMaxPlant` formulas exactly, now with a genuine `Total` (Wh/day
+across every enabled channel, not just Plant-tagged ones - the
+`AGENTS_TO_DO.md` 2026-09-12 Q&A's own confirmation that MPT's `Total`
+is a real per-profile "native" value, distinct from the Control tab's
+own WHDAY input field which happens to share the same column header):
+- `dailyCurve` - `Max` is the curve's own raw peak; `Plant`/`Total`
+  stay `null` (no channel/spectrum awareness at this level).
+- `lightProfile` - `Max` is `base_power_watts`; `Plant`/`Total` split
+  `base_power_watts * 24h` by isPlant/enabled channels' own share of
+  `channel_spectrum`.
+- `dailyProfile` - `Max` matches the Day Profiles list's own `rowMax`
+  (the curve's raw peak); `Plant`/`Total` sum the real per-cell
+  channel-weighted Wh across the whole curve, reusing
+  `periodAtMinute`/`channelWattsAtCell` (server-side duplicates, same
+  "self-contained widget" convention).
+- `weeklyProfile`/`monthlyProfile`/`yearlyProfile` - day-weighted
+  aggregation of each period's own already-stored child MPT (`Max` is
+  a plain max across the container's days, `Plant`/`Total` are
+  Wh/day-weighted averages, not sums - summing would keep growing with
+  the container's own length instead of converging on "a typical
+  day"). `weeklyProfile` weights each of the fixed 7 slots equally (1
+  day each); `monthlyProfile`/`yearlyProfile` derive each period's own
+  day-span from the "no explicit end, next period's own start implies
+  it" shape already established in migrations/015-016 (a period's span
+  is simply the next period's own start minus its own, or the
+  container's natural end for the last one).
+- `mainChannels` is read fresh on every cascade via
+  `SELECT config FROM processes WHERE kind = 'aquarium-light-control'
+  LIMIT 1` - reachable because core's `apiPlugins.ts` hands this
+  plugin the same shared `pool` core itself uses (this file's own
+  header comment), no new cross-project route needed. Assumes a single
+  process instance, the same assumption every other part of this
+  plugin already makes (no `process_id` column on any profile table).
+
+**Real bug caught during live verification, not by inspection**: the
+first implementation recursed depth-first per parent branch, guarding
+against revisiting a node with a plain `visited` Set. This
+under-computes any parent with more than one affected child in the
+same cascade - e.g. two Day Profiles both referencing the one Light
+Profile just edited, both feeding the same Week Profile - because
+whichever child's branch reached the Week Profile first marked it
+visited, so the second child's own freshly-recomputed value never got
+folded into the average. Live-reproduced exactly: editing a Light
+Profile referenced by both `light_programs` id 1 and id 3 (themselves
+both feeding `weekly_profiles` id 1) left the Week Profile's own
+`max_watts` equal to whichever Day Profile's branch happened to run
+last, instead of `max(93.5, 85.5) = 93.5`. Fixed by splitting
+`recalcAndCascade` into two phases - phase 1 does a plain reachability
+walk collecting every transitively-affected `(type, id)` into a Map
+(no computation yet, order doesn't matter); phase 2 sorts that
+collected set by a fixed level index (`dailyCurve`/`lightProfile` = 0,
+`dailyProfile` = 1, `weeklyProfile` = 2, `monthlyProfile` = 3,
+`yearlyProfile` = 4) and recomputes+stores strictly bottom-up, so by
+the time any node is computed every node below it that this same
+cascade touches - however many separate branches led there - has
+already been written. Re-verified live after the fix: the same edit
+now correctly produces the Week Profile's own `max_watts: 93.5`,
+`plant_wh: 82.79244` (`(96.361946*6 + 1.3754166*1)/7`, hand-checked),
+`total_wh: 358.38177`. Also live-verified the monthly/yearly day-span
+weighting separately (a 2-period Month Profile, days 1-19 vs 20-31,
+weighted 19:12 - matched a hand-computed weighted average, then
+reverted back to its original single-period state).
+
+Also updated `AquariumLightControlPanel.jsx`'s own `computeMaxPlant` -
+the `weeklyProfile`/`monthlyProfile`/`yearlyProfile` branch that
+previously always returned "-" (step 6's own note: "no live
+computation exists anywhere yet for these three") now reads the
+just-cascaded `max_watts`/`plant_wh` straight off the already-fetched
+list row for whichever template is selected, closing the gap step 6
+left open. `dailyCurve`/`lightProfile`/`dailyProfile` keep their own
+existing live client-side computation unchanged (still correct, now
+simply redundant with the same value also being persisted - not worth
+touching something already verified working).
+
+Live-verified end to end via the real UI (not just curl): switched
+Control tab's own type/template selectors to Week Profile / Default -
+confirmed `Max: 93.5W`, `Plant: 83Wh` displayed (rounded), matching
+the freshly-cascaded stored value exactly. No console errors. Reverted
+the selection back to `dailyProfile`/1 via the same UI and confirmed
+via a fresh `GET /processes` that `config.activeProfileType`/
+`activeProfileId`/`whDay` are back to their exact pre-test values.
+
+**Seasons/profile-hierarchy - step 8, real `computeDmctw()` + AUTO-mode
+wiring (last step, 2026-09-13).** Two scope decisions confirmed with
+the user before writing any of this:
+
+1. **Smooth/Raw** (the 2026-09-12 spec's own selector, never actually
+   built in steps 1-7 - no DB column, no UI) - build it now, not defer
+   it. New `calc_method text not null default 'raw'` column
+   (migrations/017_add_calc_method.sql) on `power_curves`/
+   `light_programs`/`weekly_profiles`/`monthly_profiles`/
+   `yearly_profiles` - NOT `light_templates` (lightProfile is constant
+   power all day, no curve to interpolate). Wired through all 10
+   POST/PATCH handlers across those 5 tables in `api.ts` the same way
+   `calcMethod` already flows for MPT.
+2. **Real hardware.** The physical light-control node isn't wired up
+   yet (radio components still on order) - the user's own words: "я
+   хочу бачити роботу з віртуальними пристроями. Програма має
+   працювати і керувати ними" (wants it working against the virtual/
+   simulated devices now, finish the real-hardware side later). Given
+   that, flipping AUTO mode from its permanent 0W stub to real DMCTW
+   output was approved to go live for real this step, not stay
+   config-only the way step 6 did.
+
+**`plugins/aquarium-light-control/dmctw.ts`** - full rewrite of the
+stub. `computeDmctw(pool, mainChannels, calcMethod, params)` resolves
+`activeProfileType`/`activeProfileId` down to one of three leaf shapes
+for the given `today: Date`:
+- `dailyCurve` -> "flat" - Node Aquarium Light.txt's own formula,
+  `channelMaxWatts / numEnabledChannels * (curvePowerAtCell /
+  totalEnabledMaxWatts)`. Verified against the spec's own worked
+  example (120W total allowed, 5 active, one channel's own max 10W,
+  curve at 60W -> `10 * (60/120) / 5 = 1W`).
+- `lightProfile` -> "constant" - `(channel_spectrum[i]/100) *
+  base_power_watts`, same for all 1440 minutes (no curve).
+- `dailyProfile` -> "spectrum" - the curve's own raw Watts at each
+  minute combined with whichever period's `lightProfileId` covers that
+  minute (`periodAtMinute`/spectrum-share, same formula `mpt.ts`'s own
+  `computeDailyProfileMpt` already uses, just resampled at 1-minute
+  resolution here instead of at the curve's own point granularity).
+- `weeklyProfile`/`monthlyProfile`/`yearlyProfile` recurse one level
+  down using `today`'s own weekday/day-of-month/real mm/dd (via
+  `dayOfYear`) to pick the covering period, then resolve THAT period's
+  own `{type, templateId}` the same way - bottoming out at one of the
+  three leaves above however many hops it takes.
+
+Builds a 1440-row (one per minute) table regardless of the underlying
+curve's own coarser `step_minutes` - `calcMethod` decides how a curve's
+own points get resampled up to that resolution: `raw` holds each
+point's value until the next (step function, same "find the covering
+entry" shape as every other per-minute lookup already in this
+codebase); `smooth` linearly interpolates between the two bracketing
+points. `calcMethod` is read ONCE from whichever row is the TOP-level
+active one (not inherited from whatever it resolves down to - the
+2026-09-12 spec's own wording: "цей селектор вибирає метод розрахунку
+DMCTW на поточний стан, ЯКЩО ЗАРАЗ АКТИВНИЙ САМЕ ЦЕЙ type/template").
+
+WHDAY scaling: sums the resolved table's own native (unscaled) Wh/day,
+divides WHDAY by it for a single coefficient applied uniformly across
+every minute/channel (preserves shape/spectrum ratios exactly, per the
+2026-09-12 Q&A). Every value is then clamped to that channel's own
+`maxPowerWatts` - a hardware safety floor, not optional, which means
+WHDAY is a best-effort target, not a guarantee (documented in the
+file's own header comment with a live-verified example: a test profile
+whose spectrum implied ~35W on a 25W-capped channel at the curve's own
+peak delivered ~341 Wh against a requested/native 416 Wh - correct
+behavior, not a bug, caught and confirmed live before moving on).
+
+**`GET /dmctw`** (new route, `api.ts`) - reads
+`activeProfileType`/`activeProfileId`/`whDay`/`mainChannels` straight
+off the `aquarium-light-control` process's own config (same `SELECT
+config FROM processes WHERE kind = ...` pattern `mpt.ts`'s own
+`getMainChannels` already uses), looks up the active row's own
+`calc_method` (skipped for `lightProfile`, which has none), and calls
+`computeDmctw` with `today: new Date()`. No request body/params needed
+at all - recomputed fresh on every call rather than cached (see the
+file's own header comment: at this project's actual scale - one
+aquarium, 1 tick/sec - a handful of small queries plus O(1440) array
+math is cheap enough that a cache-with-invalidation layer would only
+add bug surface across every profile-edit code path, for no measurable
+benefit; reconsider only if that scale assumption ever changes).
+`TABLE_BY_TYPE`/`ProfileType` promoted to exported from `mpt.ts` so
+`dmctw.ts`/`api.ts` share the exact same type<->table mapping instead
+of a third hand-copied version drifting out of sync.
+
+**`process.ts`'s own AUTO branch** - previously a permanent stub
+(`let targetW = mode === "manual" && activeTemplate ? ... : 0`, item 5
+of the tick handler). Now: when `mode === "auto"`, fetches `/dmctw`
+fresh every tick via the same `apiClient.request()` escape hatch
+already used for `/light-templates` (this file runs in the
+orchestrator's own process/container, can't import `dmctw.ts`
+directly), picks the row for the current minute-of-day
+(`getHours()*60+getMinutes()`), and reads `row.channelWatts[i]` as that
+channel's own target - same downstream tolerance/grace-period/error-
+reporting logic as before, completely untouched. A failed `/dmctw`
+fetch is caught and logged (`logger.warn`), not thrown - AUTO mode
+falls back to `dmctwRow` staying `undefined`, i.e. 0W, the same safe
+default as before this step existed.
+
+**Live-verified end to end, not just by inspection:**
+- `computeDmctw`'s own "flat"/"spectrum" math cross-checked against
+  hand computation via `/dmctw` + `curl` (exact float matches, both
+  `raw` and `smooth` calc methods - the smooth-mode check specifically
+  verified linear interpolation between two curve points with
+  genuinely different values, `39.5`/`0` -> `38`, not two identical
+  ones, which would have hidden an interpolation bug).
+- Discovered mid-verification: the aquarium-light-control NODE's own
+  `simulated` flag (nexus-edge core's Dual Devices Model, unrelated to
+  this feature) was `false` - AUTO mode was correctly writing non-zero
+  targets, but the "actual" readings never moved because nothing was
+  simulating them. Not a Step 8 bug - a pre-existing environment/test-
+  fixture state. Turned it on via the Nodes page (`PATCH /nodes/:id/
+  simulated`) - confirmed via a fresh `GET /nodes/45` that
+  `simulated: true`, and that the process's own error state (target
+  vs. actual power mismatch) cleared once the simulated actuator
+  caught up.
+- Set WHDAY to 200 via the Control tab's own stepper (a genuine value
+  now, not a throwaway test one - per the user's own request to see
+  this actually working against virtual devices) - confirmed
+  `metrics.totalPowerW`/`plantPowerW`/`nonPlantPowerW` on a fresh `GET
+  /processes` moved from a permanent `0` to real non-zero values that
+  match `/dmctw`'s own current-minute row exactly, and that the
+  process's own status returned to `OK` once the simulated actuator
+  caught up to target. **This is the new standing/resting state** -
+  left running, not reverted, since the user explicitly asked to see
+  Seasons actually driving the (virtual) lights, not sit at an inert
+  0W baseline.
+- Rebuilt/restarted all three affected containers (api, ui,
+  orchestrator) across the round; no console errors, no stray
+  `ERR_MODULE_NOT_FOUND`/import issues at any point.
+- Updated the Control tab's own now-stale "not yet applied to AUTO
+  output (pending DMCTW implementation)" note and the surrounding code
+  comment (step 6's own text) to reflect that this is live now.
+
+This completes the entire 8-step Seasons/profile-hierarchy execution
+plan. Remaining follow-up work is the already-logged separate backlog
+item (shared chart component for Month/Year Profiles' own "coming
+soon" stubs) and, whenever the physical light-control hardware is
+actually wired up, re-confirming AUTO mode's real-world behavior
+against real devices instead of the simulation.

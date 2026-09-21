@@ -853,17 +853,27 @@ const emptyDraft = (curves) => ({
   powerCurveId: curves?.[0]?.id ?? null,
   stepMinutes: curves?.[0]?.step_minutes ?? 30,
   zoom: 1,
-  smooth: true,
+  smooth: false,
   periods: [{ start: 0, end: 1440, lightProfileId: null }],
 })
 
+// `smooth` doubles as BOTH the diagram's own line-rendering style AND
+// (2026-09-12 spec - "Smooth/Raw... вибирає метод розрахунку DMCTW")
+// the persisted `calc_method` DMCTW reads at compute time - this tab
+// already had the selector (originally cosmetic-only, per its own
+// "Diagram/table smoothing" title), the spec's own "де ще немає"
+// ("where it doesn't exist yet") wording means EXTEND this one rather
+// than add a second, confusingly-identically-labelled selector next to
+// it. Converted to/from the API's own `calc_method` string at the
+// save/load boundary (`save()`, below) - the boolean stays the
+// in-memory shape everywhere else in this file (diagram prop, etc.).
 const draftFromRow = (p, curves) => ({
   name: p.name,
   description: p.description ?? '',
   powerCurveId: p.power_curve_id,
   stepMinutes: curves.find((c) => c.id === p.power_curve_id)?.step_minutes ?? 30,
   zoom: 1,
-  smooth: true,
+  smooth: p.calc_method === 'smooth',
   periods: [...p.periods].sort((a, b) => a.start - b.start),
 })
 
@@ -960,7 +970,8 @@ const AquariumLightControlProgramsTab = ({ process }) => {
   const save = async (id) => {
     setBusyId(id)
     setError(null)
-    const { stepMinutes, zoom, smooth, ...body } = drafts[id]
+    const { stepMinutes, zoom, smooth, ...rest } = drafts[id]
+    const body = { ...rest, calcMethod: smooth ? 'smooth' : 'raw' }
     try {
       if (id === 'new') {
         await request('/light-programs', { method: 'POST', body: JSON.stringify(body) })
@@ -1175,7 +1186,7 @@ const AquariumLightControlProgramsTab = ({ process }) => {
               <CFormSelect
                 size="sm"
                 style={{ width: 'auto' }}
-                title="Diagram/table smoothing"
+                title="Diagram line style + DMCTW calculation method"
                 value={draft.smooth ? '1' : '0'}
                 onChange={(e) => updateDraft(id, { smooth: e.target.value === '1' })}
               >

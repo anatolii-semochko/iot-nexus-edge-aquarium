@@ -499,6 +499,7 @@ const emptyDraft = () => ({
   description: '',
   stepMinutes: 30,
   points: generateGrid(30).map((minute) => ({ minute, powerWatts: 0 })),
+  calcMethod: 'raw',
   mode: 'viewer',
 })
 
@@ -507,6 +508,7 @@ const draftFromRow = (c) => ({
   description: c.description ?? '',
   stepMinutes: c.step_minutes,
   points: resampleToGrid(c.points, c.step_minutes),
+  calcMethod: c.calc_method,
   mode: 'viewer',
 })
 
@@ -683,6 +685,16 @@ const AquariumLightControlPowerCurvesTab = ({ process }) => {
                 {m} min
               </option>
             ))}
+          </CFormSelect>
+          <span className="text-body-secondary small text-nowrap">Calc:</span>
+          <CFormSelect
+            size="sm"
+            style={{ width: 'auto' }}
+            value={draft.calcMethod}
+            onChange={(e) => updateDraft(id, { calcMethod: e.target.value })}
+          >
+            <option value="raw">Raw</option>
+            <option value="smooth">Smooth</option>
           </CFormSelect>
           <div className="btn-group">
             <CButton
