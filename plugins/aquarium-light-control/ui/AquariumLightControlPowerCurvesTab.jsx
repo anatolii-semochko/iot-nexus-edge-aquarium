@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react'
 import {
   CAlert,
+  CBadge,
   CButton,
   CFormInput,
   CFormSelect,
@@ -360,8 +361,11 @@ const AquariumLightControlPowerCurvesTab = ({ process }) => {
             <CTableHeaderCell>Name</CTableHeaderCell>
             <CTableHeaderCell>Description</CTableHeaderCell>
             <CTableHeaderCell>Preview</CTableHeaderCell>
+            <CTableHeaderCell>Smooth</CTableHeaderCell>
+            <CTableHeaderCell>Step</CTableHeaderCell>
             <CTableHeaderCell>Max</CTableHeaderCell>
             <CTableHeaderCell>Total</CTableHeaderCell>
+            <CTableHeaderCell>Max Total</CTableHeaderCell>
             <CTableHeaderCell className="text-end">
               <CButton size="sm" variant="outline" color="secondary" disabled={creating} onClick={startNew}>
                 Create
@@ -373,12 +377,12 @@ const AquariumLightControlPowerCurvesTab = ({ process }) => {
           {creating && (
             <React.Fragment key="new">
               <CTableRow active>
-                <CTableDataCell colSpan={6} className="text-body-secondary small border-bottom-0">
+                <CTableDataCell colSpan={9} className="text-body-secondary small border-bottom-0">
                   New power curve
                 </CTableDataCell>
               </CTableRow>
               <CTableRow>
-                <CTableDataCell colSpan={6} className="p-0">
+                <CTableDataCell colSpan={9} className="p-0">
                   <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)' }}>{renderEditor('new')}</div>
                 </CTableDataCell>
               </CTableRow>
@@ -401,9 +405,18 @@ const AquariumLightControlPowerCurvesTab = ({ process }) => {
                 <CTableDataCell className={noBorderWhenExpanded}>
                   <AquariumPowerCurvePreview curve={c} maxPower={maxPower} />
                 </CTableDataCell>
+                <CTableDataCell className={noBorderWhenExpanded}>
+                  <CBadge color={c.calc_method === 'smooth' ? 'info' : 'secondary'}>
+                    {c.calc_method === 'smooth' ? 'Smooth' : 'Raw'}
+                  </CBadge>
+                </CTableDataCell>
+                <CTableDataCell className={noBorderWhenExpanded}>{c.step_minutes} min</CTableDataCell>
                 <CTableDataCell className={noBorderWhenExpanded}>{Math.max(...c.points.map((p) => p.powerWatts), 0).toFixed(1)}W</CTableDataCell>
                 <CTableDataCell className={noBorderWhenExpanded}>
                   {computeTotalWh(resampleToGrid(c.points, c.step_minutes), c.step_minutes).toFixed(0)}Wh
+                </CTableDataCell>
+                <CTableDataCell className={noBorderWhenExpanded}>
+                  {c.max_total_wh != null ? `${c.max_total_wh.toFixed(0)}Wh` : '-'}
                 </CTableDataCell>
                 <CTableDataCell className={`text-end ${noBorderWhenExpanded ?? ''}`}>
                   <div className="d-flex justify-content-end gap-1">
@@ -420,7 +433,7 @@ const AquariumLightControlPowerCurvesTab = ({ process }) => {
               </CTableRow>
               {isExpanded(c.id) && (
                 <CTableRow>
-                  <CTableDataCell colSpan={6} className="p-0">
+                  <CTableDataCell colSpan={9} className="p-0">
                     <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)' }}>{renderEditor(c.id)}</div>
                   </CTableDataCell>
                 </CTableRow>

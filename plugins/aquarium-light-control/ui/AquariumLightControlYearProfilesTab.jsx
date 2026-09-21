@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react'
 import {
   CAlert,
+  CBadge,
   CButton,
   CFormInput,
   CFormSelect,
@@ -43,6 +44,16 @@ import AquariumHierarchyPreview from './AquariumHierarchyPreview'
 // any given real year is ordinary date-range comparison at DMCTW-
 // compute time, not this table's concern; this table only bounds valid
 // mm/dd and orders periods against each other.
+// "common/plant" cell formatting (AGENTS_TO_DO.md 2026-09-19 - "Total"
+// already split common/plant on Wh, but a Plant-heavy setup had no way
+// to see its own Plant-only Max/Max Total, only its own Total split).
+const formatSplit = (common, plant, hasPlantChannels, unit, digits) =>
+  common == null
+    ? '-'
+    : hasPlantChannels && plant != null
+      ? `${common.toFixed(digits)}${unit}/${plant.toFixed(digits)}${unit}`
+      : `${common.toFixed(digits)}${unit}`
+
 const MONTH_DAYS = [31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31]
 const dayOfYear = (month, day) => {
   let total = 0
@@ -459,7 +470,7 @@ const AquariumLightControlYearProfilesTab = ({ process }) => {
     )
   }
 
-  const columnCount = hasPlantChannels ? 8 : 7
+  const columnCount = 9
 
   return (
     <div>
@@ -471,9 +482,10 @@ const AquariumLightControlYearProfilesTab = ({ process }) => {
             <CTableHeaderCell>Description</CTableHeaderCell>
             <CTableHeaderCell>Periods</CTableHeaderCell>
             <CTableHeaderCell>Preview</CTableHeaderCell>
+            <CTableHeaderCell>Smooth</CTableHeaderCell>
             <CTableHeaderCell>Max</CTableHeaderCell>
-            {hasPlantChannels && <CTableHeaderCell>Plant</CTableHeaderCell>}
             <CTableHeaderCell>Total</CTableHeaderCell>
+            <CTableHeaderCell>Max Total</CTableHeaderCell>
             <CTableHeaderCell className="text-end">
               <CButton size="sm" variant="outline" color="secondary" disabled={creating} onClick={startNew}>
                 Create
@@ -513,13 +525,8 @@ const AquariumLightControlYearProfilesTab = ({ process }) => {
                       {y.description}
                     </div>
                   </CTableDataCell>
-                  <CTableDataCell className={noBorderWhenExpanded}>
-                    <div
-                      style={{ maxWidth: 320, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}
-                      title={summary}
-                    >
-                      {summary}
-                    </div>
+                  <CTableDataCell className={noBorderWhenExpanded} title={summary}>
+                    {y.periods.length}
                   </CTableDataCell>
                   <CTableDataCell className={noBorderWhenExpanded}>
                     <AquariumHierarchyPreview
@@ -530,15 +537,18 @@ const AquariumLightControlYearProfilesTab = ({ process }) => {
                     />
                   </CTableDataCell>
                   <CTableDataCell className={noBorderWhenExpanded}>
-                    {y.max_watts != null ? `${y.max_watts.toFixed(1)}W` : '-'}
+                    <CBadge color={y.calc_method === 'smooth' ? 'info' : 'secondary'}>
+                      {y.calc_method === 'smooth' ? 'Smooth' : 'Raw'}
+                    </CBadge>
                   </CTableDataCell>
-                  {hasPlantChannels && (
-                    <CTableDataCell className={noBorderWhenExpanded}>
-                      {y.plant_wh != null ? `${y.plant_wh.toFixed(0)}Wh` : '-'}
-                    </CTableDataCell>
-                  )}
                   <CTableDataCell className={noBorderWhenExpanded}>
-                    {y.total_wh != null ? `${y.total_wh.toFixed(0)}Wh` : '-'}
+                    {formatSplit(y.max_watts, y.plant_max_watts, hasPlantChannels, 'W', 1)}
+                  </CTableDataCell>
+                  <CTableDataCell className={noBorderWhenExpanded}>
+                    {formatSplit(y.total_wh, y.plant_wh, hasPlantChannels, 'Wh', 0)}
+                  </CTableDataCell>
+                  <CTableDataCell className={noBorderWhenExpanded}>
+                    {formatSplit(y.max_total_wh, y.plant_max_total_wh, hasPlantChannels, 'Wh', 0)}
                   </CTableDataCell>
                   <CTableDataCell className={`text-end ${noBorderWhenExpanded ?? ''}`}>
                     <div className="d-flex justify-content-end gap-1">

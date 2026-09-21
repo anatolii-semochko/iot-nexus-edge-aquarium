@@ -32,11 +32,29 @@ import React, { useEffect, useId, useRef, useState } from 'react'
 // data's own peak - same reasoning CurveViewer/ProgramDiagram already
 // each had on their own (comparing REAL levels between templates only
 // works if the ceiling never moves). Height is a fixed pixel total
-// (`CHART_TOTAL_HEIGHT`), not `* pxPerUnit` like ProgramDiagram used to
-// scale it - CurveViewer's own fixed-height convention is simpler and
-// already proven not to visibly jump on a container-width change,
-// that's the one this unification keeps.
-const CHART_TOTAL_HEIGHT = 196
+// (`CURVE_HEIGHT`), not `* pxPerUnit` like ProgramDiagram used to scale
+// it - CurveViewer's own fixed-height convention is simpler and already
+// proven not to visibly jump on a container-width change, that's the
+// one this unification keeps.
+//
+// Curve and band, two separate stacked `<svg>`s, not one shared height
+// split proportionally (2026-09-19 - "вони розділені процентним
+// відношенням по висоті... зроби... одною висотою (в константі)") - a
+// band-less chart (Day Curves, Week/Month/Year Profiles) used to get a
+// TALLER curve than a chart with a band (Day Profiles, Control tab),
+// since the banded ones gave up ~26% of the same shared total to the
+// band. `CURVE_HEIGHT` is now the one constant every consumer's curve
+// gets, band or no band - the value that was already the band-less
+// default, so Day Curves/Week/Month/Year Profiles look identical to
+// before; `BAND_HEIGHT` is its own independent constant (close to the
+// old ~24%-of-196 proportional value, just no longer computed as a
+// fraction of anything). No more `bandGap` either - a gap made sense
+// splitting one shared canvas, not two already-separate elements
+// touching at a shared border (see the `borderBottom` on the band
+// `<svg>` below - the "invisible seam... just a border" the user asked
+// for).
+const CURVE_HEIGHT = 196
+const BAND_HEIGHT = 47
 const AXIS_HEIGHT = 14
 
 const hexToRgb = (hex) => {
@@ -149,9 +167,14 @@ function buildRawPaths(cells, cellUnits, valueOf, x, y, plotBottom, width) {
  * space, for the blue divider lines + `hoveredIndex`'s own yellow
  * highlight (same convention Day Profiles' own diagram already uses).
  * `cellColor` (optional) - `(cell) => cssColor`, renders a color band
- * above the curve (omit entirely for a chart with nothing meaningful
- * to show there, e.g. a bare Day Curve with no channel/spectrum
- * context of its own).
+ * as its own separate `<svg>` above the curve (2026-09-19 - was one
+ * shared canvas with the curve, splitting a shared height
+ * proportionally; now two stacked elements, each its own fixed height
+ * constant, glued together with a border rather than a gap - see
+ * `CURVE_HEIGHT`/`BAND_HEIGHT`'s own comment). Omit `cellColor`
+ * entirely for a chart with nothing meaningful to show there (e.g. a
+ * bare Day Curve with no channel/spectrum context of its own) - no
+ * band `<svg>` renders at all, not just an empty one.
  *
  * `mode="editor"` (phase 2, 2026-09-14 - replacing `EqualizerEditor`)
  * overlays one transparent, vertically-draggable rect per cell on the
@@ -166,10 +189,14 @@ function buildRawPaths(cells, cellUnits, valueOf, x, y, plotBottom, width) {
  *
  * `nowUnit` (optional, Control tab's own "current daily template"
  * diagram, 2026-09-15) - a single unit position drawn as a bold yellow
- * vertical line across the full plot height (band included), on top of
- * everything else. A plain marker, not tied to `periods`/`hoveredIndex`
- * at all - unlike those, this isn't about a period's own boundary, just
- * "where in the axis is right now".
+ * vertical line across the full plot height, on top of everything else
+ * - rendered in BOTH the band and curve `<svg>`s when a band exists
+ * (same reason `hoveredIndex`'s own highlight is duplicated too - two
+ * separate elements now, each needs its own copy for the line to still
+ * read as one continuous marker running through the whole chart). A
+ * plain marker, not tied to `periods`/`hoveredIndex` at all - unlike
+ * those, this isn't about a period's own boundary, just "where in the
+ * axis is right now".
  */
 const AquariumProfileChart = ({
   totalUnits,
@@ -227,15 +254,11 @@ const AquariumProfileChart = ({
   const width = containerWidth * zoom
   const pxPerUnit = containerWidth / 600
   const hasBand = Boolean(cellColor)
-  const bandHeight = hasBand ? CHART_TOTAL_HEIGHT * 0.24 : 0
-  const bandGap = hasBand ? CHART_TOTAL_HEIGHT * 0.02 : 0
-  const curveTop = bandHeight + bandGap
-  const plotHeight = CHART_TOTAL_HEIGHT - AXIS_HEIGHT
-  const curveHeight = plotHeight - curveTop
-  const height = CHART_TOTAL_HEIGHT
+  const plotHeight = CURVE_HEIGHT - AXIS_HEIGHT
+  const height = CURVE_HEIGHT
 
   const x = (unit) => (unit / totalUnits) * width
-  const y = (watts) => curveTop + curveHeight - (Math.min(watts, maxPower) / maxPower) * curveHeight
+  const y = (watts) => plotHeight - (Math.min(watts, maxPower) / maxPower) * plotHeight
 
   const totalAnchors = buildAnchors(cells, cellUnits, totalUnits, (c) => c.totalW, y)
   const totalPaths = smooth
@@ -293,15 +316,16 @@ const AquariumProfileChart = ({
   const periodLineStrokeWidth = 2 * pxPerUnit
 
   // Editor mode only - inverse of `y(watts)` above, snapped to 0.5W
-  // (same granularity `EqualizerEditor` always used). The SVG's own
-  // `width`/`height` attributes match its `viewBox` exactly (no CSS
-  // scaling), so a client pixel maps 1:1 onto an SVG unit here, same
-  // assumption every other pixel-based measurement in this component
-  // already relies on.
+  // (same granularity `EqualizerEditor` always used). `svgRef` is the
+  // curve `<svg>` specifically (the band, when present, is its own
+  // separate element now) - its own `width`/`height` attributes match
+  // its `viewBox` exactly (no CSS scaling), so a client pixel maps 1:1
+  // onto an SVG unit here, same assumption every other pixel-based
+  // measurement in this component already relies on.
   const wattsFromClientY = (clientY) => {
     const rect = svgRef.current.getBoundingClientRect()
-    const relY = Math.min(Math.max(clientY - rect.top, curveTop), plotHeight)
-    return Math.round(((maxPower * (plotHeight - relY)) / curveHeight) * 2) / 2
+    const relY = Math.min(Math.max(clientY - rect.top, 0), plotHeight)
+    return Math.round(((maxPower * (plotHeight - relY)) / plotHeight) * 2) / 2
   }
   const startDrag = (cell, e) => {
     e.currentTarget.setPointerCapture(e.pointerId)
@@ -321,31 +345,57 @@ const AquariumProfileChart = ({
     onDragChange?.(null)
   }
 
+  // Hover-highlight and the `nowUnit` marker used to be one shape each,
+  // spanning band+curve in a single shared svg - now that they're two
+  // separate elements, both need their own copy of each so the visual
+  // effect (a highlight/line running continuously through the whole
+  // chart) survives the split unchanged (2026-09-19 - "жовтою заливкою
+  // при наведенні... продублювати в обох графіках").
+  const hoverHighlight = (blockHeight) =>
+    hoveredPeriod && (
+      <rect
+        x={x(hoveredPeriod.start)}
+        y={0}
+        width={x(hoveredPeriod.end) - x(hoveredPeriod.start)}
+        height={blockHeight}
+        fill="var(--cui-warning, #ffc107)"
+        fillOpacity={0.3}
+        style={{ pointerEvents: 'none' }}
+      />
+    )
+  const nowLine = (blockHeight) =>
+    nowUnit != null && (
+      <line
+        x1={x(nowUnit)}
+        y1={0}
+        x2={x(nowUnit)}
+        y2={blockHeight}
+        stroke="#ffeb3b"
+        strokeWidth={3}
+        style={{ pointerEvents: 'none' }}
+      />
+    )
+
   return (
     <div ref={containerRef} className="mb-1" style={{ width: '100%', overflowX: 'auto' }} title="Scroll to pan">
-      <svg
-        ref={svgRef}
-        width={width}
-        height={height}
-        viewBox={`0 0 ${width} ${height}`}
-        style={{ background: '#000', display: 'block' }}
-      >
-        <defs>
-          {hasBand && smooth && (
-            <linearGradient id={gradientId} x1="0" x2="1" y1="0" y2="0">
-              {gradientStops.map((s, i) => (
-                <stop key={i} offset={s.offset} stopColor={s.color} />
-              ))}
-            </linearGradient>
-          )}
-          <clipPath id={clipId}>
-            <rect x={0} y={curveTop} width={width} height={curveHeight} />
-          </clipPath>
-        </defs>
-
-        {hasBand &&
-          (smooth ? (
-            <rect x={0} y={0} width={width} height={curveTop} fill={`url(#${gradientId})`} />
+      {hasBand && (
+        <svg
+          width={width}
+          height={BAND_HEIGHT}
+          viewBox={`0 0 ${width} ${BAND_HEIGHT}`}
+          style={{ background: '#000', display: 'block', boxSizing: 'content-box' }}
+        >
+          <defs>
+            {smooth && (
+              <linearGradient id={gradientId} x1="0" x2="1" y1="0" y2="0">
+                {gradientStops.map((s, i) => (
+                  <stop key={i} offset={s.offset} stopColor={s.color} />
+                ))}
+              </linearGradient>
+            )}
+          </defs>
+          {smooth ? (
+            <rect x={0} y={0} width={width} height={BAND_HEIGHT} fill={`url(#${gradientId})`} />
           ) : (
             cells.map((c) => (
               <rect
@@ -353,19 +403,50 @@ const AquariumProfileChart = ({
                 x={x(c.unit)}
                 y={0}
                 width={x(c.unit + cellUnits) - x(c.unit)}
-                height={curveTop}
+                height={BAND_HEIGHT}
                 fill={cellColor(c)}
               />
             ))
-          ))}
-        {hasBand && (
-          <line x1={0} y1={curveTop} x2={width} y2={curveTop} stroke="var(--cui-border-color, #444)" strokeWidth={pxPerUnit} strokeOpacity={0.3} />
-        )}
+          )}
+          {hoverHighlight(BAND_HEIGHT)}
+          {nowLine(BAND_HEIGHT)}
+          {/* The band/curve seam (2026-09-20 fix) - a real SVG line, same
+              color/opacity as every other divider/axis line in the curve
+              below it, not a CSS `border-bottom`. Two bugs from one cause:
+              a CSS border under the app-wide `border-box` reset shrinks
+              the rendered content area without shrinking `viewBox`, which
+              throws off the 1-unit=1-px mapping this component's own
+              coordinate math depends on everywhere - the seam ALSO read
+              visibly lighter than intended (a solid border has no
+              `strokeOpacity` to match the curve's own 0.3-opacity grid
+              lines) AND the two `<svg>`s silently drifted out of x-axis
+              alignment by a growing amount toward the right edge (the
+              hover-highlight "розходиться справа" report) - `boxSizing:
+              content-box` on both svgs is the same defensive fix
+              `AquariumPowerCurvePreview.jsx` already established for
+              this exact bug class, kept even though nothing here should
+              add a border going forward. */}
+          <line x1={0} y1={BAND_HEIGHT} x2={width} y2={BAND_HEIGHT} stroke="var(--cui-border-color, #444)" strokeWidth={pxPerUnit} strokeOpacity={0.3} />
+        </svg>
+      )}
+      <svg
+        ref={svgRef}
+        width={width}
+        height={height}
+        viewBox={`0 0 ${width} ${height}`}
+        style={{ background: '#000', display: 'block', boxSizing: 'content-box' }}
+      >
+        <defs>
+          <clipPath id={clipId}>
+            <rect x={0} y={0} width={width} height={plotHeight} />
+          </clipPath>
+        </defs>
+
         <line x1={0} y1={plotHeight} x2={width} y2={plotHeight} stroke="var(--cui-border-color, #444)" strokeWidth={pxPerUnit} strokeOpacity={0.3} />
 
         {minorUnits.map((u) => (
           <g key={u}>
-            <line x1={x(u)} y1={curveTop} x2={x(u)} y2={plotHeight} stroke="var(--cui-border-color, #444)" strokeWidth={pxPerUnit} strokeOpacity={0.3} />
+            <line x1={x(u)} y1={0} x2={x(u)} y2={plotHeight} stroke="var(--cui-border-color, #444)" strokeWidth={pxPerUnit} strokeOpacity={0.3} />
             <text x={x(u)} y={plotHeight + 11} fontSize={10} fill="#aaa" textAnchor="middle">
               {formatUnitLabel(u)}
             </text>
@@ -373,7 +454,7 @@ const AquariumProfileChart = ({
         ))}
         {majorUnits.map((u) => (
           <g key={u}>
-            <line x1={x(u)} y1={curveTop} x2={x(u)} y2={plotHeight} stroke="var(--cui-border-color, #444)" strokeWidth={pxPerUnit} strokeOpacity={0.5} />
+            <line x1={x(u)} y1={0} x2={x(u)} y2={plotHeight} stroke="var(--cui-border-color, #444)" strokeWidth={pxPerUnit} strokeOpacity={0.5} />
             <text
               x={x(u)}
               y={plotHeight + 11}
@@ -387,7 +468,7 @@ const AquariumProfileChart = ({
         ))}
 
         {sortedPeriods.slice(1).map((p) => (
-          <line key={p.start} x1={x(p.start)} y1={curveTop} x2={x(p.start)} y2={plotHeight} stroke="var(--cui-info, blue)" strokeWidth={periodLineStrokeWidth} />
+          <line key={p.start} x1={x(p.start)} y1={0} x2={x(p.start)} y2={plotHeight} stroke="var(--cui-info, blue)" strokeWidth={periodLineStrokeWidth} />
         ))}
 
         <g clipPath={`url(#${clipId})`}>
@@ -401,26 +482,16 @@ const AquariumProfileChart = ({
           <path d={totalPaths.strokePath} fill="none" stroke="red" strokeWidth={2 * pxPerUnit} strokeOpacity={0.85} />
         </g>
 
-        {hoveredPeriod && (
-          <rect
-            x={x(hoveredPeriod.start)}
-            y={0}
-            width={x(hoveredPeriod.end) - x(hoveredPeriod.start)}
-            height={plotHeight}
-            fill="var(--cui-warning, #ffc107)"
-            fillOpacity={0.3}
-            style={{ pointerEvents: 'none' }}
-          />
-        )}
+        {hoverHighlight(plotHeight)}
 
         {mode === 'editor' &&
           cells.map((c) => (
             <rect
               key={c.unit}
               x={x(c.unit)}
-              y={curveTop}
+              y={0}
               width={x(c.unit + cellUnits) - x(c.unit)}
-              height={curveHeight}
+              height={plotHeight}
               fill="transparent"
               style={{ cursor: 'ns-resize', touchAction: 'none' }}
               onPointerDown={(e) => startDrag(c, e)}
@@ -429,21 +500,11 @@ const AquariumProfileChart = ({
             />
           ))}
 
-        {nowUnit != null && (
-          <line
-            x1={x(nowUnit)}
-            y1={0}
-            x2={x(nowUnit)}
-            y2={plotHeight}
-            stroke="#ffeb3b"
-            strokeWidth={3}
-            style={{ pointerEvents: 'none' }}
-          />
-        )}
+        {nowLine(plotHeight)}
       </svg>
     </div>
   )
 }
 
-export { hexToRgb, CHART_TOTAL_HEIGHT }
+export { hexToRgb, CURVE_HEIGHT, BAND_HEIGHT }
 export default AquariumProfileChart

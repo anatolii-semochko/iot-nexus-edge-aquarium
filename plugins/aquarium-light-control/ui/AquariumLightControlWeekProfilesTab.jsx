@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react'
 import {
   CAlert,
+  CBadge,
   CButton,
   CFormInput,
   CFormSelect,
@@ -29,6 +30,16 @@ import AquariumHierarchyPreview from './AquariumHierarchyPreview'
 // the schema reasoning: always exactly 7 fixed slots, one per real
 // weekday, in this same order - never added/removed/reordered by the
 // UI, only which Day Profile sits in a slot changes.
+// "common/plant" cell formatting (AGENTS_TO_DO.md 2026-09-19 - "Total"
+// already split common/plant on Wh, but a Plant-heavy setup had no way
+// to see its own Plant-only Max/Max Total, only its own Total split).
+const formatSplit = (common, plant, hasPlantChannels, unit, digits) =>
+  common == null
+    ? '-'
+    : hasPlantChannels && plant != null
+      ? `${common.toFixed(digits)}${unit}/${plant.toFixed(digits)}${unit}`
+      : `${common.toFixed(digits)}${unit}`
+
 const WEEKDAYS = ['monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday']
 const WEEKDAY_LABELS = {
   monday: 'Monday',
@@ -290,7 +301,7 @@ const AquariumLightControlWeekProfilesTab = ({ process }) => {
     )
   }
 
-  const columnCount = hasPlantChannels ? 7 : 6
+  const columnCount = 8
 
   return (
     <div>
@@ -301,9 +312,10 @@ const AquariumLightControlWeekProfilesTab = ({ process }) => {
             <CTableHeaderCell>Name</CTableHeaderCell>
             <CTableHeaderCell>Description</CTableHeaderCell>
             <CTableHeaderCell>Preview</CTableHeaderCell>
+            <CTableHeaderCell>Smooth</CTableHeaderCell>
             <CTableHeaderCell>Max</CTableHeaderCell>
-            {hasPlantChannels && <CTableHeaderCell>Plant</CTableHeaderCell>}
             <CTableHeaderCell>Total</CTableHeaderCell>
+            <CTableHeaderCell>Max Total</CTableHeaderCell>
             <CTableHeaderCell className="text-end">
               <CButton size="sm" variant="outline" color="secondary" disabled={creating} onClick={startNew}>
                 Create
@@ -349,15 +361,18 @@ const AquariumLightControlWeekProfilesTab = ({ process }) => {
                     />
                   </CTableDataCell>
                   <CTableDataCell className={noBorderWhenExpanded}>
-                    {w.max_watts != null ? `${w.max_watts.toFixed(1)}W` : '-'}
+                    <CBadge color={w.calc_method === 'smooth' ? 'info' : 'secondary'}>
+                      {w.calc_method === 'smooth' ? 'Smooth' : 'Raw'}
+                    </CBadge>
                   </CTableDataCell>
-                  {hasPlantChannels && (
-                    <CTableDataCell className={noBorderWhenExpanded}>
-                      {w.plant_wh != null ? `${w.plant_wh.toFixed(0)}Wh` : '-'}
-                    </CTableDataCell>
-                  )}
                   <CTableDataCell className={noBorderWhenExpanded}>
-                    {w.total_wh != null ? `${w.total_wh.toFixed(0)}Wh` : '-'}
+                    {formatSplit(w.max_watts, w.plant_max_watts, hasPlantChannels, 'W', 1)}
+                  </CTableDataCell>
+                  <CTableDataCell className={noBorderWhenExpanded}>
+                    {formatSplit(w.total_wh, w.plant_wh, hasPlantChannels, 'Wh', 0)}
+                  </CTableDataCell>
+                  <CTableDataCell className={noBorderWhenExpanded}>
+                    {formatSplit(w.max_total_wh, w.plant_max_total_wh, hasPlantChannels, 'Wh', 0)}
                   </CTableDataCell>
                   <CTableDataCell className={`text-end ${noBorderWhenExpanded ?? ''}`}>
                     <div className="d-flex justify-content-end gap-1">

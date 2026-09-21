@@ -32,6 +32,9 @@ interface LightTemplateRow {
   max_watts: number | null;
   plant_wh: number | null;
   total_wh: number | null;
+  max_total_wh: number | null;
+  plant_max_watts: number | null;
+  plant_max_total_wh: number | null;
   created_at: string;
   updated_at: string;
 }
@@ -52,6 +55,9 @@ interface PowerCurveRow {
   max_watts: number | null;
   plant_wh: number | null;
   total_wh: number | null;
+  max_total_wh: number | null;
+  plant_max_watts: number | null;
+  plant_max_total_wh: number | null;
   created_at: string;
   updated_at: string;
 }
@@ -85,6 +91,9 @@ interface WeeklyProfileRow {
   max_watts: number | null;
   plant_wh: number | null;
   total_wh: number | null;
+  max_total_wh: number | null;
+  plant_max_watts: number | null;
+  plant_max_total_wh: number | null;
   created_at: string;
   updated_at: string;
 }
@@ -136,6 +145,9 @@ interface MonthlyProfileRow {
   max_watts: number | null;
   plant_wh: number | null;
   total_wh: number | null;
+  max_total_wh: number | null;
+  plant_max_watts: number | null;
+  plant_max_total_wh: number | null;
   created_at: string;
   updated_at: string;
 }
@@ -213,6 +225,9 @@ interface YearlyProfileRow {
   max_watts: number | null;
   plant_wh: number | null;
   total_wh: number | null;
+  max_total_wh: number | null;
+  plant_max_watts: number | null;
+  plant_max_total_wh: number | null;
   created_at: string;
   updated_at: string;
 }
@@ -298,6 +313,9 @@ interface LightProgramRow {
   max_watts: number | null;
   plant_wh: number | null;
   total_wh: number | null;
+  max_total_wh: number | null;
+  plant_max_watts: number | null;
+  plant_max_total_wh: number | null;
   created_at: string;
   updated_at: string;
 }

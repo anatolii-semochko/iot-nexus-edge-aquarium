@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react'
-import { CBadge, CCol, CFormSelect, CRow, CTab, CTabList, CTabs } from '@coreui/react'
+import { CAlert, CBadge, CCol, CFormSelect, CRow, CTab, CTabList, CTabs } from '@coreui/react'
 import CIcon from '@coreui/icons-react'
 import {
   cilCalendar,
@@ -185,18 +185,36 @@ const ControlTab = ({ process }) => {
   // Profiles have no such computation yet anywhere (that's cascading
   // MPT, the next step) - `null` renders as "-" below, same convention
   // every other "not available yet" value in this tab already uses.
+  //
+  // `maxTotalWh` (AGENTS_TO_DO.md 2026-09-19 item 5/6) is read straight
+  // off the selected row's own already-cascaded `max_total_wh` for
+  // every level, not re-derived here - unlike Max/Plant, it has no
+  // separate client-side formula anywhere in this tab; mpt.ts's own
+  // `computeMpt` is the single source of truth (a 4th independent
+  // reimplementation of that scaling-headroom math here would just be
+  // another way for it to drift from the server's own).
+  //
+  // As of the "Max/Max Plant/Max Common" round below, `maxW`/`plantWh`
+  // from this function are no longer displayed directly (replaced by
+  // `liveMax`, the real WHDAY-scaled/clamped peak read off `dayCells`)
+  // - `maxTotalWh` is still needed here for the over-budget blink/
+  // warning check further down, so this whole function stays.
   const computeMaxPlant = () => {
     if (activeId === null) return null
     if (activeType === 'dailyCurve') {
       const curve = curves?.find((c) => c.id === activeId)
       if (!curve) return null
-      return { maxW: Math.max(...curve.points.map((p) => p.powerWatts), 0), plantWh: null }
+      return {
+        maxW: Math.max(...curve.points.map((p) => p.powerWatts), 0),
+        plantWh: null,
+        maxTotalWh: curve.max_total_wh,
+      }
     }
     if (activeType === 'lightProfile') {
       const profile = profiles?.find((p) => p.id === activeId)
       if (!profile) return null
       const maxW = profile.base_power_watts
-      if (!hasPlantChannels) return { maxW, plantWh: null }
+      if (!hasPlantChannels) return { maxW, plantWh: null, maxTotalWh: profile.max_total_wh }
       let plantSpectrum = 0
       let totalSpectrum = 0
       mainChannels.forEach((ch, i) => {
@@ -207,7 +225,7 @@ const ControlTab = ({ process }) => {
       })
       const totalWh = maxW * 24
       const plantWh = totalSpectrum > 0 ? totalWh * (plantSpectrum / totalSpectrum) : 0
-      return { maxW, plantWh }
+      return { maxW, plantWh, maxTotalWh: profile.max_total_wh }
     }
     if (activeType === 'dailyProfile') {
       const program = programs?.find((p) => p.id === activeId)
@@ -230,7 +248,7 @@ const ControlTab = ({ process }) => {
           if (ch.isPlant) plantWh += watts[i] * hours
         })
       })
-      return { maxW, plantWh }
+      return { maxW, plantWh, maxTotalWh: program.max_total_wh }
     }
     // weeklyProfile/monthlyProfile/yearlyProfile - no live per-minute
     // breakdown to compute from client-side (a container level has no
@@ -242,9 +260,24 @@ const ControlTab = ({ process }) => {
     const row = list?.find((r) => r.id === activeId)
     if (!row) return null
     if (row.max_watts === null && row.plant_wh === null) return null
-    return { maxW: row.max_watts, plantWh: row.plant_wh }
+    return { maxW: row.max_watts, plantWh: row.plant_wh, maxTotalWh: row.max_total_wh }
   }
   const maxPlant = computeMaxPlant()
+
+  // Item 7 (AGENTS_TO_DO.md 2026-09-19) - the selected template's own
+  // `maxTotalWh` is the largest Total/Day the running process can
+  // actually reach without a channel clipping and losing spectrum
+  // (process.ts's own `Math.min(targetW, channel.maxPowerWatts)`
+  // silently enforces this already). The dial itself stays editable on
+  // purpose - the user's own target value is worth preserving even
+  // while it's unreachable with the currently-selected template.
+  const overBudget = maxPlant?.maxTotalWh != null && whDay > maxPlant.maxTotalWh
+
+  const activeCalcMethod = useMemo(() => {
+    if (activeId === null || activeType === 'lightProfile') return null
+    const row = listForType(activeType)?.find((r) => r.id === activeId)
+    return row?.calc_method ?? null
+  }, [activeType, activeId, curves, programs, weekProfiles, monthProfiles, yearProfiles])
 
   // Today's actual resolved output (AGENTS_TO_DO.md 2026-09-15 - "діаграма
   // дня... поточний денний темплейт") - the exact same `/dmctw` route
@@ -297,26 +330,66 @@ const ControlTab = ({ process }) => {
     })
   }, [dmctw, mainChannels])
 
+  // Item 1 (AGENTS_TO_DO.md 2026-09-19, "Max/Max Plant/Max Common"
+  // round) - deliberately the LIVE peak read straight off `dayCells`
+  // (already WHDAY-scaled and hardware-clamped by `/dmctw`), not the
+  // static native `max_watts`/`plant_max_watts` the tables show -
+  // confirmed with the user directly ("з урахуванням коефіцієнту
+  // WHDAY") this should move as Total/Day moves, unlike the tables'
+  // own per-template ceiling.
+  const liveMax = useMemo(() => {
+    if (!dayCells || dayCells.length === 0) return null
+    return {
+      common: Math.max(...dayCells.map((c) => c.totalW)),
+      plant: Math.max(...dayCells.map((c) => c.plantW)),
+    }
+  }, [dayCells])
+
+  // Item 1 (AGENTS_TO_DO.md 2026-09-19, "графік кривої не відповідає
+  // тому, який є візуалізований в Day Profiles Tab. Лінії поломані.") -
+  // the diagram itself must NOT reuse `dayCells` above: that's `/dmctw`'s
+  // dense, hardware-clamped 1440-per-minute grid, right for `liveMax`
+  // but wrong for the chart - feeding that many already-linearly-
+  // interpolated points into `AquariumProfileChart`'s bezier smoothing
+  // can't reproduce the rounded shape the SAME smoothing produces when
+  // fed a curve's own few, widely-spaced breakpoints directly (what Day
+  // Curves/Day Profiles' own tabs actually do). `dmctw.chartCells` is
+  // `/dmctw`'s own second representation of the identical resolved
+  // shape, sampled at the leaf's native breakpoint granularity and left
+  // unclamped - same convention those tabs' own red/green lines use -
+  // so the shape here matches theirs exactly, including growing/
+  // shrinking with Total/Day (item 2) since it's WHDAY-scaled the same
+  // way `rows` is.
+  const chartCells = useMemo(() => {
+    if (!dmctw) return null
+    return dmctw.chartCells.map((c) => ({ unit: c.minute, totalW: c.totalW, plantW: c.plantW, color: mixCellColor(c.channelWatts, mainChannels) }))
+  }, [dmctw, mainChannels])
+
   // Single unified row (2026-09-14 fix - was two visually-disconnected
   // rows split by an `<hr>`, unclear what related to what) - Mode/Type/
-  // Template drive AUTO's own output (DMCTW), Max/Plant is the selected
-  // profile's own native (unscaled by WHDAY) summary, Total/Day is the
-  // WHDAY target itself, and the trailing Plant/Total are the live
-  // REAL current output (`process.ts`'s own `setMetrics`, same numbers
-  // the old separate live row used to show). Every column left-aligned
+  // Template drive AUTO's own output (DMCTW), Total/Day is the WHDAY
+  // target itself, and the trailing Plant/Total are the live REAL
+  // current output (`process.ts`'s own `setMetrics`, same numbers the
+  // old separate live row used to show). Every column left-aligned
   // (AGENTS.md's own Resource Monitor/Control Node style note - labels/
   // fields align left, not centered) and every label/value pair uses
   // the same bold-for-live/regular-for-static weight distinction this
   // tab already established.
-  const maxPlantDisplay =
-    maxPlant?.maxW != null && maxPlant?.plantWh != null
-      ? `${maxPlant.maxW.toFixed(1)}W/${maxPlant.plantWh.toFixed(0)}Wh`
-      : maxPlant?.maxW != null
-        ? `${maxPlant.maxW.toFixed(1)}W`
-        : '-'
 
   return (
     <div>
+      {/* Item 7 (AGENTS_TO_DO.md 2026-09-19) - a real color-changing
+          blink (not just opacity, unlike the header's own
+          `wem-blink-ring`) so it reads as "this value is wrong" at a
+          glance, not "this is merely live/updating". Scoped to this
+          component via a plain class name, no new shared/core CSS. */}
+      <style>{`
+        @keyframes aq-overbudget-blink {
+          0%, 100% { box-shadow: 0 0 0 2px var(--cui-danger, #e55353); border-radius: 0.25rem; }
+          50% { box-shadow: 0 0 0 2px transparent; border-radius: 0.25rem; }
+        }
+        .aq-overbudget-blink { animation: aq-overbudget-blink 1s ease-in-out infinite; }
+      `}</style>
       <CRow className="g-4 align-items-end">
         <CCol xs="auto">
           <div className="text-body-secondary small">Mode</div>
@@ -355,12 +428,54 @@ const ControlTab = ({ process }) => {
           </CFormSelect>
         </CCol>
         <CCol xs="auto">
-          <div className="text-body-secondary small">Max/Plant</div>
-          <div style={{ fontSize: '1.25rem' }}>{maxPlantDisplay}</div>
+          <div className="text-body-secondary small">Smooth</div>
+          <div style={{ fontSize: '1.25rem' }}>
+            {activeCalcMethod ? (
+              <CBadge color={activeCalcMethod === 'smooth' ? 'info' : 'secondary'}>
+                {activeCalcMethod === 'smooth' ? 'Smooth' : 'Raw'}
+              </CBadge>
+            ) : (
+              '-'
+            )}
+          </div>
         </CCol>
+        {hasPlantChannels ? (
+          <>
+            <CCol xs="auto">
+              <div className="text-body-secondary small">Max Plant</div>
+              <div
+                style={{ fontSize: '1.25rem' }}
+                title="Peak Plant-channel power (W) today - accounts for the current Total/Day scaling and hardware clamping"
+              >
+                {liveMax ? `${liveMax.plant.toFixed(1)}W` : '-'}
+              </div>
+            </CCol>
+            <CCol xs="auto">
+              <div className="text-body-secondary small">Max Common</div>
+              <div
+                style={{ fontSize: '1.25rem' }}
+                title="Peak power (W) today across every enabled channel - accounts for the current Total/Day scaling and hardware clamping"
+              >
+                {liveMax ? `${liveMax.common.toFixed(1)}W` : '-'}
+              </div>
+            </CCol>
+          </>
+        ) : (
+          <CCol xs="auto">
+            <div className="text-body-secondary small">Max</div>
+            <div
+              style={{ fontSize: '1.25rem' }}
+              title="Peak power (W) today - accounts for the current Total/Day scaling and hardware clamping"
+            >
+              {liveMax ? `${liveMax.common.toFixed(1)}W` : '-'}
+            </div>
+          </CCol>
+        )}
         <CCol xs="auto">
           <div className="text-body-secondary small">Total/Day</div>
-          <NumericStepper value={whDay} step={1} min={0} editable onCommit={commitWhDay} />
+          <div className={overBudget ? 'aq-overbudget-blink d-inline-block' : undefined}>
+            <NumericStepper value={whDay} step={1} min={0} editable onCommit={commitWhDay} />
+          </div>
         </CCol>
         <CCol xs="auto">
           <div className="text-body-secondary small">Plant</div>
@@ -376,12 +491,12 @@ const ControlTab = ({ process }) => {
         </CCol>
       </CRow>
 
-      {dayCells && (
+      {chartCells && (
         <div className="mt-4">
           <AquariumProfileChart
             totalUnits={1440}
-            cellUnits={1}
-            cells={dayCells}
+            cellUnits={dmctw.chartCellUnits}
+            cells={chartCells}
             maxPower={maxPower}
             showPlantLine={hasPlantChannels}
             cellColor={(c) => c.color}
@@ -392,6 +507,18 @@ const ControlTab = ({ process }) => {
             nowUnit={nowMinute}
           />
         </div>
+      )}
+
+      {overBudget && (
+        // No `color="danger"` on purpose (AGENTS_TO_DO.md 2026-09-19 item
+        // 7 - "без активації фону danger"/"пояснити м'яко") - the blinking
+        // Total/Day input above already carries the urgency, this is just
+        // the explanation, so it stays a calmer `warning`.
+        <CAlert color="warning" className="mt-3 mb-0">
+          The selected template can't reach a Total/Day of {whDay}Wh - its own maximum is{' '}
+          {maxPlant.maxTotalWh.toFixed(0)}Wh before the spectrum would shift. Choose a different template, or lower
+          the Total/Day target.
+        </CAlert>
       )}
     </div>
   )

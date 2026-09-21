@@ -11,11 +11,73 @@ import type { Pool } from "pg";
 // on every level instead of only computing it live.
 //
 // Semantics per field, fixed across all 6 levels:
-// - maxWatts: instantaneous peak Watts the profile can ever demand.
-// - plantWh: Wh/day drawn by channels flagged `isPlant` in the
-//   process's own `mainChannels` config.
-// - totalWh: Wh/day drawn by every enabled channel (Plant or not) -
-//   Plant is always <= Total.
+// - maxWatts: instantaneous peak Watts the profile can ever demand -
+//   the curve/profile's own DECLARED ceiling, deliberately never
+//   clamped per channel (AquariumLightControlProgramsTab.jsx's own
+//   2026-09-15 fix - a channel-weighted sum distorts this exact value
+//   for reasons unrelated to this file).
+// - plantWh: Wh/day ACTUALLY drawn by channels flagged `isPlant` -
+//   "actually" is load-bearing (AGENTS_TO_DO.md 2026-09-19, "Total -
+//   кількість світла за день", the second "Total <= Max Total" round):
+//   each channel's own native (unscaled) Watts is clamped to its own
+//   `maxPowerWatts` BEFORE being summed into this integral, same as
+//   `process.ts`'s own real AUTO/MANUAL clamp - this is the REAL
+//   deliverable energy at native scale, not an idealized "as if no
+//   channel ever clipped" sum. At the three container levels
+//   (weekly/monthly/yearly) this is a plain MINIMUM across children,
+//   not a day-weighted average (see `maxTotalWh` below for why - the
+//   third "Total <= Max Total" round, "Month Profiles April: DOUBLE
+//   FAIL").
+// - totalWh: same idea as plantWh, but every enabled channel (Plant or
+//   not) - Plant is always <= Total.
+// - maxTotalWh: the largest WHDAY (Control tab's Total/Day dial) this
+//   profile could absorb via UNIFORM scaling before any one enabled
+//   channel would clip against its own `maxPowerWatts` ceiling and
+//   distort the relative spectrum (migrations/018, AGENTS_TO_DO.md
+//   2026-09-19 item 5 - "не можемо піднімати наш total більше [...]
+//   без втрати спектру"). This is genuinely a different calculation
+//   per level, not just a scaled totalWh:
+//   - dailyProfile/lightProfile have a per-channel spectrum, so the
+//     binding constraint is whichever (channel, moment) sits closest
+//     to its own `maxPowerWatts` - the same clamp process.ts's own
+//     AUTO/MANUAL branches already apply per channel
+//     (`Math.min(targetW, channel.maxPowerWatts)`), just solved in
+//     reverse for "how far can everything scale up together". Because
+//     totalWh/plantWh are now themselves already clamped (see above),
+//     the ratio driving this is always `cap / clampedWatts >= 1` -
+//     `maxTotalWh` (and `plantMaxTotalWh`) can never come out below
+//     their own native totalWh/plantWh anymore (2026-09-19, "Total не
+//     може бути більшим за Max Total... або рівним, якщо в темплейті
+//     є макс пік = 100%" - exactly the `clampedWatts === cap` case).
+//   - dailyCurve has no channel breakdown at all, so its own headroom
+//     is instead computed against the process's aggregate channel-max
+//     ceiling ("просто інший розрахунок" - item 5's own words), same
+//     clamp-first treatment against that aggregate ceiling.
+//   - weekly/monthly/yearly take the MINIMUM of their children's own
+//     maxTotalWh - AND, as of this round, totalWh/plantWh aggregate
+//     the exact same way (previously a day-weighted average, which
+//     broke `totalWh <= maxTotalWh` for any container mixing a low-
+//     total/tight-ceiling child with high-total/loose-ceiling ones -
+//     caught live via "Month Profiles April", whose own single Week
+//     Profile child mixed 7 Day Profiles of wildly different
+//     tightness). WHDAY is a single persistent dial, not reset per
+//     day, so a container is only ever as safe/as-much-guaranteed as
+//     its single tightest child. Proof this MIN/MIN pairing always
+//     holds, for ANY mix of children: every child i already satisfies
+//     total_i <= maxTotal_i (this same invariant, one level down). Let
+//     j = argmin(maxTotal). Then min(total) <= total_j <= maxTotal_j
+//     = min(maxTotal) - unconditionally.
+// - plantMaxWatts: same as maxWatts, but the peak drawn by Plant-
+//   flagged channels ALONE (migrations/019, AGENTS_TO_DO.md 2026-09-19
+//   - "Total" already split common/plant on Wh, Max/Max Total never
+//     did, so a Plant-heavy setup had no way to see its own Plant-only
+//     peak). Aggregates the same way as maxWatts (plain MAX).
+// - plantMaxTotalWh: NOT an independently-computed ceiling - WHDAY is
+//   one single global dial, there's no separate "Plant-only" scale
+//   factor to solve for, so this is just the SAME `scaleHeadroom`
+//   ratio maxTotalWh already uses, applied to plantWh instead of
+//   totalWh. Aggregates the same way as maxTotalWh (MIN, not a
+//   weighted average).
 // A value is `null` when it genuinely isn't computable (e.g. a Day
 // Profile referencing a deleted/missing Power Curve) - same "-"
 // rendering convention the UI's own (pre-existing) computeMaxPlant
@@ -33,11 +95,15 @@ export interface Mpt {
   maxWatts: number | null;
   plantWh: number | null;
   totalWh: number | null;
+  maxTotalWh: number | null;
+  plantMaxWatts: number | null;
+  plantMaxTotalWh: number | null;
 }
 
 interface MainChannel {
   enabled?: boolean;
   isPlant?: boolean;
+  maxPowerWatts?: number;
 }
 
 export const TABLE_BY_TYPE: Record<ProfileType, string> = {
@@ -49,7 +115,14 @@ export const TABLE_BY_TYPE: Record<ProfileType, string> = {
   yearlyProfile: "yearly_profiles",
 };
 
-const EMPTY_MPT: Mpt = { maxWatts: null, plantWh: null, totalWh: null };
+const EMPTY_MPT: Mpt = {
+  maxWatts: null,
+  plantWh: null,
+  totalWh: null,
+  maxTotalWh: null,
+  plantMaxWatts: null,
+  plantMaxTotalWh: null,
+};
 
 // `processes` is nexus-edge core's own table, reachable here because
 // core's apiPlugins.ts hands this plugin the same shared `pool` it
@@ -69,12 +142,32 @@ function periodAtMinute<T extends { start: number; end: number }>(periods: T[], 
   return periods.find((p) => minute >= p.start && minute < p.end) ?? periods[periods.length - 1];
 }
 
-function computeDailyCurveMpt(curve: { points: { powerWatts: number }[] }): Mpt {
+function computeDailyCurveMpt(
+  curve: { step_minutes: number; points: { powerWatts: number }[] },
+  mainChannels: MainChannel[],
+): Mpt {
   const maxWatts = Math.max(...curve.points.map((p) => p.powerWatts), 0);
   // Same as the UI's own (pre-existing) computeMaxPlant for dailyCurve
   // - a bare curve has no spectrum/channel breakdown attached, so
   // Plant/Total aren't computable at this level alone.
-  return { maxWatts, plantWh: null, totalWh: null };
+  //
+  // maxTotalWh still is, using the process's own aggregate channel-max
+  // ceiling as the stand-in for "the one channel closest to clipping"
+  // that a spectrum-aware level would use instead (this function's own
+  // header comment). Clamped against that aggregate ceiling BEFORE
+  // integrating (2026-09-19, "Total не може бути більшим за Max
+  // Total") - a curve whose own declared peak already exceeds the
+  // system's aggregate capacity would otherwise produce a maxTotalWh
+  // below its own raw integral; in practice this ceiling is generous
+  // enough that clamping rarely changes anything, but it keeps the
+  // same "headroom ratio is always >= 1" guarantee the spectrum-aware
+  // levels below now have.
+  const hours = curve.step_minutes / 60;
+  const systemMaxPower = mainChannels.reduce((sum, ch) => (ch.enabled ? sum + (ch.maxPowerWatts ?? 0) : sum), 0);
+  const clampedTotalWh = curve.points.reduce((sum, p) => sum + Math.min(p.powerWatts, systemMaxPower) * hours, 0);
+  const clampedMaxWatts = Math.min(maxWatts, systemMaxPower);
+  const maxTotalWh = systemMaxPower > 0 && clampedMaxWatts > 0 ? clampedTotalWh * (systemMaxPower / clampedMaxWatts) : null;
+  return { maxWatts, plantWh: null, totalWh: null, maxTotalWh, plantMaxWatts: null, plantMaxTotalWh: null };
 }
 
 function computeLightProfileMpt(
@@ -82,18 +175,41 @@ function computeLightProfileMpt(
   mainChannels: MainChannel[],
 ): Mpt {
   const maxWatts = profile.base_power_watts;
-  let plantSpectrum = 0;
   let totalSpectrum = 0;
+  let totalWh = 0;
+  let plantWh = 0;
+  let plantMaxWatts = 0;
+  // Constant profile - each enabled channel's own Watts is the same
+  // at every minute of the day, so its own headroom ratio (this
+  // function's own header comment) is a single number, not a scan
+  // over time like computeDailyProfileMpt below. Each channel's own
+  // native Watts is clamped to its own `maxPowerWatts` BEFORE being
+  // folded into totalWh/plantWh (2026-09-19, "Total - кількість
+  // світла за день... реально") - the ratio below is then always
+  // `cap / clampedWatts >= 1` (equals exactly 1 for whichever channel
+  // was actually clamped), never < 1.
+  let scaleHeadroom = Infinity;
   mainChannels.forEach((ch, i) => {
     if (!ch.enabled) return;
     const s = profile.channel_spectrum?.[i] ?? 0;
     totalSpectrum += s;
-    if (ch.isPlant) plantSpectrum += s;
+    const nativeWatts = maxWatts * (s / 100);
+    const clampedWatts = ch.maxPowerWatts !== undefined ? Math.min(nativeWatts, ch.maxPowerWatts) : nativeWatts;
+    totalWh += clampedWatts * 24;
+    if (ch.isPlant) {
+      plantWh += clampedWatts * 24;
+      plantMaxWatts += clampedWatts;
+    }
+    if (ch.maxPowerWatts !== undefined && clampedWatts > 0) {
+      scaleHeadroom = Math.min(scaleHeadroom, ch.maxPowerWatts / clampedWatts);
+    }
   });
-  if (totalSpectrum === 0) return { maxWatts, plantWh: null, totalWh: null };
-  const totalWh = maxWatts * 24 * (totalSpectrum / 100);
-  const plantWh = maxWatts * 24 * (plantSpectrum / 100);
-  return { maxWatts, plantWh, totalWh };
+  if (totalSpectrum === 0) {
+    return { maxWatts, plantWh: null, totalWh: null, maxTotalWh: null, plantMaxWatts: null, plantMaxTotalWh: null };
+  }
+  const maxTotalWh = isFinite(scaleHeadroom) ? totalWh * scaleHeadroom : null;
+  const plantMaxTotalWh = isFinite(scaleHeadroom) ? plantWh * scaleHeadroom : null;
+  return { maxWatts, plantWh, totalWh, maxTotalWh, plantMaxWatts, plantMaxTotalWh };
 }
 
 function computeDailyProfileMpt(
@@ -109,53 +225,93 @@ function computeDailyProfileMpt(
   const hours = curve.step_minutes / 60;
   let plantWh = 0;
   let totalWh = 0;
+  let plantMaxWatts = 0;
+  // Minimum headroom ratio across every (channel, minute) combination
+  // the whole day - the single tightest one is what bounds how far the
+  // whole day can be scaled up before it clips (function's own header
+  // comment). Each (channel, minute)'s own native Watts is clamped to
+  // that channel's own `maxPowerWatts` BEFORE being folded into
+  // totalWh/plantWh (2026-09-19, "Total - кількість світла за день...
+  // реально") - the ratio below is then always `cap / clampedWatts >=
+  // 1`, never < 1.
+  let scaleHeadroom = Infinity;
   curve.points.forEach((point) => {
     const period = periodAtMinute(program.periods, point.minute);
     const profile = period?.lightProfileId != null ? profilesById[period.lightProfileId] : null;
+    let plantWattsAtMinute = 0;
     mainChannels.forEach((ch, i) => {
       if (!ch.enabled || !profile) return;
       const spectrum = profile.channel_spectrum?.[i] ?? 0;
-      const watts = (spectrum / 100) * point.powerWatts;
+      const nativeWatts = (spectrum / 100) * point.powerWatts;
+      const watts = ch.maxPowerWatts !== undefined ? Math.min(nativeWatts, ch.maxPowerWatts) : nativeWatts;
       totalWh += watts * hours;
-      if (ch.isPlant) plantWh += watts * hours;
+      if (ch.isPlant) {
+        plantWh += watts * hours;
+        plantWattsAtMinute += watts;
+      }
+      if (ch.maxPowerWatts !== undefined && watts > 0) {
+        scaleHeadroom = Math.min(scaleHeadroom, ch.maxPowerWatts / watts);
+      }
     });
+    plantMaxWatts = Math.max(plantMaxWatts, plantWattsAtMinute);
   });
-  return { maxWatts, plantWh, totalWh };
+  const maxTotalWh = isFinite(scaleHeadroom) ? totalWh * scaleHeadroom : null;
+  const plantMaxTotalWh = isFinite(scaleHeadroom) ? plantWh * scaleHeadroom : null;
+  return { maxWatts, plantWh, totalWh, maxTotalWh, plantMaxWatts, plantMaxTotalWh };
 }
 
-// Weighted-average aggregation for the three "container" levels
-// (weekly/monthly/yearly) - each child period contributes its own
-// already-stored MPT, weighted by how many days of the container it
-// covers. Max is a plain max (peak across the whole container, not an
-// average); Plant/Total are day-weighted averages (Wh/day, so a
-// container's own Wh/day is the average of its days' own Wh/day, not
-// a sum - summing would keep growing with container length instead of
-// converging to "typical day").
+// Aggregation for the three "container" levels (weekly/monthly/
+// yearly) - each child period contributes its own already-stored MPT.
+// Max/plantMaxWatts are a plain MAX (peak across the whole container,
+// not an average - the biggest instantaneous demand ANY single day
+// could hit).
+//
+// totalWh/plantWh/maxTotalWh/plantMaxTotalWh are all a plain MINIMUM
+// across children - NOT a day-weighted average for totalWh/plantWh
+// like an earlier version of this function used (AGENTS_TO_DO.md
+// 2026-09-19, third "Total <= Max Total" round - "Month Profiles
+// April: DOUBLE FAIL"). WHDAY is one persistent dial, not reset per
+// day, so a container is only ever as safe/as-much-light-guaranteed as
+// its single tightest child, no matter how many days the rest of the
+// container spans - the same reasoning `maxTotalWh` already used, now
+// applied to `totalWh` too so the two aggregate the same way. This
+// isn't just consistent, it's REQUIRED for `totalWh <= maxTotalWh` to
+// keep holding at every container level for every possible mix of
+// children - a day-weighted average of totalWh is NOT guaranteed to
+// stay under a plain minimum of maxTotalWh (a Week mixing one
+// low-total/tight-ceiling day with several high-total/loose-ceiling
+// days can average well above its own tightest ceiling). Proof this
+// MIN/MIN pairing always holds: every child i already satisfies
+// total_i <= maxTotal_i (the leaf-level invariant, or this same
+// container-level invariant one level down). Let j = argmin(maxTotal).
+// Then min(total) <= total_j <= maxTotal_j = min(maxTotal) - QED,
+// unconditionally, regardless of how many children or how they're
+// weighted by day-span.
 function aggregateMpt(entries: { mpt: Mpt | undefined; days: number }[]): Mpt {
   const totalDays = entries.reduce((sum, e) => sum + e.days, 0);
   if (totalDays === 0) return EMPTY_MPT;
   let maxWatts: number | null = null;
-  let plantSum = 0;
-  let plantDays = 0;
-  let totalSum = 0;
-  let totalDaysWithValue = 0;
+  let plantWh: number | null = null;
+  let totalWh: number | null = null;
+  let maxTotalWh: number | null = null;
+  let plantMaxWatts: number | null = null;
+  let plantMaxTotalWh: number | null = null;
   for (const { mpt, days } of entries) {
     if (!mpt || days === 0) continue;
     if (mpt.maxWatts !== null) maxWatts = maxWatts === null ? mpt.maxWatts : Math.max(maxWatts, mpt.maxWatts);
-    if (mpt.plantWh !== null) {
-      plantSum += mpt.plantWh * days;
-      plantDays += days;
+    if (mpt.plantWh !== null) plantWh = plantWh === null ? mpt.plantWh : Math.min(plantWh, mpt.plantWh);
+    if (mpt.totalWh !== null) totalWh = totalWh === null ? mpt.totalWh : Math.min(totalWh, mpt.totalWh);
+    if (mpt.maxTotalWh !== null) {
+      maxTotalWh = maxTotalWh === null ? mpt.maxTotalWh : Math.min(maxTotalWh, mpt.maxTotalWh);
     }
-    if (mpt.totalWh !== null) {
-      totalSum += mpt.totalWh * days;
-      totalDaysWithValue += days;
+    if (mpt.plantMaxWatts !== null) {
+      plantMaxWatts = plantMaxWatts === null ? mpt.plantMaxWatts : Math.max(plantMaxWatts, mpt.plantMaxWatts);
+    }
+    if (mpt.plantMaxTotalWh !== null) {
+      plantMaxTotalWh = plantMaxTotalWh === null ? mpt.plantMaxTotalWh : Math.min(plantMaxTotalWh, mpt.plantMaxTotalWh);
     }
   }
-  return {
-    maxWatts,
-    plantWh: plantDays > 0 ? plantSum / plantDays : null,
-    totalWh: totalDaysWithValue > 0 ? totalSum / totalDaysWithValue : null,
-  };
+  return { maxWatts, plantWh, totalWh, maxTotalWh, plantMaxWatts, plantMaxTotalWh };
 }
 
 interface WeeklyPeriod {
@@ -245,20 +401,38 @@ function computeYearlyProfileMpt(
 async function loadMptById(pool: Pool, type: ProfileType, ids: number[]): Promise<Record<number, Mpt>> {
   if (ids.length === 0) return {};
   const table = TABLE_BY_TYPE[type];
-  const result = await pool.query<{ id: number; max_watts: number | null; plant_wh: number | null; total_wh: number | null }>(
-    `SELECT id, max_watts, plant_wh, total_wh FROM ${table} WHERE id = ANY($1)`,
+  const result = await pool.query<{
+    id: number;
+    max_watts: number | null;
+    plant_wh: number | null;
+    total_wh: number | null;
+    max_total_wh: number | null;
+    plant_max_watts: number | null;
+    plant_max_total_wh: number | null;
+  }>(
+    `SELECT id, max_watts, plant_wh, total_wh, max_total_wh, plant_max_watts, plant_max_total_wh FROM ${table} WHERE id = ANY($1)`,
     [ids],
   );
   return Object.fromEntries(
-    result.rows.map((row) => [row.id, { maxWatts: row.max_watts, plantWh: row.plant_wh, totalWh: row.total_wh }]),
+    result.rows.map((row) => [
+      row.id,
+      {
+        maxWatts: row.max_watts,
+        plantWh: row.plant_wh,
+        totalWh: row.total_wh,
+        maxTotalWh: row.max_total_wh,
+        plantMaxWatts: row.plant_max_watts,
+        plantMaxTotalWh: row.plant_max_total_wh,
+      },
+    ]),
   );
 }
 
 async function computeMpt(pool: Pool, mainChannels: MainChannel[], type: ProfileType, id: number): Promise<Mpt | null> {
   if (type === "dailyCurve") {
-    const r = await pool.query("SELECT points FROM power_curves WHERE id = $1", [id]);
+    const r = await pool.query("SELECT step_minutes, points FROM power_curves WHERE id = $1", [id]);
     if (!r.rows[0]) return null;
-    return computeDailyCurveMpt(r.rows[0]);
+    return computeDailyCurveMpt(r.rows[0], mainChannels);
   }
   if (type === "lightProfile") {
     const r = await pool.query("SELECT base_power_watts, channel_spectrum FROM light_templates WHERE id = $1", [id]);
@@ -322,12 +496,10 @@ function uniqueTemplateIds(periods: ContainerPeriod[], type: ContainerPeriod["ty
 
 async function storeMpt(pool: Pool, type: ProfileType, id: number, mpt: Mpt): Promise<void> {
   const table = TABLE_BY_TYPE[type];
-  await pool.query(`UPDATE ${table} SET max_watts = $1, plant_wh = $2, total_wh = $3 WHERE id = $4`, [
-    mpt.maxWatts,
-    mpt.plantWh,
-    mpt.totalWh,
-    id,
-  ]);
+  await pool.query(
+    `UPDATE ${table} SET max_watts = $1, plant_wh = $2, total_wh = $3, max_total_wh = $4, plant_max_watts = $5, plant_max_total_wh = $6 WHERE id = $7`,
+    [mpt.maxWatts, mpt.plantWh, mpt.totalWh, mpt.maxTotalWh, mpt.plantMaxWatts, mpt.plantMaxTotalWh, id],
+  );
 }
 
 // Every level that can hold a period referencing `type`/`id` - walked

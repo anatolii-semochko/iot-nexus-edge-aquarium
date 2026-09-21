@@ -53,6 +53,16 @@ const channelRangeStyle = (color, percent) => ({
 // work and (b) visibly jittered the untouched sliders under fast
 // dragging (reported live) - a plain `array[i] = x` on a Watts array
 // has no such failure mode, there is no round-trip to drift.
+// "common/plant" cell formatting (AGENTS_TO_DO.md 2026-09-19 - "Total"
+// already split common/plant on Wh, but a Plant-heavy setup had no way
+// to see its own Plant-only Power/Max Total, only its own Total split).
+const formatSplit = (common, plant, hasPlantChannels, unit, digits) =>
+  common == null
+    ? '-'
+    : hasPlantChannels && plant != null
+      ? `${common.toFixed(digits)}${unit}/${plant.toFixed(digits)}${unit}`
+      : `${common.toFixed(digits)}${unit}`
+
 const channelWattsFromRow = (t, mainChannels) =>
   mainChannels.map((_, i) => ((t.channel_spectrum?.[i] ?? 0) / 100) * t.base_power_watts)
 
@@ -94,6 +104,7 @@ const draftFromRow = (t, mainChannels) => ({
 // setup), not stored per-profile - a profile only owns the numbers.
 const AquariumLightControlTemplatesTab = ({ process }) => {
   const mainChannels = process.config.mainChannels ?? []
+  const hasPlantChannels = mainChannels.some((c) => c.enabled && c.isPlant)
   const [templates, setTemplates] = useState(null)
   const [programs, setPrograms] = useState(null)
   const [error, setError] = useState(null)
@@ -424,6 +435,8 @@ const AquariumLightControlTemplatesTab = ({ process }) => {
             <CTableHeaderCell>Description</CTableHeaderCell>
             <CTableHeaderCell>Preview</CTableHeaderCell>
             <CTableHeaderCell>Power</CTableHeaderCell>
+            <CTableHeaderCell>Total</CTableHeaderCell>
+            <CTableHeaderCell>Max Total</CTableHeaderCell>
             <CTableHeaderCell className="text-end">
               <CButton size="sm" variant="outline" color="secondary" disabled={creating} onClick={startNew}>
                 Create
@@ -435,12 +448,12 @@ const AquariumLightControlTemplatesTab = ({ process }) => {
           {creating && (
             <React.Fragment key="new">
               <CTableRow active>
-                <CTableDataCell colSpan={6} className="text-body-secondary small border-bottom-0">
+                <CTableDataCell colSpan={8} className="text-body-secondary small border-bottom-0">
                   New profile
                 </CTableDataCell>
               </CTableRow>
               <CTableRow>
-                <CTableDataCell colSpan={6} className="p-0">
+                <CTableDataCell colSpan={8} className="p-0">
                   {renderEditor('new')}
                 </CTableDataCell>
               </CTableRow>
@@ -464,7 +477,15 @@ const AquariumLightControlTemplatesTab = ({ process }) => {
                 <CTableDataCell className={noBorderWhenExpanded}>
                   <AquariumLightProfilePreview channelWatts={channelWattsFromRow(t, mainChannels)} mainChannels={mainChannels} />
                 </CTableDataCell>
-                <CTableDataCell className={noBorderWhenExpanded}>{t.base_power_watts.toFixed(1)}W</CTableDataCell>
+                <CTableDataCell className={noBorderWhenExpanded}>
+                  {formatSplit(t.base_power_watts, t.plant_max_watts, hasPlantChannels, 'W', 1)}
+                </CTableDataCell>
+                <CTableDataCell className={noBorderWhenExpanded}>
+                  {formatSplit(t.total_wh, t.plant_wh, hasPlantChannels, 'Wh', 0)}
+                </CTableDataCell>
+                <CTableDataCell className={noBorderWhenExpanded}>
+                  {formatSplit(t.max_total_wh, t.plant_max_total_wh, hasPlantChannels, 'Wh', 0)}
+                </CTableDataCell>
                 <CTableDataCell className={`text-end ${noBorderWhenExpanded ?? ''}`}>
                   <div className="d-flex justify-content-end gap-1">
                     <DefaultToggle active={t.is_default} disabled={busyId === t.id} onClick={() => setDefault(t.id)} />
@@ -480,7 +501,7 @@ const AquariumLightControlTemplatesTab = ({ process }) => {
               </CTableRow>
               {isExpanded(t.id) && (
                 <CTableRow>
-                  <CTableDataCell colSpan={6} className="p-0">
+                  <CTableDataCell colSpan={8} className="p-0">
                     {renderEditor(t.id)}
                   </CTableDataCell>
                 </CTableRow>

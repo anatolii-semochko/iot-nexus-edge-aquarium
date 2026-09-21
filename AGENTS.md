@@ -4244,3 +4244,606 @@ diagram" (2026-09-15).** Two asks in one message.
    back to the original `lightProfile`/"Sunrise" afterward via the same
    UI controls, confirmed via a fresh screenshot that Max/Plant (35.0W/
    148Wh) and Total (8.4W) matched the pre-test values exactly.
+
+**Split the shared chart into two independent-height blocks: curve and
+band (2026-09-19).** `AquariumProfileChart`'s own band+curve used to
+share one fixed total height (`CHART_TOTAL_HEIGHT`, then 196), split
+proportionally - band got ~24%+2%gap, curve got the rest, ONLY when a
+band existed at all. That meant a band-less chart (Day Curves, Week/
+Month/Year Profiles) got a visibly taller curve than a banded one (Day
+Profiles, Control tab), since the banded ones gave up part of the same
+196px to the band - user's own words: "вони розділені процентним
+відношенням по висоті... [зроби] одною висотою (в константі)".
+
+Replaced with two genuinely separate `<svg>` elements stacked in the
+same wrapper `<div>`, each its own fixed-height constant:
+`CURVE_HEIGHT = 196` (unchanged value, now used by every consumer
+unconditionally - the value that was already the band-less default, so
+Day Curves/Week/Month/Year Profiles render byte-identical to before)
+and `BAND_HEIGHT = 47` (its own constant, close to the old ~24%-of-196
+proportional value, no longer computed as a fraction of anything).
+`curveTop`/`curveHeight`/`bandGap` are gone entirely rather than kept
+as vestigial always-zero variables - every internal Y coordinate that
+used to be offset by `curveTop` is just `0` now, since the curve's own
+`<svg>` starts fresh at its own top; the "gap" between band and curve
+doesn't need to exist as internal spacing anymore since they're two
+already-separate elements meeting at a literal `border-bottom` on the
+band `<svg>` (the "invisible seam... just a border" the user asked
+for). The band `<svg>` only renders at all when `cellColor` is passed
+(`hasBand`), same as before - a curve-only consumer gets no second
+element, not an empty one.
+
+`hoveredIndex`'s own yellow period highlight and the `nowUnit` yellow
+marker line used to be one shape each, spanning band+curve because
+they lived in one shared canvas - now genuinely two separate elements,
+so both needed their own copy in each `<svg>` for the visual effect (a
+highlight/line reading as one continuous shape through the whole
+chart) to survive the split unchanged ("жовтою заливкою при
+наведенні... продублювати в обох графіках"). Factored into two small
+render-helper closures (`hoverHighlight(blockHeight)`/
+`nowLine(blockHeight)`) taking just the caller's own block height,
+called once per `<svg>` rather than duplicating the JSX twice.
+
+Editor mode (`mode="editor"`, Day Curves' own always-on mode) needed
+one real logic change, not just a coordinate offset removal:
+`wattsFromClientY`'s `rect = svgRef.current.getBoundingClientRect()`
+now measures the CURVE svg specifically (the band, if any, is a
+separate element `svgRef` was never attached to) - its own `rect.top`
+is already the curve's local y=0, so the clamp bounds simplified from
+`(curveTop, plotHeight)` to `(0, plotHeight)` and the denominator from
+`curveHeight` to `plotHeight` (identical value now, but named for what
+it actually is post-split).
+
+`CHART_TOTAL_HEIGHT` was renamed `CURVE_HEIGHT` in the module's own
+named export (`export { hexToRgb, CURVE_HEIGHT, BAND_HEIGHT }`) -
+confirmed via grep first that no consumer across the plugin ever
+imported it (all 6 tabs only import the default export), so the rename
+carried zero risk to anything outside this one file.
+
+Live-verified across every consumer with zero prop-API changes needed
+(pure internal restructure): Control tab's banded diagram shows a
+crisp border exactly at the band/curve seam (zoomed screenshot
+confirmed the pixel row); hovering a Day Profile's own period row
+lights up the SAME period in both the band strip and the curve below
+it simultaneously; Day Curves (no band, editor mode always on) still
+drags correctly - a clean single-cell spike appeared exactly where
+dragged, Total recalculated live, reverted via Cancel and confirmed
+via a fresh `GET /power-curves` that nothing was actually persisted;
+Month/Week Profiles' own band-less big charts render unchanged at the
+same full `CURVE_HEIGHT`.
+
+**Two bugs from the split above, one root cause (2026-09-20).** User's
+own reports right after using the split charts: (1) the yellow hover-
+highlight in the band and curve diverged rightward across the day
+axis instead of lining up, (2) the band/curve seam read visibly
+lighter than the curve's own other divider lines. Both traced to the
+same line: the seam had been implemented as a CSS `border-bottom` on
+the band `<svg>`, not the SVG `<line>` the original single-canvas
+divider always was. Under the app-wide `* { box-sizing: border-box }`
+reset, a CSS border shrinks the element's own rendered content area
+without shrinking `viewBox` - throwing off the 1-viewBox-unit = 1-CSS-
+pixel mapping every coordinate in this component depends on, band-only,
+by an amount that grows toward the right edge (exactly the divergence
+reported) - and a solid CSS border has no `strokeOpacity` to match the
+curve's own 0.3-opacity grid lines, reading solid/lighter by
+comparison. `AquariumPowerCurvePreview.jsx` already hit this exact bug
+class once (its own doc comment: "user found this by toggling the
+[border-box] reset in devtools and watching the gap disappear") -
+same fix here: replaced the CSS border with a real `<line>` at
+`y={BAND_HEIGHT}`, same `stroke`/`strokeWidth={pxPerUnit}`/
+`strokeOpacity={0.3}` as every other divider in the curve below it,
+and added `boxSizing: 'content-box'` to both `<svg>`s defensively (the
+same precedent) even though neither carries a border going forward.
+Live-verified: zoomed on the hover-highlight's own right edge (21:00-
+22:30 period, the far end of the day - worst case for a growing
+divergence) and confirmed band/curve highlight edges land on the exact
+same pixel column; the seam now visually matches the curve's own other
+grid lines.
+
+**Smooth/Raw indicators + "Max Total Wh" safety ceiling (2026-09-19).**
+Three requests bundled into one round: a read-only Smooth/Raw badge in
+more places (no new logic - `calc_method` already existed), a new
+per-profile "Max Total Wh" computed/cascaded value shown alongside the
+existing MPT triple, and Control tab behavior for when the active
+template can't reach the current WHDAY.
+
+*Smooth/Raw indicator* - a plain `CBadge` (`info` for `smooth`,
+`secondary` for `raw`) reading each row's own already-existing
+`calc_method`, added to: Control tab (right after Template), and each
+of the 5 list tables (Year/Month/Week/Day Profiles, Day Curves) right
+after Preview. `lightProfile` (Spectrum Profiles) has no `calc_method`
+column at all (constant, not a curve) - Control tab's own badge slot
+renders `-` for that type, and Spectrum Profiles' own table gets no
+Smooth/Raw column.
+
+*"Max Total Wh"* - migrations/018_add_max_total_wh.sql adds a nullable
+`max_total_wh real` to all 6 profile tables, computed/cascaded by
+`mpt.ts` using the exact same bottom-up two-phase convention as the
+existing Max/Plant/Total triple (`Mpt` interface gained a 4th field;
+`recalcAndCascade`/`storeMpt`/`loadMptById` all extended in lockstep -
+no separate parallel mechanism). Semantics: the largest WHDAY a
+profile could absorb via UNIFORM scaling before any one enabled
+channel would clip against its own `maxPowerWatts` and distort the
+relative spectrum - i.e. the same hardware clamp `process.ts`'s own
+AUTO/MANUAL branches already silently apply per channel
+(`Math.min(targetW, channel.maxPowerWatts)`), solved in reverse for
+"how far can the whole profile scale up together". Three genuinely
+different computations depending on the level (`AGENTS_TO_DO.md`
+2026-09-19's own words: "рахуємо незалежно, чи є спектральний
+темплейт, чи немає, просто інший розрахунок"):
+- `lightProfile`/`dailyProfile` - both have a real per-channel
+  spectrum, so the binding constraint is whichever (channel, minute)
+  sits closest to its own `maxPowerWatts` ceiling: minimum of
+  `channel.maxPowerWatts / channelWatts` across every enabled channel
+  (and, for `dailyProfile`, every minute of the curve) with nonzero
+  watts. `lightProfile` is a constant profile, so this is one ratio,
+  not a per-minute scan.
+- `dailyCurve` - no channel/spectrum data exists at this level at all,
+  so the ceiling instead comes from the process's own AGGREGATE
+  channel-max ceiling (sum of every enabled channel's own
+  `maxPowerWatts`) against the curve's own raw peak Watts - `mpt.ts`'s
+  `computeDailyCurveMpt` gained a `mainChannels` parameter it never
+  needed before, and now also computes the curve's own raw Wh
+  (Watts x hours summed, matching the UI's own pre-existing
+  `computeTotalWh`) purely as an internal step - `totalWh` itself
+  stays `null` at this level as before (no Plant-aware breakdown
+  exists here), only `maxTotalWh` is new.
+- `weeklyProfile`/`monthlyProfile`/`yearlyProfile` - `aggregateMpt`
+  gained a 4th reduction alongside the existing max/day-weighted-
+  average ones: a plain MINIMUM across children's own `maxTotalWh`
+  (nulls skipped, not treated as 0), NOT a day-weighted average like
+  Plant/Total. WHDAY is one persistent process-config dial, not reset
+  per day (`AGENTS.md` section on WHDAY, above) - so a container is
+  only ever as safe as its single tightest child, no matter how many
+  days the rest of the container spans.
+
+Formula verified by hand against live API responses (not just eyeball-
+plausible): `light_templates` "Blue Sky" (50W, spectrum
+`[40,40,40,10,5,10,70,0]`, Blue channel capped at 15W) - Blue draws
+35W at 70%, the tightest channel (ratio 15/35 ≈ 0.4286), native
+`total_wh` 2100 → expected `max_total_wh` 900, API returned exactly
+900 after a PATCH-triggered recompute. `power_curves` "Default"
+(93.5W peak, no spectrum) - aggregate channel ceiling 110W, ratio
+110/93.5 ≈ 1.1765 → API returned 581.32. Cascade-to-parent and the
+MIN-aggregation were both confirmed live too: the Day Profile
+"Regular" (references Blue Sky) picked up a reduced `max_total_wh`
+after Blue Sky's own recompute; a Week Profile referencing several Day
+Profiles (only some already recomputed post-migration, the rest still
+`null`) correctly took the MIN of only the non-null ones rather than
+treating the unset ones as a binding zero.
+
+*Display* - Control tab's "Max/Plant" became "Max/Plant/Total" (third
+value is `max_total_wh`, labeled "Total" for brevity in the compact
+triple, each of the three values carries a `title` tooltip spelling
+out what it actually means); the 5 list tables gained a "Max Total"
+column right after their own existing "Total"; Spectrum Profiles
+(which previously had neither) gained both a new "Total" and "Max
+Total" column, both after "Power".
+
+*Control tab over-budget behavior* - when the active template's own
+`max_total_wh` is less than the current WHDAY: the Total/Day input is
+deliberately left enabled (the user's own target value stays visible
+and editable, the hardware clamp already prevents any actual harm) but
+gets a color-changing CSS blink (a local `aq-overbudget-blink` class/
+keyframes scoped to this one component, not the header's own opacity-
+only `wem-blink-ring` - a real color change reads as "this value is
+wrong", not just "this is live"); a `CAlert` appears below the diagram
+explaining which template/value is the actual ceiling - deliberately
+`color="warning"`, not `"danger"` (the user's own words: "пояснити
+користувачу м'яко"/"explain to the user gently" - this is a soft
+constraint notice, not a data error).
+
+Live-verified end to end in the browser after rebuilding `api`+`ui`
+and applying migration 018 via `migrate-extra`: Control tab with Day
+Profile "Default" active and WHDAY=600 showed the "Smooth" badge,
+"93.5W/96Wh/167Wh", a red-blinking Total/Day input, and a warning
+`CAlert` reading "The selected template can't reach a Total/Day of
+600Wh - its own maximum is 167Wh before the spectrum would shift.
+Choose a different template, or lower the Total/Day target." Also
+checked Day Profiles/Day Curves/Week Profiles/Month Profiles/Spectrum
+Profiles tables - every new column matched the API's own values
+exactly (cross-checked via direct `curl`).
+
+**Polish round + a page-width bug traced into CORE (2026-09-19).**
+Six items, two of them ("Total 494Wh vs Max Total 89Wh looks wrong",
+"Control tab's lines don't match the Day Profile") turned out to be
+correct-by-construction rather than bugs - documented here so the next
+person (or session) doesn't re-litigate the same math:
+
+- The "Default" Day Profile assigns Light Profile "Moonlight" (spectrum
+  88.89% on the Blue channel, capped at 15W) to the period 0:00-8:45,
+  which happens to cover its own curve's actual peak (93.5W at 8:00).
+  At that minute Blue alone would need ~83W - the single tightest
+  (channel, minute) all day (ratio 15/83≈0.18), which is exactly what
+  `max_total_wh`'s own formula is defined to surface (item 5 from the
+  prior round's own worked example - "короткочасний максимум... не
+  можемо піднімати наш total"). Verified the exact number (89.18) by
+  hand against the raw curve/spectrum data independently of the code.
+- Control tab's red/green lines are `/dmctw`'s own real, WHDAY-scaled,
+  per-channel-clamped output (by design - AGENTS_TO_DO.md 2026-09-15's
+  own spec for this diagram), not a copy of the reference curve shape
+  Day Profiles' own preview shows. Confirmed live: at WHDAY=50 (within
+  the template's own 89Wh ceiling) the rendered shape's own proportions
+  matched the native curve exactly (checked two sampled minutes' own
+  ratio, 8:00 vs 17:15, 1.73:1 both places); only at WHDAY=600 (6.7x
+  over budget) do per-channel clamps distort relative peak heights -
+  a real consequence of hardware clamping, not a rendering bug, and the
+  exact scenario item 7's own warning banner already exists to explain.
+  Not the same bug as 2026-09-15's ProgramsTab fix (that one summed
+  weighted channel Watts instead of using the curve's own raw value for
+  a REFERENCE line; Control tab's line is deliberately the real,
+  clamp-affected value).
+
+The other four were real, smaller UI items:
+- "Smooth/Raw" column header shortened to "Smooth" everywhere (Control
+  tab + the 5 list tables) - `calc_method`'s own two values were never
+  ambiguous once there's a colored badge either way.
+- Day Curves (the only one of the 6 profile tables with its own
+  `step_minutes`) gained a "Step" column right after "Smooth".
+- Month Profiles' own "Periods" column was a full comma-joined summary
+  (`1: Regular grow, 2: Fast grow, ...`) - now just `m.periods.length`,
+  full detail moved to the cell's own `title` tooltip instead of being
+  removed outright.
+- A real page-width bug, traced to `nexus-edge` CORE (not this
+  project): `ProcessesTable.jsx`'s own expanded-row cell had no width
+  ceiling on whatever Panel it renders, so this project's own widened
+  Month/Year Profiles tables (10 columns after this week's "Max Total"
+  work) could inflate the whole Processes page - identical root cause
+  to this file's own "Power Curves polish: Editor width/scroll fix"
+  (2026-09-04) entry above, just one level further out (CORE's own
+  table, not this project's). Fixed in `nexus-edge`'s own AGENTS.md
+  (section 78) and repo, not here - see that entry for the full
+  writeup; only noted here because the SYMPTOM was reported against
+  this project's own Month Profiles tab.
+
+Rebuilt `ui` (bundles both repos' source via `additional_contexts`)
+after each of the two rounds of changes above. Live-verified all four
+UI items in the browser (Control tab, Day Curves, Month Profiles, Week
+Profiles) and the CORE fix via a before/after `body.scrollWidth`
+check (see `nexus-edge` AGENTS.md section 78 for the numbers).
+
+Committed separately in both repositories (this one and `nexus-edge`),
+neither pushed.
+
+**"Common vs Plant" split for Max and Max Total (2026-09-19).** User's
+own realization after living with the previous two rounds' Max/Total/
+Max Total additions: `total_wh`/`plant_wh` (native energy, Wh/day)
+were already split common-vs-Plant since migration 013, but `max_watts`
+and `max_total_wh` never were - a Plant-heavy setup could see its own
+overall peak/ceiling but never its own Plant-only peak/ceiling
+specifically, "ми губимося" (we lose track).
+
+*Backend* - migrations/019_add_plant_max_columns.sql adds
+`plant_max_watts`/`plant_max_total_wh` (nullable, same "computed and
+cascaded on save" idiom as every MPT column before it) to all 6
+profile tables. `mpt.ts`'s `Mpt` interface gained both fields:
+- `plantMaxWatts` mirrors `maxWatts` but for Plant-flagged channels
+  alone - a constant profile's own single instantaneous value
+  (`maxWatts * plantSpectrum/100`) for `lightProfile`, or a running
+  max of per-minute Plant-channel-watts-sum for `dailyProfile`
+  (tracked in the SAME per-minute loop that already computes
+  `plantWh`/`scaleHeadroom`, no second pass). `dailyCurve` has no
+  spectrum awareness at all, so it stays `null` (matches `plantWh`'s
+  own existing convention there). Aggregates the same way as
+  `maxWatts` (plain MAX across children).
+- `plantMaxTotalWh` is NOT an independently-solved ceiling - WHDAY is
+  one single global dial, there's no separate "Plant-only" scale
+  factor to compute - so this is just the SAME `scaleHeadroom` ratio
+  `maxTotalWh` already uses, applied to `plantWh` instead of `totalWh`
+  (`plantWh * scaleHeadroom`). Aggregates like `maxTotalWh` (MIN across
+  children, not a weighted average - same "WHDAY isn't reset per day"
+  reasoning).
+
+Verified independently by hand for "Blue Sky" (87.5W,
+`[22.857,40,22.857,5.714,2.857,5.714,40,0]`% spectrum, only channel 0
+- Plant 1, 25W cap - is Plant-flagged and enabled): plant channel watts
+= 87.5*0.22857 = 20.0W exactly, matching the API's own
+`plant_max_watts: 20`; `plantWh` (480) * `scaleHeadroom` (0.42857, the
+same Blue-channel constraint `max_total_wh` already used) = 205.71,
+matching `plant_max_total_wh: 205.71428` exactly.
+
+*Tables* (5 list tables + Spectrum Profiles) - the standalone "Plant"
+column is gone; Max/Total/Max Total cells now show `common/plant` when
+the process has an enabled Plant channel AND the row's own plant value
+isn't `null` (Day Curves' own plant fields are always `null` - no
+spectrum awareness at that level - so its own cells fall back to a
+single value automatically, no special-casing needed). A tiny
+`formatSplit(common, plant, hasPlantChannels, unit, digits)` helper is
+duplicated per file (this plugin's own established "self-contained
+widget" convention - every list tab already duplicates its own small
+render helpers rather than sharing an import).
+
+*Control tab* - the old "Max/Plant/Total" triple (added two rounds
+ago) is gone, replaced by a genuinely different value: confirmed
+directly with the user (AskUserQuestion) that "Max" here should be the
+LIVE peak Watts today - i.e. read straight off the already-fetched
+`/dmctw` rows (WHDAY-scaled AND hardware-clamped), not the static
+per-template ceiling the tables show. `liveMax` (`useMemo`, derived
+from the existing `dayCells`) is just `Math.max` over the day's own
+`totalW`/`plantW` arrays - no new fetch, no backend change needed here
+at all. Shows as a single "Max" stat when the process has no Plant
+channel, or "Max Plant"/"Max Common" side by side when it does. The
+old `computeMaxPlant()`/`maxPlant` (native, unscaled Max/Plant/
+maxTotalWh) stays exactly as it was - it's still the thing the over-
+budget blink/warning check (`overBudget = whDay > maxPlant.maxTotalWh`)
+reads, just no longer rendered as its own header value.
+
+Verified live: `liveMax` (11.6W Plant / 31.4W Common at the process's
+own current WHDAY=200) matched a fully independent Python recompute
+from raw `/dmctw` JSON to the third decimal. Existing rows not yet
+re-saved since migration 019 correctly show a single value (their own
+new `plant_max_watts`/`plant_max_total_wh` are still `null`, same
+"nullable until next save" convention as every prior MPT migration);
+already-cascaded rows (e.g. "Regular", touched earlier this session)
+show the full split immediately, and the split survives aggregation up
+through Week Profiles too (confirmed live).
+
+Rebuilt `api` (migration + row-type changes) then `ui` (table +
+Control tab changes) separately, live-verified each. Committed in
+`nexus-edge-aquarium` only this round (no CORE changes needed), not
+pushed.
+
+**Total was an idealized ceiling, not what actually gets delivered -
+`Total <= Max Total` wasn't structurally guaranteed (2026-09-19).**
+Live report right after the round above: "Total - кількість світла за
+день в темплейті" (Total = the amount of light per day, full stop) /
+"Total не може бути більшим за Max Total... або рівним, якщо в
+темплейті є макс пік = 100%" - a real invariant, not a preference. The
+previous rounds' own `totalWh`/`plantWh` were computed by summing each
+channel's *native, unclamped* Watts (`spectrum% * curvePower`, no
+`Math.min` against that channel's own `maxPowerWatts`) - if a channel's
+own native demand already exceeded its own cap at some (channel,
+minute), `totalWh` silently counted more energy than that channel
+could ever really deliver, while `maxTotalWh` (computed from the
+SAME clamp-aware `scaleHeadroom` ratio) came out lower - an idealized
+number compared against a realistic one, so the "ceiling" could read
+below the "current amount," backwards from how a ceiling should work.
+
+Fix: `totalWh`/`plantWh` (and the new `plantMaxWatts`) are now built
+from each channel's own Watts CLAMPED to its own `maxPowerWatts`
+first, in `computeLightProfileMpt`/`computeDailyProfileMpt` - this is
+the REAL deliverable energy at native scale, matching what
+`process.ts`'s own AUTO/MANUAL clamp would actually put out. Once
+`totalWh` is itself clamp-aware, `scaleHeadroom` (`cap / clampedWatts`)
+is ALGEBRAICALLY guaranteed >= 1 for every channel (a clamped channel
+has `clampedWatts === cap`, giving exactly 1; an unclamped one has
+`clampedWatts < cap`, giving > 1) - `maxTotalWh`/`plantMaxTotalWh`
+(`totalWh * scaleHeadroom`) can therefore never come out below their
+own native totalWh/plantWh again, satisfying the invariant by
+construction rather than by a floor/clamp bolted onto the OUTPUT.
+`computeDailyCurveMpt` got the same treatment against the process's
+own aggregate channel-max ceiling (clamp each curve point to that
+aggregate BEFORE integrating) for full consistency, even though this
+level's own ceiling is generous enough in practice that it was already
+reported as "looking correct."
+
+One place needed a SEPARATE fix: `AquariumLightControlProgramsTab.jsx`
+(Day Profiles) computes its own row-level `totalWh`/`plantWh`
+CLIENT-SIDE (`computeProgramMetrics`) instead of reading the server's
+already-fixed `total_wh`/`plant_wh` - deliberately so, since the same
+function also drives the still-unsaved draft editor's own live preview
+(AGENTS_TO_DO.md's own "Sum of every channel's own Watts... 'Total' now
+means the REAL commanded total" comment, 2026-09-15/2026-09-01), which
+has no saved row to read from yet. This client-side twin needed the
+identical clamp added by hand to stay consistent with its own server
+counterpart - caught live (the table showed a stale, still-unclamped
+Total next to an already-fixed Max Total from `mpt.ts`, the exact
+"ceiling below current" symptom this whole round exists to fix) before
+committing.
+
+Verified for three distinct cases, hand-checked and live in the
+browser: exact equality when a channel is precisely at its own cap
+("Default" 335.36/335.36, "Regular" 755.34/755.34 - Blue Sky's own
+Blue channel is the binding constraint in both), and a genuine `<`
+with real headroom otherwise ("Misty" 792/1508.57). Existing rows not
+yet re-saved since this fix correctly still show their own pre-fix
+value until their next save (e.g. "Fast grow" showed 1012/397 - stale
+- until resaved, then 1012.09/1012.09) - same "nullable/stale until
+next save" convention every MPT-column migration in this project has
+used from the start, not a new gap. Not addressed: a day-weighted
+AVERAGE of children's own totalWh isn't guaranteed to stay under a
+plain MINIMUM of their own maxTotalWh at the three container levels
+(weekly/monthly/yearly) in every possible mix of children - the
+leaf-level invariant doesn't automatically lift through those two
+different aggregation rules; flagged in `mpt.ts`'s own header comment,
+not fixed here since it wasn't what was reported.
+
+Rebuilt `api` then `ui`, live-verified. Committed in
+`nexus-edge-aquarium` only, not pushed.
+
+**The flagged gap above got flagged again, immediately, with a concrete
+repro (2026-09-19, fourth "Total <= Max Total" round) - fixed for
+real this time.** User audited Total/Max Total across all six tables
+with worked examples and caught two genuinely different things tangled
+together, which is exactly why "systematize, unify, fix" was the ask
+rather than another one-off patch:
+
+1. Day/Week/Year Profile rows showing EXACT EQUALITY (e.g. "Default"
+   335.36/335.36) with no channel visibly "at 100%" in the constituent
+   Spectrum Profile's own row - not a bug: the "Default" Day Profile
+   pairs the low-power "Moonlight" Light Profile (tiny own
+   `base_power_watts`) with the "Default" curve's own daytime peak: a
+   channel's REAL Watts at any moment is `spectrum% * CURVE power`, not
+   `spectrum% * that profile's OWN base_power_watts` - so a profile
+   that looks perfectly safe checked alone (as a bare `lightProfile`)
+   can still clip a channel once paired with a much higher-power curve
+   in a `dailyProfile`. This constraint is structurally invisible from
+   the Spectrum Profile's own row - confirmed by hand-recomputing
+   "Default"'s own tightest (channel, minute) independently of the
+   code, landing on the exact same 335.36. Week "Default" and Year
+   "Active Grow" merely propagated this one child unchanged - not
+   separate instances of anything.
+2. Month "April" showing genuine `Total > Max Total` (957.86 > 408.21,
+   the "flagged but not fixed" gap from the entry above) - this WAS
+   the real bug. Traced to its own single child, Week "Regular grow",
+   which mixes 7 different Day Profiles of very different tightness:
+   `totalWh` aggregated as a day-weighted AVERAGE across those 7 while
+   `maxTotalWh` aggregated as a plain MINIMUM - two rules that don't
+   compose. `aggregateMpt` now aggregates `totalWh`/`plantWh` the same
+   way `maxTotalWh`/`plantMaxTotalWh` already do (plain MIN, no day-
+   weighting) at all three container levels. This is provably safe for
+   ANY mix of children, not just the ones tested: every child `i`
+   already satisfies `total_i <= maxTotal_i` (the same invariant one
+   level down); let `j = argmin(maxTotal)`; then `min(total) <=
+   total_j <= maxTotal_j = min(maxTotal)` - unconditionally. Confirmed
+   live: resaving the 7 underlying Day Profiles (2 of them, "Tropic"/
+   "Sunny", were themselves stale from 2026-09-13, predating even last
+   round's leaf-level fix) brought Week "Regular grow" into compliance
+   (957.86/408.21 -> 187/436.33), which cascaded automatically into
+   Month "April" (957.86/408.21 -> 187/436.33) with no separate fix
+   needed there. Also found and fixed the same staleness in Month
+   "December" (own 3 mixed periods, another pre-existing stale row).
+
+No new code for case 1 (it was already correct); `aggregateMpt`'s own
+MIN-not-average change is the complete, structural fix for case 2 -
+covers every container row in the dataset, not just the one reported,
+since the proof holds for any child mix. A few more rows in the demo
+dataset are still stale from before ANY of today's rounds (e.g. Month
+"TEST", untouched since 2026-09-13) and will self-correct on their own
+next save, same as every prior MPT-column migration.
+
+Rebuilt `api` then `ui`, live-verified end to end across Month/Week/
+Day Profiles. Committed in `nexus-edge-aquarium` only, not pushed.
+
+**Control tab diagram shape mismatch, real root cause found (2026-09-19,
+fifth round on this feature area) - the user had reported this exact
+symptom twice before ("Total 494/Max Total 89Wh" round, then the
+six-table audit round) and both times it was dismissed as "just WHDAY
+clamping, not a bug" - wrong both times.** Selecting Day Profile
+"Default" in the Control tab rendered visibly jagged/angular red-green
+lines, while the same "Default" row's own diagram in the Day Profiles
+tab renders smooth, rounded bell-shaped humps for the identical curve.
+
+Root cause: two DIFFERENT smoothing pipelines were feeding
+`AquariumProfileChart.jsx`'s identical bezier-smoothing code with
+data at wildly different granularity. Every leaf tab (Day Curves/Day
+Profiles) feeds it one cell per RAW CURVE POINT (`cellUnits =
+curve.step_minutes`, e.g. every 15/30/60 minutes) - few, widely-spaced
+anchors, so the component's own quadratic-bezier-through-midpoints
+smoothing has real corners to round, producing the rounded bell shape.
+The Control tab instead fed it `dmctw.rows` - a dense 1440-per-minute
+grid, ALREADY piecewise-LINEAR (`sampleCurveAtMinute`'s own "smooth"
+mode is plain linear interpolation between the curve's raw
+breakpoints) - into the SAME bezier smoother. With anchors only 1
+minute apart, a bezier curve spanning 1-2 minutes can't undo a sharp
+turn that the earlier linear pass already baked in at the ORIGINAL,
+much-wider-spaced breakpoint; the visual result faithfully retraces
+the linear polyline's own sharp corners instead of the rounded shape
+the same curve gets everywhere else. Confirmed side by side with
+screenshots of both tabs before touching any code.
+
+Fix: `dmctw.ts`'s `computeDmctw()` now returns a SECOND representation
+alongside `rows` - `chartCells`/`chartCellUnits` (new `DmctwChartCell`
+type), built by a new `chartCellsFor()` helper directly from the
+already-resolved leaf shape (`ResolvedDay`), at that leaf's own native
+breakpoint granularity: a curve's own `points` (`cellUnits =
+curve.step_minutes`) for `flat`/`spectrum` kinds, or a single
+whole-day cell (`cellUnits = 1440`) for `constant` (a Light Profile
+selected directly - genuinely flat all day, no shape to distort).
+Values are WHDAY-scaled (`* whCoefficient`, same coefficient `rows`
+already uses) but deliberately left UNCLAMPED - mirroring the leaf
+tabs' own long-established convention (`AquariumLightControlProgramsTab.jsx`'s
+"totalW is the curve's own raw value... NOT a per-channel-weighted
+sum", 2026-09-15) of showing the intended shape rather than a
+hardware-clamped one. `rows` itself is untouched and stays the correct
+source for actual hardware output (`process.ts`'s AUTO branch) and for
+`liveMax`'s own real-achievable-clamped-peak numbers (Max Plant/Max
+Common) - those two needs are genuinely different from the diagram's
+own, which is why they now have two separate representations instead
+of one being stretched to serve both. `AquariumLightControlPanel.jsx`
+gained a `chartCells` memo (mapping `dmctw.chartCells` through the
+same `mixCellColor` the old `dayCells` used, for the band) and now
+passes `cellUnits={dmctw.chartCellUnits}`/`cells={chartCells}` to
+`AquariumProfileChart` instead of the old `cellUnits={1}`/`cells=
+{dayCells}` - `dayCells`/`liveMax` themselves are unchanged.
+
+Verified live for both requests in the original ask: (1) shape now
+matches Day Profiles tab's own "Default" diagram exactly (rounded
+three-hump bell curve, not jagged); (2) confirmed WHDAY-responsiveness
+by typing 200 into Total/Day - Max Plant 25.0W->11.6W, Max Common
+55.0W->31.4W, chart peak visibly shrank in lockstep, same rounded
+shape preserved; also confirmed for a Week Profile ("Default", which
+happens to resolve every weekday to the same underlying Day Profile) -
+identical numbers at the same WHDAY, and the diagram correctly
+switched to a staircase (`buildRawPaths`) since that particular
+resolved day's own `calc_method` is "raw", proving `chartCellsFor`
+correctly follows whichever leaf the container resolves to, not a
+fixed shape.
+
+**Item 3 - "why doesn't the peak touch exactly 100% when Total/Day is
+set to the template's own maximum" - analyzed, NOT fixed (a design
+tradeoff, not a bug), with a live-proven root cause going one level
+deeper than the user's own hypothesis.** The user suspected this was a
+PARENT/CONTAINER-aggregation problem (Week/Month/Year's own
+`max_total_wh` being a MIN across all children, not specifically
+today's own child). That effect is real (see the MIN-aggregation round
+above) but testing proved a MORE FUNDAMENTAL mismatch exists even for a
+bare LEAF Day Profile with no container involved at all: setting
+Total/Day to "Default"'s own reported `max_total_wh` (335Wh) produced
+Max Common = 49.5W, not the chart's own 55W ceiling (`maxPower`, the
+Y-axis 100% line) - a 90%, not 100%, fill. Repeating the identical test
+through a Week Profile that resolves to the same "Default" day for
+today produced the identical 49.5W - confirming the container-
+aggregation effect wasn't even the active cause in this particular
+case; the leaf-level mismatch alone fully explains the gap.
+
+Why: `scaleHeadroom` (the ratio `max_total_wh` is built from,
+`mpt.ts`) is defined as `min` over every (channel, minute) pair of
+`channel.maxPowerWatts / clampedWatts` - it finds the SINGLE tightest
+channel at its own tightest minute and scales the WHOLE DAY uniformly
+until THAT ONE channel just touches ITS OWN individual cap. The
+chart's Y-axis ceiling (`maxPower` in `AquariumLightControlPanel.jsx`)
+is the SUM of every enabled channel's own cap instead - a different
+number entirely. These two ceilings only coincide in the special case
+where the profile's own spectrum happens to drive EVERY channel to its
+own cap AT THE SAME MINUTE - not true for "Default" (its channels peak
+at different times/proportions per the curve+spectrum combination) and
+not generally true for any realistic multi-channel spectrum design.
+Setting WHDAY any higher than `max_total_wh` doesn't fix this either -
+it just starts clamping the tightest channel below what
+`whCoefficient` intended, at which point Max Common CAN reach the full
+55W (observed at WHDAY=450, well past 335) - but by then the shape
+itself is already distorted (over-budget), which is the state the
+warning banner exists to flag, not a state to target for "100%."
+
+Two genuinely different fixes exist, not layered - a choice between
+them, not a bug to close by picking one:
+1. Redefine the chart's Y-axis ceiling to be a LIVE "today's own peak
+   achievable Total" instead of the fixed system-wide `maxPower` sum -
+   would make the peak touch 100% by construction at the right WHDAY,
+   but directly contradicts `AquariumProfileChart.jsx`'s own deliberate
+   design choice ("Y axis: fixed system ceiling... never auto-scaled to
+   the data's own peak... comparing REAL levels between templates only
+   works if the ceiling never moves") - every other tab's own chart
+   would need the identical trade-off applied consistently, or Control
+   tab's diagram would stop being visually comparable to theirs (the
+   very thing this round's item 1 fix was about preserving).
+2. Leave `maxPower` as the fixed system ceiling and treat "100% fill"
+   as achievable only for profiles whose spectrum design happens to
+   balance every channel's own load simultaneously - not generally true,
+   and not something `mpt.ts`'s `max_total_wh` was ever designed to
+   guarantee (it guarantees per-channel safety, not aggregate-ceiling
+   attainment). For containers specifically, ALSO surface a second,
+   informational LIVE number - "today's own achievable ceiling" -
+   computed via the identical `scaleHeadroom` logic but restricted to
+   whichever single child `/dmctw` actually resolves for today, shown
+   alongside the container's own persisted (MIN-across-all-children,
+   day-agnostic) "Max Total" - would explain the CONTAINER-specific
+   layer of the gap without touching the persisted number's own safety
+   guarantee (WHDAY is one persistent slider, not reset per day, so the
+   persisted ceiling must stay the safe minimum across every child it
+   could ever apply to).
+
+Not implemented pending a decision - option 1 is a one-line
+`maxPower` change with a real regression risk to cross-template
+comparability; option 2 is additive (a new read-only number, no
+existing behavior changes) but doesn't make the peak touch 100% either,
+just explains why it doesn't for containers specifically. Left as
+documented analysis per the user's own request ("розпиши, що нам
+заважає це зробити і як це можна фіксати" - describe what's blocking
+this and how it could be fixed) rather than picking one unilaterally.
+
+Rebuilt `api` (no image rebuild needed - `plugins/` is a `:ro` bind
+mount into the api container, `docker restart` alone picks up `.ts`
+changes) then `ui`, live-verified end to end. Committed in
+`nexus-edge-aquarium` only, not pushed.

@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react'
 import {
   CAlert,
+  CBadge,
   CButton,
   CFormInput,
   CFormSelect,
@@ -60,6 +61,20 @@ const minuteToHHMM = (minute) => {
 }
 
 const roundToStep = (minute, step) => Math.round(minute / step) * step
+
+// "common/plant" cell formatting (AGENTS_TO_DO.md 2026-09-19 - "Total"
+// already split common/plant on Wh, but a Plant-heavy setup had no way
+// to see its own Plant-only Max/Max Total, only its own Total split) -
+// the plant half only ever shows when the process actually has a Plant
+// channel configured AND this specific row's own plant value is a real
+// number (e.g. always null for a bare Day Curve, which has no spectrum
+// awareness of its own).
+const formatSplit = (common, plant, hasPlantChannels, unit, digits) =>
+  common == null
+    ? '-'
+    : hasPlantChannels && plant != null
+      ? `${common.toFixed(digits)}${unit}/${plant.toFixed(digits)}${unit}`
+      : `${common.toFixed(digits)}${unit}`
 
 // Press-and-hold spinner behavior: a quick click steps once, holding
 // past HOLD_DELAY_MS auto-repeats every REPEAT_INTERVAL_MS until
@@ -301,6 +316,17 @@ const mixCellColor = (channelWatts, mainChannels) => {
 // restricted to `isPlant` channels - finally computable now that a
 // Program pairs a Power Curve with a real per-period Light Profile
 // (AGENTS_TO_DO.md's own long-deferred note, steps 3-4/5 entries).
+//
+// Each channel's own native Watts is clamped to its own `maxPowerWatts`
+// BEFORE being folded into totalWh/plantWh (AGENTS_TO_DO.md 2026-09-19,
+// "Total не може бути більшим за Max Total") - mirrors mpt.ts's own
+// `computeDailyProfileMpt`, which this client-side twin must stay
+// consistent with: the table row reads `p.max_total_wh` straight from
+// the server but recomputes `totalWh`/`plantWh` here (also needed for
+// the still-unsaved draft preview below, which has no server row to
+// read from yet) - an unclamped version here would show a native Total
+// the server's own already-clamped max_total_wh could come in under,
+// which is exactly the inconsistency this round fixed.
 const computeProgramMetrics = (periods, curve, mainChannels, profilesById) => {
   if (!curve) return { totalWh: 0, plantWh: 0 }
   const hours = curve.step_minutes / 60
@@ -310,8 +336,9 @@ const computeProgramMetrics = (periods, curve, mainChannels, profilesById) => {
     const period = periodAtMinute(periods, point.minute)
     const watts = channelWattsAtCell(period, profilesById, mainChannels, point.powerWatts)
     mainChannels.forEach((ch, i) => {
-      totalWh += watts[i] * hours
-      if (ch.isPlant) plantWh += watts[i] * hours
+      const clamped = ch.maxPowerWatts !== undefined ? Math.min(watts[i], ch.maxPowerWatts) : watts[i]
+      totalWh += clamped * hours
+      if (ch.isPlant) plantWh += clamped * hours
     })
   })
   return { totalWh, plantWh }
@@ -812,9 +839,10 @@ const AquariumLightControlProgramsTab = ({ process }) => {
             <CTableHeaderCell>Name</CTableHeaderCell>
             <CTableHeaderCell>Description</CTableHeaderCell>
             <CTableHeaderCell>Preview</CTableHeaderCell>
+            <CTableHeaderCell>Smooth</CTableHeaderCell>
             <CTableHeaderCell>Max</CTableHeaderCell>
-            <CTableHeaderCell>Plant</CTableHeaderCell>
             <CTableHeaderCell>Total</CTableHeaderCell>
+            <CTableHeaderCell>Max Total</CTableHeaderCell>
             <CTableHeaderCell className="text-end">
               <CButton size="sm" variant="outline" color="secondary" disabled={creating} onClick={startNew}>
                 Create
@@ -826,12 +854,12 @@ const AquariumLightControlProgramsTab = ({ process }) => {
           {creating && (
             <React.Fragment key="new">
               <CTableRow active>
-                <CTableDataCell colSpan={7} className="text-body-secondary small border-bottom-0">
+                <CTableDataCell colSpan={8} className="text-body-secondary small border-bottom-0">
                   New program
                 </CTableDataCell>
               </CTableRow>
               <CTableRow>
-                <CTableDataCell colSpan={7} className="p-0">
+                <CTableDataCell colSpan={8} className="p-0">
                   <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)' }}>{renderEditor('new')}</div>
                 </CTableDataCell>
               </CTableRow>
@@ -866,9 +894,20 @@ const AquariumLightControlProgramsTab = ({ process }) => {
                     maxPower={maxPower}
                   />
                 </CTableDataCell>
-                <CTableDataCell className={noBorderWhenExpanded}>{rowMax.toFixed(1)}W</CTableDataCell>
-                <CTableDataCell className={noBorderWhenExpanded}>{rowMetrics.plantWh.toFixed(0)}Wh</CTableDataCell>
-                <CTableDataCell className={noBorderWhenExpanded}>{rowMetrics.totalWh.toFixed(0)}Wh</CTableDataCell>
+                <CTableDataCell className={noBorderWhenExpanded}>
+                  <CBadge color={p.calc_method === 'smooth' ? 'info' : 'secondary'}>
+                    {p.calc_method === 'smooth' ? 'Smooth' : 'Raw'}
+                  </CBadge>
+                </CTableDataCell>
+                <CTableDataCell className={noBorderWhenExpanded}>
+                  {formatSplit(rowMax, p.plant_max_watts, hasPlantChannels, 'W', 1)}
+                </CTableDataCell>
+                <CTableDataCell className={noBorderWhenExpanded}>
+                  {formatSplit(rowMetrics.totalWh, rowMetrics.plantWh, hasPlantChannels, 'Wh', 0)}
+                </CTableDataCell>
+                <CTableDataCell className={noBorderWhenExpanded}>
+                  {formatSplit(p.max_total_wh, p.plant_max_total_wh, hasPlantChannels, 'Wh', 0)}
+                </CTableDataCell>
                 <CTableDataCell className={`text-end ${noBorderWhenExpanded ?? ''}`}>
                   <div className="d-flex justify-content-end gap-1">
                     <DefaultToggle active={p.is_active} disabled={busyId === p.id} onClick={() => setActive(p.id)} label="Active" />
@@ -884,7 +923,7 @@ const AquariumLightControlProgramsTab = ({ process }) => {
               </CTableRow>
               {isExpanded(p.id) && (
                 <CTableRow>
-                  <CTableDataCell colSpan={7} className="p-0">
+                  <CTableDataCell colSpan={8} className="p-0">
                     <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)' }}>{renderEditor(p.id)}</div>
                   </CTableDataCell>
                 </CTableRow>

@@ -56,6 +56,34 @@ export interface DmctwRow {
   channelWatts: number[];
 }
 
+/** One point of the Control tab's own diagram, at the resolved leaf's
+ * NATIVE granularity (a curve's own breakpoints for flat/spectrum, a
+ * single whole-day point for constant) rather than `rows`' fixed 1440-
+ * per-minute grid - see `DmctwResult.chartCells`' own comment for why
+ * this second, coarser representation exists at all. */
+export interface DmctwChartCell {
+  /** 0-1439 - a curve breakpoint's own `minute` for flat/spectrum,
+   * always 0 for constant's single whole-day cell. */
+  minute: number;
+  /** The resolved shape's own value at this point, WHDAY-scaled but
+   * deliberately UNCLAMPED - same "shape reference, not a hardware
+   * promise" convention Day Curves'/Day Profiles' own tabs already use
+   * for their red line (AGENTS_TO_DO.md 2026-09-15 - "червона лінія
+   * не відповідає Day Curves Viewer": the raw curve/period value, not
+   * a per-channel-clamped-and-summed one, which would distort the
+   * shape whenever a channel clamps or a spectrum doesn't sum to
+   * 100%). */
+  totalW: number;
+  /** Plant channels' own share of the (unclamped) per-channel
+   * distribution at this point - genuinely per-channel, unlike
+   * `totalW`, matching the leaf tabs' own `plantW` convention. */
+  plantW: number;
+  /** Full per-channel distribution, unclamped, WHDAY-scaled - for the
+   * band's own `mixCellColor`, same inputs the leaf tabs already feed
+   * it themselves. */
+  channelWatts: number[];
+}
+
 export interface DmctwResult {
   rows: DmctwRow[];
   /** Whether `activeProfileType`/`activeProfileId` resolved to real
@@ -76,6 +104,30 @@ export interface DmctwResult {
    * baked into every `channelWatts` value in `rows` - exposed
    * separately only for visibility/debugging. */
   whCoefficient: number;
+  /** The Control tab's own diagram data (AGENTS_TO_DO.md 2026-09-19,
+   * "графік кривої не відповідає тому, який є візуалізований в Day
+   * Profiles Tab. Лінії поломані.") - `rows` is a dense, HARDWARE-
+   * clamped 1440-per-minute grid, exactly right for driving actual
+   * channels but WRONG for the diagram: feeding that many already-
+   * piecewise-LINEAR points (linear interpolation IS what "smooth"
+   * `sampleCurveAtMinute` does between a curve's own sparse
+   * breakpoints) into `AquariumProfileChart`'s own bezier smoothing
+   * can't reproduce the rounded shape that same smoothing produces
+   * when fed the curve's own FEW, WIDELY-SPACED breakpoints directly
+   * (what every leaf tab - Day Curves/Day Profiles - actually does) -
+   * the corners baked in by the earlier linear pass are too sharp for
+   * a 1-2-minute-wide bezier segment to round back out. `chartCells`
+   * is the fix: the same resolved shape, sampled at the LEAF's own
+   * native breakpoint granularity (`chartCellUnits`) and left
+   * UNCLAMPED, so feeding it into the identical chart component
+   * reproduces the identical shape the active template's own tab
+   * shows - `rows` stays as the separate, correct source for hardware
+   * output and for `liveMax`'s own real-achievable-peak calculation. */
+  chartCells: DmctwChartCell[];
+  /** Cell width (minutes) for `chartCells` - a curve's own
+   * `step_minutes` for flat/spectrum, `1440` (one flat cell spanning
+   * the whole day) for constant. */
+  chartCellUnits: number;
 }
 
 const WEEKDAYS = ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"] as const;
@@ -91,7 +143,14 @@ function zeroResult(numChannels: number): DmctwResult {
   for (let minute = 0; minute < 1440; minute++) {
     rows.push({ minute, channelWatts: new Array(numChannels).fill(0) });
   }
-  return { rows, resolved: false, nativeTotalWh: 0, whCoefficient: 0 };
+  return {
+    rows,
+    resolved: false,
+    nativeTotalWh: 0,
+    whCoefficient: 0,
+    chartCells: [{ minute: 0, totalW: 0, plantW: 0, channelWatts: new Array(numChannels).fill(0) }],
+    chartCellUnits: 1440,
+  };
 }
 
 interface CurveData {
@@ -284,6 +343,36 @@ function constantDistribute(profile: LightProfileData, mainChannels: MainChannel
   return mainChannels.map((c, i) => (c.enabled ? ((profile.channel_spectrum?.[i] ?? 0) / 100) * profile.base_power_watts : 0));
 }
 
+// Builds `DmctwResult.chartCells` - see that field's own comment for
+// why it exists at all (a second, coarser representation of the same
+// resolved shape, matching the granularity/unclamped-value convention
+// the leaf tabs' own charts already use, so `AquariumProfileChart`'s
+// bezier smoothing reproduces the identical shape for either one).
+function chartCellsFor(
+  resolved: ResolvedDay,
+  mainChannels: MainChannel[],
+  whCoefficient: number,
+): { cells: DmctwChartCell[]; cellUnits: number } {
+  const plantShare = (channelWatts: number[]) =>
+    mainChannels.reduce((sum, c, i) => (c.isPlant ? sum + channelWatts[i] : sum), 0);
+
+  if (resolved.kind === "constant") {
+    const channelWatts = constantDistribute(resolved.profile, mainChannels).map((w) => w * whCoefficient);
+    const totalW = resolved.profile.base_power_watts * whCoefficient;
+    return { cellUnits: 1440, cells: [{ minute: 0, totalW, plantW: plantShare(channelWatts), channelWatts }] };
+  }
+
+  const cells = resolved.curve.points.map((point) => {
+    const channelWattsNative =
+      resolved.kind === "flat"
+        ? flatDistribute(point.powerWatts, mainChannels)
+        : spectrumDistribute(point.powerWatts, periodAtMinute(resolved.periods, point.minute), resolved.profilesById, mainChannels);
+    const channelWatts = channelWattsNative.map((w) => w * whCoefficient);
+    return { minute: point.minute, totalW: point.powerWatts * whCoefficient, plantW: plantShare(channelWatts), channelWatts };
+  });
+  return { cellUnits: resolved.curve.step_minutes, cells };
+}
+
 export async function computeDmctw(
   pool: Pool,
   mainChannels: MainChannel[],
@@ -334,5 +423,7 @@ export async function computeDmctw(
     }),
   }));
 
-  return { rows, resolved: true, nativeTotalWh, whCoefficient };
+  const { cells: chartCells, cellUnits: chartCellUnits } = chartCellsFor(resolved, mainChannels, whCoefficient);
+
+  return { rows, resolved: true, nativeTotalWh, whCoefficient, chartCells, chartCellUnits };
 }
