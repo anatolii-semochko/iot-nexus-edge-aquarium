@@ -47,12 +47,30 @@ import AquariumHierarchyPreview from './AquariumHierarchyPreview'
 // "common/plant" cell formatting (AGENTS_TO_DO.md 2026-09-19 - "Total"
 // already split common/plant on Wh, but a Plant-heavy setup had no way
 // to see its own Plant-only Max/Max Total, only its own Total split).
-const formatSplit = (common, plant, hasPlantChannels, unit, digits) =>
-  common == null
-    ? '-'
-    : hasPlantChannels && plant != null
-      ? `${common.toFixed(digits)}${unit}/${plant.toFixed(digits)}${unit}`
-      : `${common.toFixed(digits)}${unit}`
+// Item 1 (AGENTS_TO_DO.md 2026-09-20) - each value gets its OWN title,
+// not one combined title spanning both. No cursor override anywhere
+// here - `title` alone doesn't change it, and the user was explicit
+// this must stay the plain pointer/default cursor.
+const formatSplit = (common, plant, hasPlantChannels, unit, digits, commonTitle, plantTitle) => {
+  if (common == null) return '-'
+  const commonSpan = (
+    <span key="common" title={commonTitle}>
+      {common.toFixed(digits)}
+      {unit}
+    </span>
+  )
+  if (!hasPlantChannels || plant == null) return commonSpan
+  return (
+    <>
+      {commonSpan}
+      {'/'}
+      <span key="plant" title={plantTitle}>
+        {plant.toFixed(digits)}
+        {unit}
+      </span>
+    </>
+  )
+}
 
 const MONTH_DAYS = [31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31]
 const dayOfYear = (month, day) => {
@@ -68,6 +86,23 @@ const fromDayOfYear = (doy) => {
   }
   return { startMonth: 12, startDay: 31 }
 }
+
+// Item 2 (AGENTS_TO_DO.md 2026-09-20, retried) - all 12 REAL month
+// starts, not a flat interval. First attempt fed this straight into
+// `majorUnits` (labels+gridlines together) - that fixed the alignment
+// for THOSE 12 lines, but `minorCandidates=[1,5,10]` was still there
+// drawing its OWN flat-10-day-interval gridlines (plus a text label on
+// every one of THOSE, and every one of the 12 month lines too) -
+// neither the flat-10-day lines nor their labels have anything to do
+// with real months, so the result was both still-misaligned gray lines
+// (the 10-day ones) AND an unreadable wall of overlapping date labels.
+// Now: `majorUnits` stays the ORIGINAL sparse quarterly set (readable
+// labels, unchanged from before Round 9), `unlabeledUnits` carries all
+// 12 real month starts as plain tick marks (no label, no interval
+// arithmetic to drift), and `minorCandidates` is gone entirely - there
+// is no flat interval that means anything on a real calendar, so this
+// axis has none.
+const MONTH_START_UNITS = Array.from({ length: 12 }, (_, m) => dayOfYear(m + 1, 1) - 1)
 
 // One cell per day-of-year (0-365, `dayOfYear` is 1-based so this
 // subtracts 1) - same resolve-then-read-already-cascaded-MPT approach
@@ -94,6 +129,17 @@ const dayCells = (periods, dailyProfiles, weekProfiles, monthProfiles) => {
     }
   })
 }
+
+// Item 3 (AGENTS_TO_DO.md 2026-09-20) - period boundaries in the SAME
+// `unit` space `dayCells` above already uses (`dayOfYear - 1`,
+// 0-based), skipping the first period's own boundary - same "no
+// divider at the very start" convention `AquariumProfileChart`'s own
+// `periods` prop already follows.
+const periodStartUnits = (periods) =>
+  [...periods]
+    .sort((a, b) => dayOfYear(a.startMonth, a.startDay) - dayOfYear(b.startMonth, b.startDay))
+    .slice(1)
+    .map((p) => dayOfYear(p.startMonth, p.startDay) - 1)
 
 const emptyDraft = () => ({
   name: '',
@@ -159,6 +205,14 @@ const AquariumLightControlYearProfilesTab = ({ process }) => {
   const templateName = (type, id) => {
     if (id === null) return null
     return listForType(type)?.find((t) => t.id === id)?.name ?? null
+  }
+
+  // Item 1 (AGENTS_TO_DO.md 2026-09-20) - same lookup each period row's
+  // own `referencedConflict` ring already runs, reused for the footer's
+  // one-line summary.
+  const templateHasConflict = (type, id) => {
+    if (id === null) return false
+    return Boolean(listForType(type)?.find((t) => t.id === id)?.has_conflict)
   }
 
   const mmdd = (month, day) => `${String(month).padStart(2, '0')}/${String(day).padStart(2, '0')}`
@@ -237,12 +291,28 @@ const AquariumLightControlYearProfilesTab = ({ process }) => {
     return dayOfYear(last.startMonth, last.startDay) < 366
   }
 
+  // Fix (AGENTS_TO_DO.md 2026-09-20, "Періоди на графіку мають однакову
+  // ширину") - see Month Profiles' own identical fix for the full
+  // reasoning: a period's on-chart width is entirely decided by how far
+  // apart ITS OWN start and the NEXT period's start are (documented,
+  // intentional - AGENTS.md), so a flat `+1` default here meant picking
+  // Week/Month for a period's own `type` never had any visual effect
+  // unless the day number was ALSO hand-edited after adding the next
+  // period. `monthlyProfile` jumps to the 1st of the NEXT real calendar
+  // month (not a nominal +30) - this axis already has real month
+  // lengths available via `dayOfYear`, no reason to approximate.
+  const nextPeriodStart = (last) => {
+    if (last.type === 'weeklyProfile') return fromDayOfYear(dayOfYear(last.startMonth, last.startDay) + 7)
+    if (last.type === 'monthlyProfile') return { startMonth: last.startMonth === 12 ? 1 : last.startMonth + 1, startDay: 1 }
+    return fromDayOfYear(dayOfYear(last.startMonth, last.startDay) + 1)
+  }
   const addPeriod = (id) => {
     const draft = drafts[id]
     const last = draft.periods[draft.periods.length - 1]
     const lastDoy = dayOfYear(last.startMonth, last.startDay)
     if (lastDoy >= 366) return
-    const { startMonth, startDay } = fromDayOfYear(lastDoy + 1)
+    const proposed = nextPeriodStart(last)
+    const { startMonth, startDay } = dayOfYear(proposed.startMonth, proposed.startDay) > 366 ? fromDayOfYear(366) : proposed
     updateDraft(id, { periods: [...draft.periods, { startMonth, startDay, type: 'dailyProfile', templateId: null }] })
   }
 
@@ -290,6 +360,13 @@ const AquariumLightControlYearProfilesTab = ({ process }) => {
   const renderEditor = (id) => {
     const draft = drafts[id]
     if (!draft) return null
+    // Item 1 (AGENTS_TO_DO.md 2026-09-20) - the footer's own one-line
+    // conflict summary - which periods reference an already-conflicted
+    // template (inherited, same lookup each period row's own ring uses).
+    const conflictingPeriodLabels = draft.periods
+      .filter((p) => templateHasConflict(p.type, p.templateId))
+      .map((p) => mmdd(p.startMonth, p.startDay))
+      .join(', ')
     return (
       <div className="py-1 px-2">
         <div className="mb-2 d-flex gap-2">
@@ -340,152 +417,202 @@ const AquariumLightControlYearProfilesTab = ({ process }) => {
             return mmdd(startMonth, startDay)
           }}
           majorUnits={[0, dayOfYear(4, 1) - 1, dayOfYear(7, 1) - 1, dayOfYear(10, 1) - 1]}
-          minorCandidates={[1, 5, 10, 30]}
+          unlabeledUnits={MONTH_START_UNITS}
         />
 
-        <CTable responsive className="table-no-last-border mb-2">
-          <CTableHead>
-            <CTableRow>
-              <CTableHeaderCell style={{ width: 0 }}>mm/dd</CTableHeaderCell>
-              <CTableHeaderCell style={{ width: 0 }}>Type</CTableHeaderCell>
-              <CTableHeaderCell>Template</CTableHeaderCell>
-              <CTableHeaderCell className="text-end" style={{ width: 0 }} />
-            </CTableRow>
-          </CTableHead>
-          <CTableBody>
-            {draft.periods.map((p, i) => (
+        {(() => {
+          // Item 4 (AGENTS_TO_DO.md 2026-09-20) - same two-column split
+          // Day Profiles' own periods table already uses: `periods` plus
+          // one trailing "Add Period" slot are split column-major, column
+          // 1 gets the first `ceil((N+1)/2)` items (always real periods),
+          // column 2 gets the rest with Add Period landing as its own
+          // last item - no header row, same as Day Profiles' own two
+          // mini-tables.
+          const renderYearPeriodRow = (p, i) => {
+            // Item 6 (AGENTS_TO_DO.md 2026-09-20) - see Month Profiles'
+            // own identical fix: not the blanket `hover` prop on
+            // `<CTable>`, so the Add Period row (which never sets
+            // `hoveredPeriod`) never lights up. ДОДАТКОВО (2026-09-20) -
+            // same `--cui-warning` amber the diagram's own hoveredIndex
+            // rect uses, not CoreUI's gray `active`. Fix (2026-09-20,
+            // "ти жовту підсвітку взагалі видалив") - see Month Profiles'
+            // own identical fix: a background on the `<CTableRow>` ITSELF
+            // is invisible in practice, every `<CTableDataCell>` paints
+            // its own opaque white background on top of it - the color
+            // has to go on each CELL instead.
+            const hoverBg = hoveredPeriod?.id === id && hoveredPeriod?.index === i ? 'rgba(255, 193, 7, 0.18)' : undefined
+            return (
               <CTableRow
                 key={i}
                 onMouseEnter={() => setHoveredPeriod({ id, index: i })}
                 onMouseLeave={() => setHoveredPeriod((h) => (h?.id === id ? null : h))}
               >
-                <CTableDataCell style={{ whiteSpace: 'nowrap', width: 0 }}>
-                  {i === 0 ? (
-                    <span className="text-body-secondary d-block text-center border rounded-1" style={{ padding: 2 }}>
-                      {mmdd(1, 1)}
-                    </span>
-                  ) : (
-                    <div className="d-flex gap-1">
-                      <CFormInput
-                        size="sm"
-                        type="number"
-                        min={1}
-                        max={12}
-                        style={{ width: '3.5rem' }}
-                        value={p.startMonth}
-                        onChange={(e) => setPeriodMonth(id, i, Number(e.target.value))}
-                      />
-                      <CFormInput
-                        size="sm"
-                        type="number"
-                        min={1}
-                        max={MONTH_DAYS[p.startMonth - 1]}
-                        style={{ width: '3.5rem' }}
-                        value={p.startDay}
-                        onChange={(e) => setPeriodDay(id, i, Number(e.target.value))}
-                      />
-                    </div>
-                  )}
-                </CTableDataCell>
-                <CTableDataCell style={{ width: 0 }}>
-                  <CFormSelect
-                    size="sm"
-                    style={{ width: 'auto' }}
-                    value={p.type}
-                    onChange={(e) => setPeriodType(id, i, e.target.value)}
-                  >
-                    <option value="dailyProfile">Day</option>
-                    <option value="weeklyProfile">Week</option>
-                    <option value="monthlyProfile">Month</option>
-                  </CFormSelect>
-                </CTableDataCell>
-                <CTableDataCell>
-                  {(() => {
-                    // Item 2 (AGENTS_TO_DO.md 2026-09-20, cascaded conflict
-                    // propagation) - inherits the referenced child's own
-                    // `has_conflict`, static background (not a live blink -
-                    // no curve/spectrum combination is being chosen HERE).
-                    const options = listForType(p.type)
-                    const referencedConflict = p.templateId != null && options.find((t) => t.id === p.templateId)?.has_conflict
-                    return (
-                      <div
-                        style={referencedConflict ? { boxShadow: '0 0 0 2px var(--cui-danger, #e55353)', borderRadius: '0.25rem' } : undefined}
-                        title={referencedConflict ? 'This period references a template that already has a conflicting period.' : undefined}
-                      >
-                        <CFormSelect
-                          size="sm"
-                          value={p.templateId ?? ''}
-                          onChange={(e) => setPeriodTemplate(id, i, e.target.value ? Number(e.target.value) : null)}
-                        >
-                          <option value="">- none -</option>
-                          {options.map((t) => (
-                            <option key={t.id} value={t.id}>
-                              {t.name}
-                            </option>
-                          ))}
-                        </CFormSelect>
-                      </div>
-                    )
-                  })()}
-                </CTableDataCell>
-                <CTableDataCell className="text-end" style={{ width: 0 }}>
-                  <div className="d-flex justify-content-end">
-                    <IconButton
-                      icon={cilArrowTop}
+              <CTableDataCell style={{ whiteSpace: 'nowrap', width: 0, backgroundColor: hoverBg }}>
+                {i === 0 ? (
+                  <span className="text-body-secondary d-block text-center border rounded-1" style={{ padding: 2 }}>
+                    {mmdd(1, 1)}
+                  </span>
+                ) : (
+                  <div className="d-flex gap-1">
+                    <CFormInput
                       size="sm"
-                      variant="ghost"
-                      disabled={i === 0}
-                      onClick={() => swapOrder(id, i, -1)}
-                      ariaLabel="Move up"
+                      type="number"
+                      min={1}
+                      max={12}
+                      style={{ width: '3.5rem' }}
+                      value={p.startMonth}
+                      onChange={(e) => setPeriodMonth(id, i, Number(e.target.value))}
                     />
-                    <IconButton
-                      icon={cilArrowBottom}
+                    <CFormInput
                       size="sm"
-                      variant="ghost"
-                      disabled={i === draft.periods.length - 1}
-                      onClick={() => swapOrder(id, i, 1)}
-                      ariaLabel="Move down"
-                    />
-                    <IconButton
-                      icon={cilTrash}
-                      size="sm"
-                      variant="ghost"
-                      color="danger"
-                      disabled={draft.periods.length <= 1}
-                      onClick={() => removePeriod(id, i)}
-                      ariaLabel="Remove period"
+                      type="number"
+                      min={1}
+                      max={MONTH_DAYS[p.startMonth - 1]}
+                      style={{ width: '3.5rem' }}
+                      value={p.startDay}
+                      onChange={(e) => setPeriodDay(id, i, Number(e.target.value))}
                     />
                   </div>
-                </CTableDataCell>
+                )}
+              </CTableDataCell>
+              <CTableDataCell style={{ width: 0, backgroundColor: hoverBg }}>
+                <CFormSelect
+                  size="sm"
+                  style={{ width: 'auto' }}
+                  value={p.type}
+                  onChange={(e) => setPeriodType(id, i, e.target.value)}
+                >
+                  <option value="dailyProfile">Day</option>
+                  <option value="weeklyProfile">Week</option>
+                  <option value="monthlyProfile">Month</option>
+                </CFormSelect>
+              </CTableDataCell>
+              <CTableDataCell style={{ backgroundColor: hoverBg }}>
+                {(() => {
+                  // Item 2 (AGENTS_TO_DO.md 2026-09-20, cascaded conflict
+                  // propagation) - inherits the referenced child's own
+                  // `has_conflict`, static background (not a live blink -
+                  // no curve/spectrum combination is being chosen HERE).
+                  const options = listForType(p.type)
+                  const referencedConflict = p.templateId != null && options.find((t) => t.id === p.templateId)?.has_conflict
+                  return (
+                    <div
+                      style={referencedConflict ? { boxShadow: '0 0 0 2px var(--cui-danger, #e55353)', borderRadius: '0.25rem' } : undefined}
+                      title={referencedConflict ? 'This period references a template that already has a conflicting period.' : undefined}
+                    >
+                      <CFormSelect
+                        size="sm"
+                        value={p.templateId ?? ''}
+                        onChange={(e) => setPeriodTemplate(id, i, e.target.value ? Number(e.target.value) : null)}
+                      >
+                        <option value="">- none -</option>
+                        {options.map((t) => (
+                          <option key={t.id} value={t.id}>
+                            {t.name}
+                          </option>
+                        ))}
+                      </CFormSelect>
+                    </div>
+                  )
+                })()}
+              </CTableDataCell>
+              <CTableDataCell className="text-end" style={{ width: 0, backgroundColor: hoverBg }}>
+                <div className="d-flex justify-content-end">
+                  <IconButton
+                    icon={cilArrowTop}
+                    size="sm"
+                    variant="ghost"
+                    disabled={i === 0}
+                    onClick={() => swapOrder(id, i, -1)}
+                    ariaLabel="Move up"
+                  />
+                  <IconButton
+                    icon={cilArrowBottom}
+                    size="sm"
+                    variant="ghost"
+                    disabled={i === draft.periods.length - 1}
+                    onClick={() => swapOrder(id, i, 1)}
+                    ariaLabel="Move down"
+                  />
+                  <IconButton
+                    icon={cilTrash}
+                    size="sm"
+                    variant="ghost"
+                    color="danger"
+                    disabled={draft.periods.length <= 1}
+                    onClick={() => removePeriod(id, i)}
+                    ariaLabel="Remove period"
+                  />
+                </div>
+              </CTableDataCell>
               </CTableRow>
-            ))}
-          </CTableBody>
-        </CTable>
-        <div className="mb-2">
-          <CButton size="sm" variant="outline" color="secondary" disabled={!canAddPeriod(draft)} onClick={() => addPeriod(id)}>
-            Add Period
-          </CButton>
-        </div>
+            )
+          }
+          const colSize = Math.ceil((draft.periods.length + 1) / 2)
+          const col1Periods = draft.periods.slice(0, colSize)
+          const col2Periods = draft.periods.slice(colSize)
+          return (
+            <div className="d-flex gap-2 mb-2">
+              <CTable small borderless className="mb-0" style={{ flex: 1 }}>
+                <CTableBody>{col1Periods.map((p, j) => renderYearPeriodRow(p, j))}</CTableBody>
+              </CTable>
+              <CTable small borderless className="mb-0" style={{ flex: 1 }}>
+                <CTableBody>
+                  {col2Periods.map((p, j) => renderYearPeriodRow(p, colSize + j))}
+                  <CTableRow>
+                    <CTableDataCell colSpan={4} className="p-1">
+                      <CButton
+                        size="sm"
+                        variant="outline"
+                        color="secondary"
+                        className="w-100"
+                        disabled={!canAddPeriod(draft)}
+                        onClick={() => addPeriod(id)}
+                      >
+                        Add Period
+                      </CButton>
+                    </CTableDataCell>
+                  </CTableRow>
+                </CTableBody>
+              </CTable>
+            </div>
+          )
+        })()}
 
-        <div className="d-flex justify-content-end align-items-center gap-2 my-1">
-          <CButton size="sm" color="success" disabled={busyId === id} onClick={() => save(id)}>
-            Save
-          </CButton>
-          <CButton
-            size="sm"
-            variant="outline"
-            color="secondary"
-            disabled={busyId === id}
-            onClick={() => (id === 'new' ? cancelNew() : toggleOne(id))}
-          >
-            Cancel
-          </CButton>
+        <div className="d-flex align-items-center gap-2 my-1">
+          {conflictingPeriodLabels && (
+            // Fix (AGENTS_TO_DO.md 2026-09-20, "не повідомляє, що за
+            // конфлікт") - see Month Profiles' own identical fix: this
+            // level only ever INHERITS a conflict from whichever Day/
+            // Week/Month Profile a period points at.
+            <div
+              className="text-danger small text-truncate"
+              style={{ flex: '1 1 auto', minWidth: 0 }}
+              title={`These periods reference a template whose own assigned templates can't deliver the requested power: ${conflictingPeriodLabels}`}
+            >
+              Referenced templates can't deliver requested power at: {conflictingPeriodLabels}
+            </div>
+          )}
+          <div className="d-flex align-items-center gap-2 ms-auto flex-shrink-0">
+            <CButton size="sm" color="success" disabled={busyId === id} onClick={() => save(id)}>
+              Save
+            </CButton>
+            <CButton
+              size="sm"
+              variant="outline"
+              color="secondary"
+              disabled={busyId === id}
+              onClick={() => (id === 'new' ? cancelNew() : toggleOne(id))}
+            >
+              Cancel
+            </CButton>
+          </div>
         </div>
       </div>
     )
   }
 
-  const columnCount = 9
+  const columnCount = 8
 
   return (
     <div>
@@ -495,7 +622,6 @@ const AquariumLightControlYearProfilesTab = ({ process }) => {
           <CTableRow>
             <CTableHeaderCell>Name</CTableHeaderCell>
             <CTableHeaderCell>Description</CTableHeaderCell>
-            <CTableHeaderCell>Periods</CTableHeaderCell>
             <CTableHeaderCell>Preview</CTableHeaderCell>
             <CTableHeaderCell>Smooth</CTableHeaderCell>
             <CTableHeaderCell>Max</CTableHeaderCell>
@@ -541,14 +667,12 @@ const AquariumLightControlYearProfilesTab = ({ process }) => {
                     </div>
                   </CTableDataCell>
                   <CTableDataCell className={noBorderWhenExpanded} title={summary}>
-                    {y.periods.length}
-                  </CTableDataCell>
-                  <CTableDataCell className={noBorderWhenExpanded}>
                     <AquariumHierarchyPreview
                       cells={dayCells(y.periods, dailyProfiles, weekProfiles, monthProfiles)}
                       totalUnits={366}
                       maxPower={maxPower}
                       showPlantLine={hasPlantChannels}
+                      periodStarts={periodStartUnits(y.periods)}
                     />
                   </CTableDataCell>
                   <CTableDataCell className={noBorderWhenExpanded}>
@@ -557,13 +681,37 @@ const AquariumLightControlYearProfilesTab = ({ process }) => {
                     </CBadge>
                   </CTableDataCell>
                   <CTableDataCell className={noBorderWhenExpanded}>
-                    {formatSplit(y.max_watts, y.plant_max_watts, hasPlantChannels, 'W', 1)}
+                    {formatSplit(
+                      y.max_watts,
+                      y.plant_max_watts,
+                      hasPlantChannels,
+                      'W',
+                      1,
+                      'Peak power (W) any single day in this year could draw, across ALL channels - the highest across all its days.',
+                      'Peak power (W) any single day in this year could draw, from PLANT channels only - the highest across all its days.',
+                    )}
                   </CTableDataCell>
                   <CTableDataCell className={noBorderWhenExpanded}>
-                    {formatSplit(y.total_wh, y.plant_wh, hasPlantChannels, 'Wh', 0)}
+                    {formatSplit(
+                      y.total_wh,
+                      y.plant_wh,
+                      hasPlantChannels,
+                      'Wh',
+                      0,
+                      'Energy (Wh) the tightest day in this year would deliver at its own native power, across ALL channels - a minimum across its days, not an average, since Total/Day is one persistent dial.',
+                      'Energy (Wh) the tightest day in this year would deliver at its own native power, from PLANT channels only - a minimum across its days, not an average.',
+                    )}
                   </CTableDataCell>
                   <CTableDataCell className={noBorderWhenExpanded}>
-                    {formatSplit(y.max_total_wh, y.plant_max_total_wh, hasPlantChannels, 'Wh', 0)}
+                    {formatSplit(
+                      y.max_total_wh,
+                      y.plant_max_total_wh,
+                      hasPlantChannels,
+                      'Wh',
+                      0,
+                      'The largest Total/Day (Wh) safe for EVERY day in this year, across ALL channels - the tightest (minimum) ceiling across all of them.',
+                      'The largest Total/Day (Wh) safe for EVERY day in this year, from PLANT channels only - the tightest (minimum) ceiling across all of them.',
+                    )}
                   </CTableDataCell>
                   <CTableDataCell className={`text-end ${noBorderWhenExpanded ?? ''}`}>
                     <div className="d-flex justify-content-end gap-1">

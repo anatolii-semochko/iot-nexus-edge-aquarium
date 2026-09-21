@@ -60,7 +60,7 @@ const buildPaths = (cells, totalUnits, valueOf, x, y, height, width) => {
   return { strokePath, fillPath }
 }
 
-const AquariumHierarchyPreview = ({ cells, totalUnits, maxPower, showPlantLine = false }) => {
+const AquariumHierarchyPreview = ({ cells, totalUnits, maxPower, showPlantLine = false, periodStarts = [] }) => {
   const width = 200
   const height = 30
 
@@ -85,6 +85,13 @@ const AquariumHierarchyPreview = ({ cells, totalUnits, maxPower, showPlantLine =
       viewBox={`0 0 ${width} ${height}`}
       style={{ background: '#000', border: `1px solid ${BORDER_GREY}`, borderRadius: 4, overflow: 'hidden', boxSizing: 'content-box' }}
     >
+      {/* Item 3 (AGENTS_TO_DO.md 2026-09-20) - period-boundary lines,
+          same blue as the big `AquariumProfileChart`'s own, drawn FIRST
+          so the total/plant lines layer on top of them, not the other
+          way round. */}
+      {periodStarts.map((start) => (
+        <line key={start} x1={x(start)} y1={0} x2={x(start)} y2={height} stroke="var(--cui-info, blue)" strokeWidth={1} />
+      ))}
       {showPlantLine && plantPaths && (
         <>
           <path d={plantPaths.fillPath} fill="#2eb85c" fillOpacity={0.2} stroke="none" />

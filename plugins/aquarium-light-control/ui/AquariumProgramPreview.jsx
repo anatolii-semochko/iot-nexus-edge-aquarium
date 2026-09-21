@@ -178,6 +178,14 @@ const AquariumProgramPreview = ({ periods, curve, mainChannels, profilesById, ma
       </defs>
       <rect x={0} y={0} width={width} height={bandHeight} fill={`url(#${gradientId})`} />
       <g clipPath={`url(#${clipId})`}>
+        {/* Item 3 (AGENTS_TO_DO.md 2026-09-20) - period-boundary lines,
+            same blue as the big `AquariumProfileChart`'s own, drawn
+            FIRST so the curve layers on top of them, not the other way
+            round - same "no divider at the very start" convention
+            (skip the first period, its own boundary is always 0). */}
+        {sortedPeriods.slice(1).map((p) => (
+          <line key={p.start} x1={x(p.start)} y1={curveTop} x2={x(p.start)} y2={curveTop + curveHeight} stroke="var(--cui-info, blue)" strokeWidth={1} />
+        ))}
         {/* Monochrome transparent fill under the curve, matching
             `ProgramDiagram`'s own big diagram (AGENTS_TO_DO.md
             2026-09-10 - "додай заливку під кривою в малому прев'ю

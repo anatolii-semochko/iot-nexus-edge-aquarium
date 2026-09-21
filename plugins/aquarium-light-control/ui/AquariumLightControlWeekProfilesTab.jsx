@@ -33,12 +33,31 @@ import AquariumHierarchyPreview from './AquariumHierarchyPreview'
 // "common/plant" cell formatting (AGENTS_TO_DO.md 2026-09-19 - "Total"
 // already split common/plant on Wh, but a Plant-heavy setup had no way
 // to see its own Plant-only Max/Max Total, only its own Total split).
-const formatSplit = (common, plant, hasPlantChannels, unit, digits) =>
-  common == null
-    ? '-'
-    : hasPlantChannels && plant != null
-      ? `${common.toFixed(digits)}${unit}/${plant.toFixed(digits)}${unit}`
-      : `${common.toFixed(digits)}${unit}`
+// Item 1 (AGENTS_TO_DO.md 2026-09-20) - each value gets its OWN title,
+// not one combined title spanning both (a mouse hovering "25.0W" should
+// only ever explain "25.0W", never the "80.0W" next to it). No cursor
+// override anywhere here - `title` alone doesn't change it, and the
+// user was explicit this must stay the plain pointer/default cursor.
+const formatSplit = (common, plant, hasPlantChannels, unit, digits, commonTitle, plantTitle) => {
+  if (common == null) return '-'
+  const commonSpan = (
+    <span key="common" title={commonTitle}>
+      {common.toFixed(digits)}
+      {unit}
+    </span>
+  )
+  if (!hasPlantChannels || plant == null) return commonSpan
+  return (
+    <>
+      {commonSpan}
+      {'/'}
+      <span key="plant" title={plantTitle}>
+        {plant.toFixed(digits)}
+        {unit}
+      </span>
+    </>
+  )
+}
 
 const WEEKDAYS = ['monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday']
 const WEEKDAY_LABELS = {
@@ -93,6 +112,10 @@ const AquariumLightControlWeekProfilesTab = ({ process }) => {
   const [busyId, setBusyId] = useState(null)
   const [creating, setCreating] = useState(false)
   const [expandedIds, setExpandedIds] = useState([])
+  // Item 5 (AGENTS_TO_DO.md 2026-09-20) - same `{id, index}` shape/
+  // mouse-driven pattern Month/Year Profiles' own period rows already
+  // use to link a hovered row to the diagram's own highlight.
+  const [hoveredPeriod, setHoveredPeriod] = useState(null)
   const { isExpanded, toggleOne } = useExpandableRows(expandedIds, setExpandedIds)
 
   const reload = () =>
@@ -201,6 +224,15 @@ const AquariumLightControlWeekProfilesTab = ({ process }) => {
   const renderEditor = (id) => {
     const draft = drafts[id]
     if (!draft) return null
+    // Item 1 (AGENTS_TO_DO.md 2026-09-20) - the footer's own one-line
+    // conflict summary - which days reference an already-conflicted Day
+    // Profile (inherited, same `referencedConflict` check each period
+    // row already runs for its own ring - not recomputed twice, just
+    // aggregated here for the summary).
+    const conflictingDayLabels = draft.periods
+      .filter((p) => p.dailyProfileId != null && dailyProfiles.find((dp) => dp.id === p.dailyProfileId)?.has_conflict)
+      .map((p) => WEEKDAY_LABELS[p.weekday])
+      .join(', ')
     return (
       <div className="py-1 px-2">
         <div className="mb-2 d-flex gap-2">
@@ -238,12 +270,40 @@ const AquariumLightControlWeekProfilesTab = ({ process }) => {
           maxPower={maxPower}
           showPlantLine={hasPlantChannels}
           smooth={draft.calcMethod === 'smooth'}
+          // Item 3 (AGENTS_TO_DO.md 2026-09-20) - period-boundary lines
+          // between weekdays, same as Day/Month/Year Profiles' own big
+          // diagrams already have - one period per weekday slot here,
+          // so `start`/`end` are just the slot's own index (no real-
+          // calendar conversion needed, unlike Year's own `dayOfYear`).
+          periods={draft.periods.map((p, i) => ({ start: i, end: i + 1 }))}
+          hoveredIndex={hoveredPeriod?.id === id ? hoveredPeriod.index : null}
           formatUnitLabel={(u) => WEEKDAY_SHORT[WEEKDAYS[u % 7]]}
           majorUnits={[0, 1, 2, 3, 4, 5, 6, 7]}
         />
 
-        <div className="mb-2">
-          {draft.periods.map((p, i) => {
+        {(() => {
+          // Item 4 (AGENTS_TO_DO.md 2026-09-20) - same two-column split
+          // Day Profiles' own periods table already uses, just no "+1
+          // for the Add Period slot" (a Week's own periods are always
+          // exactly the 7 fixed weekday slots - AGENTS.md's own schema
+          // note - nothing to add/remove here).
+          const colSize = Math.ceil(draft.periods.length / 2)
+          // Fix (AGENTS_TO_DO.md 2026-09-20, "Візьми повністю всі стилі
+          // з Year/Month і застосуй в Week Profiles Periods Table") -
+          // two prior attempts at matching Month/Year's own row look by
+          // hand (a border accent, then manual padding+background on
+          // plain flex `<div>`s) each introduced their own new visual
+          // bug (a shadow smear, then a bloated conflict ring + wrong
+          // row height) because a hand-rebuilt approximation keeps
+          // drifting from the real thing. This now reuses the SAME
+          // `<CTable small borderless>`/`<CTableRow>`/`<CTableDataCell>`
+          // structure Month/Year's own `renderMonthPeriodRow`/
+          // `renderYearPeriodRow` use, cell-by-cell - not a lookalike,
+          // the actual same DOM/CSS, so row height and the conflict
+          // ring's own proportions (CoreUI's own cell padding, no
+          // manual padding added) are identical by construction, not by
+          // careful copying.
+          const renderWeekdayRow = (p, i) => {
             // Item 2 (AGENTS_TO_DO.md 2026-09-20, cascaded conflict
             // propagation) - a period referencing an already-conflicted
             // Day Profile INHERITS that status (static background, not
@@ -252,71 +312,110 @@ const AquariumLightControlWeekProfilesTab = ({ process }) => {
             // child to reference, so this is reporting an EXISTING
             // conflict, not catching a fresh one being introduced).
             const referencedConflict = p.dailyProfileId != null && dailyProfiles.find((dp) => dp.id === p.dailyProfileId)?.has_conflict
+            // Item 5/6 (AGENTS_TO_DO.md 2026-09-20) - same `--cui-
+            // warning` amber the diagram's own hoveredIndex rect uses,
+            // applied per `<CTableDataCell>` (not the `<CTableRow>`
+            // itself - each cell paints its own opaque white background
+            // on top, the same reason Month/Year Profiles moved theirs
+            // there too).
+            const isHovered = hoveredPeriod?.id === id && hoveredPeriod?.index === i
+            const hoverBg = isHovered ? 'rgba(255, 193, 7, 0.18)' : undefined
             return (
-            <div key={p.weekday} className="d-flex align-items-center gap-2 mb-2">
-              <span className="small text-truncate" style={{ width: '6rem', flex: '0 0 auto' }}>
-                {WEEKDAY_LABELS[p.weekday]}
-              </span>
-              <div
-                className="flex-grow-1"
-                // A plain background color sits BEHIND `<select>`'s own
-                // opaque one and never shows - a box-shadow ring (same
-                // technique Day Profiles' own `aq-clip-blink` uses, just
-                // static, no animation - this isn't catching a mistake
-                // being made live, just reporting an inherited one) sits
-                // on top and is always visible regardless of theme.
-                style={referencedConflict ? { boxShadow: '0 0 0 2px var(--cui-danger, #e55353)', borderRadius: '0.25rem' } : undefined}
-                title={referencedConflict ? 'This day references a Day Profile that already has a conflicting period.' : undefined}
+              <CTableRow
+                key={p.weekday}
+                onMouseEnter={() => setHoveredPeriod({ id, index: i })}
+                onMouseLeave={() => setHoveredPeriod((h) => (h?.id === id ? null : h))}
               >
-                <CFormSelect
-                  size="sm"
-                  value={p.dailyProfileId ?? ''}
-                  onChange={(e) => setDay(id, p.weekday, e.target.value ? Number(e.target.value) : null)}
-                >
-                  <option value="">- none -</option>
-                  {dailyProfiles.map((dp) => (
-                    <option key={dp.id} value={dp.id}>
-                      {dp.name}
-                    </option>
-                  ))}
-                </CFormSelect>
-              </div>
-              <IconButton
-                icon={cilArrowTop}
-                size="sm"
-                center
-                disabled={i === 0}
-                ariaLabel={`Swap ${WEEKDAY_LABELS[p.weekday]} with previous day`}
-                title="Swap with previous day"
-                onClick={() => swapDays(id, i, -1)}
-              />
-              <IconButton
-                icon={cilArrowBottom}
-                size="sm"
-                center
-                disabled={i === draft.periods.length - 1}
-                ariaLabel={`Swap ${WEEKDAY_LABELS[p.weekday]} with next day`}
-                title="Swap with next day"
-                onClick={() => swapDays(id, i, 1)}
-              />
-            </div>
+                <CTableDataCell style={{ whiteSpace: 'nowrap', width: 0, backgroundColor: hoverBg }}>
+                  {WEEKDAY_LABELS[p.weekday]}
+                </CTableDataCell>
+                <CTableDataCell style={{ backgroundColor: hoverBg }}>
+                  <div
+                    style={referencedConflict ? { boxShadow: '0 0 0 2px var(--cui-danger, #e55353)', borderRadius: '0.25rem' } : undefined}
+                    title={referencedConflict ? 'This day references a Day Profile that already has a conflicting period.' : undefined}
+                  >
+                    <CFormSelect
+                      size="sm"
+                      value={p.dailyProfileId ?? ''}
+                      onChange={(e) => setDay(id, p.weekday, e.target.value ? Number(e.target.value) : null)}
+                    >
+                      <option value="">- none -</option>
+                      {dailyProfiles.map((dp) => (
+                        <option key={dp.id} value={dp.id}>
+                          {dp.name}
+                        </option>
+                      ))}
+                    </CFormSelect>
+                  </div>
+                </CTableDataCell>
+                <CTableDataCell className="text-end" style={{ width: 0, backgroundColor: hoverBg }}>
+                  <div className="d-flex justify-content-end">
+                    <IconButton
+                      icon={cilArrowTop}
+                      size="sm"
+                      variant="ghost"
+                      disabled={i === 0}
+                      ariaLabel={`Swap ${WEEKDAY_LABELS[p.weekday]} with previous day`}
+                      title="Swap with previous day"
+                      onClick={() => swapDays(id, i, -1)}
+                    />
+                    <IconButton
+                      icon={cilArrowBottom}
+                      size="sm"
+                      variant="ghost"
+                      disabled={i === draft.periods.length - 1}
+                      ariaLabel={`Swap ${WEEKDAY_LABELS[p.weekday]} with next day`}
+                      title="Swap with next day"
+                      onClick={() => swapDays(id, i, 1)}
+                    />
+                  </div>
+                </CTableDataCell>
+              </CTableRow>
             )
-          })}
-        </div>
+          }
+          return (
+            <div className="d-flex gap-2 mb-2">
+              <CTable small borderless className="mb-0" style={{ flex: 1 }}>
+                <CTableBody>{draft.periods.slice(0, colSize).map((p, i) => renderWeekdayRow(p, i))}</CTableBody>
+              </CTable>
+              <CTable small borderless className="mb-0" style={{ flex: 1 }}>
+                <CTableBody>{draft.periods.slice(colSize).map((p, i) => renderWeekdayRow(p, colSize + i))}</CTableBody>
+              </CTable>
+            </div>
+          )
+        })()}
 
-        <div className="d-flex justify-content-end align-items-center gap-2 my-1">
-          <CButton size="sm" color="success" disabled={busyId === id} onClick={() => save(id)}>
-            Save
-          </CButton>
-          <CButton
-            size="sm"
-            variant="outline"
-            color="secondary"
-            disabled={busyId === id}
-            onClick={() => (id === 'new' ? cancelNew() : toggleOne(id))}
-          >
-            Cancel
-          </CButton>
+        <div className="d-flex align-items-center gap-2 my-1">
+          {conflictingDayLabels && (
+            // Fix (AGENTS_TO_DO.md 2026-09-20, "не повідомляє, що за
+            // конфлікт") - "Conflicting days: Monday" alone never said
+            // WHAT was wrong. This level only ever INHERITS a conflict
+            // from whichever Day Profile a weekday points at (that Day
+            // Profile's own periods are the ones whose assigned
+            // templates can't deliver the requested power) - spelled
+            // out below instead of the bare day list.
+            <div
+              className="text-danger small text-truncate"
+              style={{ flex: '1 1 auto', minWidth: 0 }}
+              title={`These days reference a Day Profile whose own assigned templates can't deliver the requested power: ${conflictingDayLabels}`}
+            >
+              Referenced profiles can't deliver requested power on: {conflictingDayLabels}
+            </div>
+          )}
+          <div className="d-flex align-items-center gap-2 ms-auto flex-shrink-0">
+            <CButton size="sm" color="success" disabled={busyId === id} onClick={() => save(id)}>
+              Save
+            </CButton>
+            <CButton
+              size="sm"
+              variant="outline"
+              color="secondary"
+              disabled={busyId === id}
+              onClick={() => (id === 'new' ? cancelNew() : toggleOne(id))}
+            >
+              Cancel
+            </CButton>
+          </div>
         </div>
       </div>
     )
@@ -379,6 +478,7 @@ const AquariumLightControlWeekProfilesTab = ({ process }) => {
                       totalUnits={7}
                       maxPower={maxPower}
                       showPlantLine={hasPlantChannels}
+                      periodStarts={[1, 2, 3, 4, 5, 6]}
                     />
                   </CTableDataCell>
                   <CTableDataCell className={noBorderWhenExpanded}>
@@ -387,13 +487,37 @@ const AquariumLightControlWeekProfilesTab = ({ process }) => {
                     </CBadge>
                   </CTableDataCell>
                   <CTableDataCell className={noBorderWhenExpanded}>
-                    {formatSplit(w.max_watts, w.plant_max_watts, hasPlantChannels, 'W', 1)}
+                    {formatSplit(
+                      w.max_watts,
+                      w.plant_max_watts,
+                      hasPlantChannels,
+                      'W',
+                      1,
+                      'Peak power (W) any single day in this week could draw, across ALL channels - the highest across all 7 days.',
+                      'Peak power (W) any single day in this week could draw, from PLANT channels only - the highest across all 7 days.',
+                    )}
                   </CTableDataCell>
                   <CTableDataCell className={noBorderWhenExpanded}>
-                    {formatSplit(w.total_wh, w.plant_wh, hasPlantChannels, 'Wh', 0)}
+                    {formatSplit(
+                      w.total_wh,
+                      w.plant_wh,
+                      hasPlantChannels,
+                      'Wh',
+                      0,
+                      'Energy (Wh) the tightest day in this week would deliver at its own native power, across ALL channels - a minimum across the 7 days, not an average, since Total/Day is one persistent dial.',
+                      'Energy (Wh) the tightest day in this week would deliver at its own native power, from PLANT channels only - a minimum across the 7 days, not an average.',
+                    )}
                   </CTableDataCell>
                   <CTableDataCell className={noBorderWhenExpanded}>
-                    {formatSplit(w.max_total_wh, w.plant_max_total_wh, hasPlantChannels, 'Wh', 0)}
+                    {formatSplit(
+                      w.max_total_wh,
+                      w.plant_max_total_wh,
+                      hasPlantChannels,
+                      'Wh',
+                      0,
+                      'The largest Total/Day (Wh) safe for EVERY day in this week, across ALL channels - the tightest (minimum) ceiling across all 7.',
+                      'The largest Total/Day (Wh) safe for EVERY day in this week, from PLANT channels only - the tightest (minimum) ceiling across all 7.',
+                    )}
                   </CTableDataCell>
                   <CTableDataCell className={`text-end ${noBorderWhenExpanded ?? ''}`}>
                     <div className="d-flex justify-content-end gap-1">

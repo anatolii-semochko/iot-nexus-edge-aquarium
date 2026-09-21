@@ -411,11 +411,22 @@ const AquariumLightControlPowerCurvesTab = ({ process }) => {
                   </CBadge>
                 </CTableDataCell>
                 <CTableDataCell className={noBorderWhenExpanded}>{c.step_minutes} min</CTableDataCell>
-                <CTableDataCell className={noBorderWhenExpanded}>{Math.max(...c.points.map((p) => p.powerWatts), 0).toFixed(1)}W</CTableDataCell>
-                <CTableDataCell className={noBorderWhenExpanded}>
+                <CTableDataCell
+                  className={noBorderWhenExpanded}
+                  title="Peak power (W) this curve declares at any point of the day - its own ceiling, not scaled by Total/Day."
+                >
+                  {Math.max(...c.points.map((p) => p.powerWatts), 0).toFixed(1)}W
+                </CTableDataCell>
+                <CTableDataCell
+                  className={noBorderWhenExpanded}
+                  title="Energy (Wh) this curve would deliver over a full day at its own native power, before any Total/Day scaling."
+                >
                   {computeTotalWh(resampleToGrid(c.points, c.step_minutes), c.step_minutes).toFixed(0)}Wh
                 </CTableDataCell>
-                <CTableDataCell className={noBorderWhenExpanded}>
+                <CTableDataCell
+                  className={noBorderWhenExpanded}
+                  title="The largest Total/Day (Wh) this curve could reach via uniform scaling before a channel's own power cap would distort the spectrum."
+                >
                   {c.max_total_wh != null ? `${c.max_total_wh.toFixed(0)}Wh` : '-'}
                 </CTableDataCell>
                 <CTableDataCell className={`text-end ${noBorderWhenExpanded ?? ''}`}>

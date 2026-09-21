@@ -5075,3 +5075,392 @@ for any future step split across containers again.
 All four steps of the proactive-conflict-detection plan (AGENTS_TO_DO.md
 2026-09-20 analysis + user's own two comments) are now complete,
 committed separately, and live-verified.
+
+**Round 8 (2026-09-20) - five cosmetic polish items, all UI-only (no
+new backend fields, everything reuses data already fetched).**
+
+1. Editor footers (all four period-bearing tabs) - a red, single-line
+   conflict summary (period start-end times for Day Profiles, weekday/
+   day/mm-dd labels for Week/Month/Year) sits LEFT of Save/Cancel,
+   CSS-truncated (`text-truncate`, `flex: 1 1 auto`/`minWidth: 0`) - "if
+   it doesn't fit, only show the first few" turned out to need no JS
+   logic at all, plain CSS text-overflow does exactly that. Required
+   restructuring each footer's outer flex row from `justify-content-
+   end` to a two-group layout (message first, then an `ms-auto`-pushed
+   group holding the existing Plant/Total/Save/Cancel cluster) so the
+   message can grow/truncate while the button group stays pinned right
+   regardless of whether the message is even present.
+2. Removed the Periods count column from Month/Year Profiles list
+   tables (Week never had one - always exactly 7 fixed weekday slots,
+   nothing to count; Day Profiles doesn't either) - `summary` (the
+   existing hover tooltip listing every period) moved onto the Preview
+   cell instead of being deleted outright. `columnCount` (colSpan for
+   the placeholder/editor rows) decremented from 9 to 8 in both files.
+3. Small row-preview thumbnails - `AquariumProgramPreview.jsx` (Day
+   Profiles) and `AquariumHierarchyPreview.jsx` (Week/Month/Year,
+   shared) now draw 1px blue period-boundary lines FIRST (so the red/
+   green curve lines layer on top, matching the big
+   `AquariumProfileChart`'s own z-order), skipping the very first
+   boundary (always sits at unit 0) - same convention as the big
+   chart's own `periods.slice(1)`. Boundary units differ per level:
+   Day Profiles reuses its own already-sorted `sortedPeriods` directly
+   (curve's own `start` minute); Week is simply `[1,2,3,4,5,6]` (one
+   cell per weekday, fixed); Month/Year needed a new `periodStartUnits`
+   helper converting each period's own `startDay`/`dayOfYear` into the
+   SAME 0-based `unit` space `dayCells()` already uses for the curve
+   itself, so the lines land exactly on the real boundaries even though
+   `cells` is a per-DAY expansion (many cells can share one period).
+4. Week/Month/Year editors' own periods tables now use the identical
+   two-column split Day Profiles' own editor already had (`colSize =
+   ceil((N[+1])/2)`, column-major, no header row - self-evident from
+   the inputs themselves). Month/Year keep the "+1 for the trailing Add
+   Period slot, landing as column 2's own last item" version (variable-
+   length lists); Week uses the plain half-split with no +1 (always
+   exactly 7 periods, no add/remove UI exists for it).
+5. Every Max/Total/Max Total (or "Power" for Spectrum Profiles, that
+   level's own different label for the same `base_power_watts`
+   concept) cell across all SIX list tables (Day Curves/Spectrum
+   Profiles/Day/Week/Month/Year Profiles) gained an explanatory
+   `title` tooltip - leaf-level wording ("this profile's/curve's own
+   native power/energy") vs. container-level wording ("the tightest
+   child... a minimum across children, not an average") to match each
+   level's own real MPT semantics (mpt.ts's own header comment), not a
+   single generic string copy-pasted six times.
+
+Rebuilt `ui` only (pure frontend, no `api`/migration/process.ts
+involved). Live-verified all five items in the browser, including a
+direct `document.querySelectorAll` check of `<line>` counts per small
+preview (Day: 4 for a 5-period row; Week: 6 for every row, fixed;
+Month/Year: 0 for single-period rows, matching counts for multi-period
+ones) rather than eyeballing 1px lines at thumbnail scale. Committed in
+`nexus-edge-aquarium` only, not pushed.
+
+**Round 9 (2026-09-20) - six more cosmetic items, again UI-only.**
+
+1. Every Max/Total/Max Total (or "Power") cell's `title` (Round 8 item
+   5) covered the WHOLE cell with one combined string describing both
+   the common and plant values together. Now `formatSplit(common,
+   plant, hasPlantChannels, unit, digits, commonTitle, plantTitle)` (all
+   six files' own copy) returns JSX - two independent `<span
+   title=...>` elements, one per value, joined by a bare `/` - instead
+   of a formatted string, so hovering "25.0W" only ever shows that
+   value's own explanation, never the "80.0W" next to it. No `cursor`
+   CSS added anywhere - `title` alone never changes it, and the user
+   was explicit the column must stay the plain default/pointer cursor.
+2. Year Profiles' 366-unit (day-of-year) axis had `minorCandidates=
+   [1,5,10,30]` - at this chart's own fixed, non-zoomable width, 30-day
+   minor gridlines get picked, landing at flat multiples of 30 (day 30,
+   60, 90...) which do NOT correspond to real calendar month boundaries
+   (months are 28-31 days), so the gray gridlines drifted further from
+   the diagram's own blue period-boundary lines (built from real
+   `dayOfYear(...)`, not a flat interval) every month - by December,
+   several days apart. Root-caused via live A/B: expanded "Regular" (12
+   real months) and "TEST" (mixed Day/Week/Month periods) and
+   screenshotted the axis labels directly, confirming they read things
+   like "01/01, 01/31, 03/01, 04/30..." - NOT real month starts. Fixed
+   by replacing the quarterly-only `majorUnits` with a new
+   `MONTH_START_UNITS = Array.from({length:12}, (_,m) => dayOfYear(m+1,
+   1)-1)` (all 12 REAL month starts, always) and narrowing
+   `minorCandidates` to `[1,5,10]` so 30 can never be picked again -
+   `majorUnits` is a plain explicit array (not an interval to scan),
+   so every major gridline is now a real month start BY CONSTRUCTION,
+   at any width. Month Profiles' own chart was checked and confirmed
+   immune (its axis unit IS one real day over 31 units - no interval
+   ambiguity possible), so the fix is scoped to Year Profiles only.
+3. Week Profiles' own big chart had no `periods` prop at all (unlike
+   Day/Month/Year's own big diagrams) - added
+   `periods={draft.periods.map((p,i) => ({start: i, end: i+1}))}` (one
+   weekday per unit slot, no real-calendar conversion needed here) so
+   it now draws the same 1px blue divider lines between weekdays.
+4. Turned out to be the SAME symptom as item 2, not a separate bug -
+   Month/Year period widths were already correctly proportional to
+   real start-to-start duration (`AquariumProfileChart`'s own `x =
+   unit/totalUnits * width` linear mapping); the "all equal width"
+   impression was the misleading 30-day-flat gray gridlines suggesting
+   uneven periods were secretly uniform. Confirmed resolved by item 2's
+   fix without any separate width-computation change - re-verified live
+   post-rebuild on both "Regular" (12 near-equal ~30-day months, blue
+   lines now land exactly on the gray month gridlines) and "TEST" (4
+   quarterly periods of genuinely different Day/Week/Month duration,
+   ~90-92 real days each - also now aligned).
+5. Week Profiles' own periods form (plain flex-row `<div>`s, not a
+   `<CTable>` like Month/Year/Day) had no `hoveredPeriod` state at all
+   (confirmed via grep before starting - zero matches, unlike the other
+   three tabs). Added the identical `{id, index}`-shaped state +
+   `onMouseEnter`/`onMouseLeave` pattern, wired `hoveredIndex` into the
+   big chart. A plain background-color highlight alone turned out
+   invisible in practice - the row's own `<CFormSelect>` has an OPAQUE
+   background covering most of the row's width (the exact same reason
+   `referencedConflict`, just above it in the same file, already uses a
+   box-shadow ring instead of a plain background) - so the highlight is
+   background-color PLUS a 3px left accent border (`var(--cui-info)`,
+   matching the diagram's own boundary-line color), always reserving
+   the 3px (transparent when off) so hovering never shifts row width.
+6. Month/Year's own two-column periods tables used `<CTable hover>`,
+   which applies hover-highlight to EVERY `<CTableRow>` in the body
+   uniformly with no per-row opt-out - since the trailing "Add Period"
+   button lives in a real `<CTableRow>` in the same `<CTableBody>` as
+   the actual period rows, it lit up on hover too, which reads as a
+   loose/broken button rather than a period row. Fixed by removing the
+   blanket `hover` prop from both `<CTable>`s in each file and instead
+   driving each REAL period row's own `active={hoveredPeriod?.id ===
+   id && hoveredPeriod?.index === i}` off the SAME `hoveredPeriod`
+   state that already drives the diagram's highlight (`active` is an
+   established convention already in this codebase - e.g. the "New
+   program" placeholder row's own bare `<CTableRow active>`). The Add
+   Period row has no `onMouseEnter` setting `hoveredPeriod`, so it can
+   never receive `active`, by construction - no special-casing needed.
+
+Rebuilt `ui` only. Live-verified all six items in the browser (Year
+Profiles' "Regular" and "TEST" gridline alignment via `zoom`
+screenshots pre/post rebuild; item 1's per-span titles + `cursor: auto`
+via a direct DOM query on a Month Profiles row rather than eyeballing
+tooltips; items 5/6 via hover screenshots on Week/Month/Year). Caught
+and fixed one thing live that the initial code read alone hadn't
+surfaced: Week Profiles' first hover-highlight attempt (plain
+background only) was genuinely invisible on screen despite being
+correctly wired - only found by actually hovering and zooming into the
+row, not by re-reading the diff.
+
+**ДОДАТКОВО (2026-09-20) - two more small items, appended by the user
+straight into this file's own `!!! ДОДАТКОВО` block right after Round
+9's six-item list, both live-verified after the SAME rebuild.**
+
+1. The periods-form hover highlight (item 5/6 above, Week's own new
+   background+border pair and Month/Year's `active`→inline-style swap)
+   used a plain gray (`--cui-tertiary-bg`/CoreUI's own `active` gray) -
+   switched all three files to `rgba(255, 193, 7, 0.18)` background +
+   `var(--cui-warning, #ffc107)` left-border-accent (Week only - Month/
+   Year's own `<CTableRow>` background swap didn't need a matching
+   border, cell padding alone was already visible), the SAME token
+   `AquariumProfileChart.jsx`'s own diagram highlight uses (`fill=
+   "var(--cui-warning, #ffc107)"` at 0.3 opacity over a BLACK
+   background) - a much lower 0.18 alpha here keeps it a legible pale
+   wash rather than a near-opaque block against these tables' WHITE
+   background, so the two read as "the same yellow" despite the
+   different backing color.
+2. `AquariumProfileChart.jsx`'s outer scroll container had a hardcoded
+   `title="Scroll to pan"` regardless of whether panning was actually
+   possible - only true when `zoom` (default 1 for every consumer
+   except Day Curves/Day Profiles, which offer a zoom selector) makes
+   `width = containerWidth * zoom` wider than the container itself.
+   Changed to `title={zoom > 1 ? 'Scroll to pan' : undefined}` -
+   Week/Month/Year Profiles (never pass `zoom` at all) now never show
+   it; Day Curves/Day Profiles only show it once the user has actually
+   zoomed in past 1x.
+
+Rebuilt `ui` only. Live-verified via a direct
+`document.querySelectorAll('[title="Scroll to pan"]').length === 0` at
+default zoom, plus hover screenshots confirming the amber wash on
+Week/Month/Year period rows. Committed in `nexus-edge-aquarium` only,
+not pushed.
+
+**Round 9 correction (2026-09-20) - the user rejected the commit above
+("жахливий коміт. Хоч видаляй") after re-testing: items 2/4 (gridline
+alignment) were NOT actually fixed, item 4's own width-by-type claim
+was never real, and two of the round's OWN new features (yellow row
+highlight, "Scroll to pan" removal) had their own bugs. Seven items,
+all root-caused via live DOM measurement this time (`elementFromPoint`,
+computed styles, exact `x1` coordinates) instead of eyeballing
+screenshots - the earlier round's mistake, twice: once trusting a
+screenshot where the diagram's OWN hover state had already expired
+between actions, once concluding "width already proportional" from a
+demo template that happened to have near-equal real gaps rather than
+constructing a deliberately UNEQUAL one.**
+
+1. Year Profiles gridline "fix" from the previous round only changed
+   `majorUnits` (12 real month starts, each getting a text label) -
+   `minorCandidates=[1,5,10]` was still there, drawing its OWN flat-10-
+   day-interval gridlines that still don't correspond to real months
+   AND still gaining a text label each - so the axis now had 12 real
+   month labels PLUS ~36 flat-interval ones overlapping into the
+   unreadable mess the user saw, and the 10-day lines were the ones
+   still visibly misaligned. Root-caused this time via a real DOM
+   measurement (`document.querySelectorAll('line[stroke=...]')`,
+   comparing exact `x1` floats) rather than a screenshot glance.
+   Fixed by SEPARATING the two roles `majorUnits` used to conflate:
+   `AquariumProfileChart.jsx` gained a new `unlabeledUnits` prop (plain
+   gridlines, no `<text>`, excluded from the `minorUnits` scan same as
+   `majorUnits` already was) - Year Profiles now passes the ORIGINAL
+   sparse quarterly array back into `majorUnits` (4 readable labels,
+   unchanged from before Round 9) and all 12 real month starts into
+   `unlabeledUnits` (unlabeled ticks, exactly where the blue period
+   lines are), and drops `minorCandidates` entirely - there is no flat
+   interval that means anything on a real calendar, so this axis has
+   none anymore. Re-verified via the same DOM measurement: all 11
+   period-boundary `x1` values now equal their corresponding gridline
+   `x1` exactly (not approximately - identical floats), December
+   included.
+2. "Періоди мають однакову ширину" (Year AND, newly reported this
+   round, also Month) turned out to be a REAL bug this time, not a
+   perception issue - previous round's live test used the "TEST" demo
+   template's own quarterly-spaced periods (~90 days apart regardless
+   of type) and wrongly concluded from that alone that width-by-type
+   already worked. Root cause, found by constructing a genuinely
+   UNEQUAL test case (a 1-day period immediately followed by a
+   7-day one) and reading the rendered `<line>` `x1` values directly:
+   `x = unit/totalUnits * width` was ALWAYS correct (confirmed: a
+   1-day and a 7-day period DID render at a 1:7 pixel ratio when their
+   real start-day gap was actually 1:7) - the bug was entirely in
+   `addPeriod()`'s own DEFAULT for the new period's start, a flat `+1`
+   day regardless of the PREVIOUS period's own `type`. Since a period's
+   end is always implicitly the next period's own start (documented,
+   intentional), picking "Week" (or Year's own "Month") for a period
+   never had any visible effect UNLESS the day number was ALSO hand-
+   edited after clicking Add Period - which nothing in the UI hints at
+   needing. Fixed in both `AquariumLightControlMonthProfilesTab.jsx`
+   and `AquariumLightControlYearProfilesTab.jsx`: `addPeriod()` now
+   advances by the PREVIOUS period's own type-implied span (Day: +1,
+   Week: +7, Year's own Month: jumps to the 1st of the NEXT real
+   calendar month via `dayOfYear`, not a nominal +30) instead of a
+   flat +1 - still just a smarter DEFAULT, direct day-number edits
+   after the fact still override it same as before. Verified live via
+   `HTMLSelectElement`'s native setter + `dispatchEvent` (clicking a
+   real `<select>` via automated pixel coordinates proved unreliable -
+   two clicks landed on "Add Period" instead of the dropdown) - setting
+   a period's type to Week then adding the next period correctly
+   jumped 7 real days (10/01 → 10/08).
+3. Week Profiles' new hover highlight had a visible "shadow" artifact
+   on its left edge - traced to the `rounded` class (border-radius on
+   all 4 corners) forcing the browser to blend the straight `borderLeft`
+   color INTO the curved corner, rendering as a soft gradient smear
+   rather than a clean edge. Dropped `rounded` - no rounding was doing
+   anything useful on a plain borderless flex row anyway.
+4. Day AND Month Profiles' own yellow highlight (Round 9 items 5/6's
+   own fix) turned out completely invisible in practice, despite the
+   underlying state/logic being genuinely correct - confirmed via
+   `getComputedStyle`: the `<tr>` DID have the correct
+   `rgba(255,193,7,0.18)` background, but every `<CTableDataCell>`
+   inside it painted its OWN opaque white background on top, a plain
+   HTML table rendering quirk (row backgrounds only show through where
+   cells don't have their own). The FIRST live check of this session
+   (an early zoom screenshot) had actually shown a genuine, if faint,
+   difference - but that was CoreUI's own `active` prop, which the
+   Round 9 commit had already replaced with the (invisible) custom
+   background before this correction round started. Fixed by moving
+   `backgroundColor` onto every individual `<CTableDataCell>` in each
+   period row instead of the parent `<CTableRow>`, in
+   `AquariumLightControlMonthProfilesTab.jsx`,
+   `AquariumLightControlYearProfilesTab.jsx`, and - never touched by
+   the original item 6 fix at all, this round found it missing there
+   too - `AquariumLightControlProgramsTab.jsx` (Day Profiles), which
+   still had the blanket `<CTable hover>` (highlighting its own Add
+   Period row) AND no visible highlight of its own on real rows either.
+   All three now use the identical per-cell-background pattern.
+5. The conflict-period footer messages across all four tabs ("Day
+   Curves" has none - single-value cells, nothing to conflict) read
+   "Conflicting periods: day 1" with zero explanation of what was
+   actually wrong. Reworded per level: Day Profiles (the only level
+   with a REAL native clip check, `findClippingPeriods`) now reads
+   "Templates can't deliver requested power at: ..."; Week/Month/Year
+   (which only ever INHERIT a conflict from whichever child template a
+   period references) now read "Referenced templates/profiles can't
+   deliver requested power on/at: ...".
+6. `AquariumProfileChart.jsx`'s own `containerWidth` state defaulted to
+   a hardcoded `900` and only got corrected inside a plain `useEffect`,
+   which fires AFTER the browser's first paint - any container that
+   isn't ~900px wide visibly snapped to its real width one frame later
+   on every expand, the "малюється, потім підганяється FIT" jump.
+   Swapped to `useLayoutEffect`, which runs synchronously after DOM
+   mutations but BEFORE that paint - the correct width is already in
+   place by the time anything reaches the screen.
+
+Rebuilt `ui` only. Live-verified every item via direct DOM
+measurement/computed-style checks rather than screenshot eyeballing
+this time, specifically because that was the failure mode of the
+rejected commit - exact `x1` coordinate comparisons for item 1 (all 11
+period boundaries now match their gridlines exactly, not
+approximately), a deliberately unequal 1-day/7-day test case for item
+2 (not the demo template's own near-equal quarterly spacing),
+`getComputedStyle` on both the `<tr>` and its `<td>` children for item
+4 (caught the row-vs-cell painting quirk that a screenshot alone read
+as "still broken"), and native `HTMLSelectElement` setter +
+`dispatchEvent` instead of pixel-coordinate clicks for the dropdown
+interactions that kept missing their target. Committed in
+`nexus-edge-aquarium` only, not pushed.
+
+**Round 9 correction 2 (2026-09-20) - two more items from the same
+correction round, found after the commit above: the border accent
+added for Week Profiles' own row highlight was itself the wrong fix
+(not just visually rough - the user wanted it gone entirely, matching
+Day/Month Profiles' plain background-only look), and a genuinely new
+bug: changing the diagram zoom selector was shifting OTHER elements on
+the page.**
+
+1. Week Profiles' hover highlight still had a 3px left border after
+   the previous correction (added specifically because a plain
+   background alone didn't show through `<CFormSelect>`'s own opaque
+   one) - removed entirely per the user's explicit ask ("має бути так,
+   як в Day/Month Profiles формі"). Replaced with the SAME per-element
+   approach Day/Month/Year already use for their own table cells: the
+   weekday label `<span>` and the select's own wrapper `<div>` each
+   get the amber background directly (the wrapper also gained a small
+   permanent `p-1` - without it, zero padding around the select left
+   nothing for the background to show through, mirroring exactly why
+   CoreUI's own table cells already have padding that makes THEIR
+   highlight visible without needing a border).
+2. Changing the diagram zoom selector (Day Curves/Day Profiles' own
+   `Fit`/`2x`/`4x`/`8x`/`16x`) was shifting OTHER columns in the SAME
+   list table by a few pixels every time. Root cause: every consumer
+   embeds `AquariumProfileChart` inside a `<CTableDataCell
+   colSpan={...}>`, and that `<CTable>` uses the browser's default
+   `table-layout: auto` - even though the chart's own `overflow-x:
+   auto` correctly CLIPS its wide zoomed `<svg width={...}>` at paint
+   time, the table's auto-layout algorithm still uses that SVG's full
+   intrinsic width as a signal when computing how much of the table's
+   (unchanged) total width each OTHER column should get - so the
+   "Total"/"Max Total"/etc. headers visibly shifted despite the table
+   itself never changing width. `contain: 'layout'` (CSS Containment)
+   was tried first and measured, via `getBoundingClientRect`
+   before/after a zoom change, to have LITERALLY NO effect - table
+   auto-layout's own sizing algorithm doesn't appear to honor CSS
+   containment for this. What worked (also measured: the same column's
+   `left` delta went from ~-4.8px to exactly `0`): `width: '1px'` +
+   `minWidth: '100%'` on the chart's own container, the well-known
+   "make a box ignore its own content's intrinsic size for an
+   ancestor's layout purposes, while still rendering full-width"
+   trick - explicit `width` overrides the box's reported preferred
+   size (now ~1px regardless of how wide the SVG inside actually is),
+   `minWidth: 100%` re-stretches it to the real available width at
+   paint time.
+
+Rebuilt `ui` only. Verified item 2 via `getBoundingClientRect` on the
+"Total" table header before/after a scripted zoom-selector change
+(exact px deltas, not a screenshot glance) - `contain: layout`'s own
+failure was caught the same way, before it got committed as a false
+fix. Committed in `nexus-edge-aquarium` only, not pushed.
+
+**Round 9 correction 3 (2026-09-20) - Week Profiles' own periods table
+still didn't match Month/Year after two rounds of hand-tuning (border
+removed, but a bloated conflict-ring "shadow" and a different row
+height remained) - the user's own instruction this time was direct:
+stop approximating, reuse Month/Year's ACTUAL styles wholesale.**
+
+Two prior attempts had built Week's own periods list as plain flex
+`<div>`s, manually reproducing padding/background/box-shadow to LOOK
+like Month/Year's own `<CTable small borderless>`/`<CTableRow>`/
+`<CTableDataCell>` rows - each attempt introduced its own new
+divergence (a border accent, then a bloated conflict ring from added
+padding interacting with the box-shadow ring, plus a different overall
+row height from CoreUI's own table-cell padding never being exactly
+reproduced by hand). Converted `renderWeekdayRow` in
+`AquariumLightControlWeekProfilesTab.jsx` to use the literal same
+`<CTable small borderless>`/`<CTableRow>`/`<CTableDataCell>` structure
+Month/Year's own `renderMonthPeriodRow`/`renderYearPeriodRow` use,
+cell-by-cell (weekday label cell, Day Profile select cell with the
+SAME unpadded conflict-ring wrapper `<div>`, swap-up/down button cell)
+- not a lookalike copy, the actual same DOM nodes and CSS classes, so
+row height and the conflict ring's own proportions are now identical
+BY CONSTRUCTION rather than by careful hand-matching. `IconButton`
+usage also switched from `center` (a Week-specific vertical-centering
+prop, unnecessary once the buttons sit in normal table-cell flow) to
+plain `variant="ghost"`, matching Month/Year's own icon buttons
+exactly.
+
+Rebuilt `ui` only. Live-verified via direct DOM measurement - a
+zoomed screenshot of the conflict ring around a hovered "Regular"
+Week Profile's Monday-Sunday rows shows the ring hugging the select
+tightly (no bloat), and `getBoundingClientRect().height` on a Week
+period row vs. a Month period row both measured exactly `39` (px) -
+genuinely identical, not just visually close. Committed in
+`nexus-edge-aquarium` only, not pushed.

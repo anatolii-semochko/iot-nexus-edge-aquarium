@@ -69,12 +69,30 @@ const roundToStep = (minute, step) => Math.round(minute / step) * step
 // channel configured AND this specific row's own plant value is a real
 // number (e.g. always null for a bare Day Curve, which has no spectrum
 // awareness of its own).
-const formatSplit = (common, plant, hasPlantChannels, unit, digits) =>
-  common == null
-    ? '-'
-    : hasPlantChannels && plant != null
-      ? `${common.toFixed(digits)}${unit}/${plant.toFixed(digits)}${unit}`
-      : `${common.toFixed(digits)}${unit}`
+// Item 1 (AGENTS_TO_DO.md 2026-09-20) - each value gets its OWN title,
+// not one combined title spanning both. No cursor override anywhere
+// here - `title` alone doesn't change it, and the user was explicit
+// this must stay the plain pointer/default cursor.
+const formatSplit = (common, plant, hasPlantChannels, unit, digits, commonTitle, plantTitle) => {
+  if (common == null) return '-'
+  const commonSpan = (
+    <span key="common" title={commonTitle}>
+      {common.toFixed(digits)}
+      {unit}
+    </span>
+  )
+  if (!hasPlantChannels || plant == null) return commonSpan
+  return (
+    <>
+      {commonSpan}
+      {'/'}
+      <span key="plant" title={plantTitle}>
+        {plant.toFixed(digits)}
+        {unit}
+      </span>
+    </>
+  )
+}
 
 // Press-and-hold spinner behavior: a quick click steps once, holding
 // past HOLD_DELAY_MS auto-repeats every REPEAT_INTERVAL_MS until
@@ -611,6 +629,14 @@ const AquariumLightControlProgramsTab = ({ process }) => {
     const clippingPeriods = draftCurve
       ? findClippingPeriods(draft.periods, draftCurve, mainChannels, profilesById)
       : new Set()
+    // Item 1 (AGENTS_TO_DO.md 2026-09-20) - the footer's own one-line
+    // conflict summary, in period order - CSS truncation (not a JS
+    // "first N" cutoff) does the "only show what fits" job on its own,
+    // simpler and correct at any container width.
+    const clippingPeriodLabels = [...clippingPeriods]
+      .sort((a, b) => a - b)
+      .map((i) => `${minuteToHHMM(draft.periods[i].start)}–${minuteToHHMM(draft.periods[i].end)}`)
+      .join(', ')
 
     // Two equal side-by-side mini-tables for compactness (AGENTS_TO_DO.md
     // 2026-09-07 polish round) - `periods` plus one trailing "Add Period"
@@ -623,79 +649,95 @@ const AquariumLightControlProgramsTab = ({ process }) => {
     const col1Periods = draft.periods.slice(0, colSize)
     const col2Periods = draft.periods.slice(colSize)
 
-    const renderPeriodRow = (period, i) => (
-      <CTableRow
-        key={i}
-        onMouseEnter={() => setHoveredPeriod({ id, index: i })}
-        onMouseLeave={() => setHoveredPeriod((h) => (h?.id === id ? null : h))}
-      >
-        <CTableDataCell style={{ whiteSpace: 'nowrap', width: 0 }}>
-          {i === 0 ? (
-            <span
-              className="text-body-secondary d-block text-center border rounded-1"
-              style={{ padding: 2 }}
+    // Fix (AGENTS_TO_DO.md 2026-09-20, "Day/Month Profiles... жовту
+    // підсвітку взагалі видалив") - this row's own `hoveredPeriod` state
+    // already existed (wired straight into the diagram's own
+    // `hoveredIndex`) but NEVER drove any visible highlight on the row
+    // itself - the `<CTable hover>` below just gave every row (including
+    // the Add Period one) CoreUI's generic gray `:hover`. Now each real
+    // period row gets the SAME `--cui-warning` amber the diagram's own
+    // hoveredIndex rect uses, applied per-`<CTableDataCell>` (not the
+    // `<CTableRow>` itself - each cell paints its own opaque white
+    // background on top of the row's, a plain HTML table quirk, same
+    // fix Month/Year Profiles needed), and `hover` is dropped from the
+    // `<CTable>`s below so the Add Period row - which never sets
+    // `hoveredPeriod` - never lights up either.
+    const renderPeriodRow = (period, i) => {
+      const hoverBg = hoveredPeriod?.id === id && hoveredPeriod?.index === i ? 'rgba(255, 193, 7, 0.18)' : undefined
+      return (
+        <CTableRow
+          key={i}
+          onMouseEnter={() => setHoveredPeriod({ id, index: i })}
+          onMouseLeave={() => setHoveredPeriod((h) => (h?.id === id ? null : h))}
+        >
+          <CTableDataCell style={{ whiteSpace: 'nowrap', width: 0, backgroundColor: hoverBg }}>
+            {i === 0 ? (
+              <span
+                className="text-body-secondary d-block text-center border rounded-1"
+                style={{ padding: 2 }}
+              >
+                {minuteToHHMM(period.start)}
+              </span>
+            ) : (
+              <PeriodStartInput
+                minute={period.start}
+                step={minDuration}
+                onChange={(newMinute) => setPeriodBoundary(id, minDuration, i, newMinute)}
+              />
+            )}
+          </CTableDataCell>
+          <CTableDataCell style={{ backgroundColor: hoverBg }}>
+            <div
+              className={clippingPeriods.has(i) ? 'aq-clip-blink d-inline-block w-100' : undefined}
+              title={clippingPeriods.has(i) ? "This period's Light Profile clips at least one channel against the curve's own power here - Save is blocked until it fits." : undefined}
             >
-              {minuteToHHMM(period.start)}
-            </span>
-          ) : (
-            <PeriodStartInput
-              minute={period.start}
-              step={minDuration}
-              onChange={(newMinute) => setPeriodBoundary(id, minDuration, i, newMinute)}
-            />
-          )}
-        </CTableDataCell>
-        <CTableDataCell>
-          <div
-            className={clippingPeriods.has(i) ? 'aq-clip-blink d-inline-block w-100' : undefined}
-            title={clippingPeriods.has(i) ? "This period's Light Profile clips at least one channel against the curve's own power here - Save is blocked until it fits." : undefined}
-          >
-            <CFormSelect
-              size="sm"
-              value={period.lightProfileId ?? ''}
-              onChange={(e) => setPeriodProfile(id, i, e.target.value ? Number(e.target.value) : null)}
-            >
-              <option value="">- (0W)</option>
-              {profiles.map((prof) => (
-                <option key={prof.id} value={prof.id}>
-                  {prof.icon ? `${prof.icon} ` : ''}
-                  {prof.name}
-                </option>
-              ))}
-            </CFormSelect>
-          </div>
-        </CTableDataCell>
-        <CTableDataCell className="text-end" style={{ width: 0 }}>
-          <div className="d-flex justify-content-end">
-            <IconButton
-              icon={cilArrowTop}
-              size="sm"
-              variant="ghost"
-              disabled={i === 0}
-              onClick={() => swapOrder(id, i, -1)}
-              ariaLabel="Move up"
-            />
-            <IconButton
-              icon={cilArrowBottom}
-              size="sm"
-              variant="ghost"
-              disabled={i === draft.periods.length - 1}
-              onClick={() => swapOrder(id, i, 1)}
-              ariaLabel="Move down"
-            />
-            <IconButton
-              icon={cilTrash}
-              size="sm"
-              variant="ghost"
-              color="danger"
-              disabled={draft.periods.length <= 1}
-              onClick={() => removePeriod(id, i)}
-              ariaLabel="Remove period"
-            />
-          </div>
-        </CTableDataCell>
-      </CTableRow>
-    )
+              <CFormSelect
+                size="sm"
+                value={period.lightProfileId ?? ''}
+                onChange={(e) => setPeriodProfile(id, i, e.target.value ? Number(e.target.value) : null)}
+              >
+                <option value="">- (0W)</option>
+                {profiles.map((prof) => (
+                  <option key={prof.id} value={prof.id}>
+                    {prof.icon ? `${prof.icon} ` : ''}
+                    {prof.name}
+                  </option>
+                ))}
+              </CFormSelect>
+            </div>
+          </CTableDataCell>
+          <CTableDataCell className="text-end" style={{ width: 0, backgroundColor: hoverBg }}>
+            <div className="d-flex justify-content-end">
+              <IconButton
+                icon={cilArrowTop}
+                size="sm"
+                variant="ghost"
+                disabled={i === 0}
+                onClick={() => swapOrder(id, i, -1)}
+                ariaLabel="Move up"
+              />
+              <IconButton
+                icon={cilArrowBottom}
+                size="sm"
+                variant="ghost"
+                disabled={i === draft.periods.length - 1}
+                onClick={() => swapOrder(id, i, 1)}
+                ariaLabel="Move down"
+              />
+              <IconButton
+                icon={cilTrash}
+                size="sm"
+                variant="ghost"
+                color="danger"
+                disabled={draft.periods.length <= 1}
+                onClick={() => removePeriod(id, i)}
+                ariaLabel="Remove period"
+              />
+            </div>
+          </CTableDataCell>
+        </CTableRow>
+      )
+    }
 
     return (
       <div className="py-1 px-2">
@@ -824,10 +866,10 @@ const AquariumLightControlProgramsTab = ({ process }) => {
         )}
 
         <div className="d-flex gap-2 mb-2">
-          <CTable hover small borderless className="mb-0" style={{ flex: 1 }}>
+          <CTable small borderless className="mb-0" style={{ flex: 1 }}>
             <CTableBody>{col1Periods.map((period, j) => renderPeriodRow(period, j))}</CTableBody>
           </CTable>
-          <CTable hover small borderless className="mb-0" style={{ flex: 1 }}>
+          <CTable small borderless className="mb-0" style={{ flex: 1 }}>
             <CTableBody>
               {col2Periods.map((period, j) => renderPeriodRow(period, colSize + j))}
               <CTableRow>
@@ -853,36 +895,54 @@ const AquariumLightControlProgramsTab = ({ process }) => {
           </CTable>
         </div>
 
-        <div className="d-flex justify-content-end align-items-center gap-3 my-1">
-          {hasPlantChannels && metrics && (
-            <span className="text-body-secondary small">
-              Plant: <span style={{ fontWeight: 600 }}>{metrics.plantWh.toFixed(0)} Wh</span>
-              {metrics.totalWh > 0 && ` (${((metrics.plantWh / metrics.totalWh) * 100).toFixed(1)}%)`}
-            </span>
+        <div className="d-flex align-items-center gap-3 my-1">
+          {clippingPeriods.size > 0 && (
+            // Fix (AGENTS_TO_DO.md 2026-09-20, "не повідомляє, що за
+            // конфлікт") - "Conflicting periods: 08:00" alone never said
+            // WHAT was wrong. Spelled out: the assigned Light Profile
+            // can't deliver the requested spectrum% of the curve's own
+            // power on at least one channel without exceeding that
+            // channel's own max wattage (`findClippingPeriods`'s own
+            // check, above).
+            <div
+              className="text-danger small text-truncate"
+              style={{ flex: '1 1 auto', minWidth: 0 }}
+              title={`These periods' assigned templates can't deliver the requested power on at least one channel: ${clippingPeriodLabels}`}
+            >
+              Templates can't deliver requested power at: {clippingPeriodLabels}
+            </div>
           )}
-          {metrics && (
-            <span className="text-body-secondary small">
-              Total: <span style={{ fontWeight: 600 }}>{metrics.totalWh.toFixed(0)} Wh</span>
-            </span>
-          )}
-          <CButton
-            size="sm"
-            color="success"
-            disabled={busyId === id || clippingPeriods.size > 0}
-            title={clippingPeriods.size > 0 ? "One or more periods clip a channel against the curve's own power - fix the blinking selector(s) before saving." : undefined}
-            onClick={() => save(id)}
-          >
-            Save
-          </CButton>
-          <CButton
-            size="sm"
-            variant="outline"
-            color="secondary"
-            disabled={busyId === id}
-            onClick={() => (id === 'new' ? cancelNew() : toggleOne(id))}
-          >
-            Cancel
-          </CButton>
+          <div className="d-flex align-items-center gap-3 ms-auto flex-shrink-0">
+            {hasPlantChannels && metrics && (
+              <span className="text-body-secondary small">
+                Plant: <span style={{ fontWeight: 600 }}>{metrics.plantWh.toFixed(0)} Wh</span>
+                {metrics.totalWh > 0 && ` (${((metrics.plantWh / metrics.totalWh) * 100).toFixed(1)}%)`}
+              </span>
+            )}
+            {metrics && (
+              <span className="text-body-secondary small">
+                Total: <span style={{ fontWeight: 600 }}>{metrics.totalWh.toFixed(0)} Wh</span>
+              </span>
+            )}
+            <CButton
+              size="sm"
+              color="success"
+              disabled={busyId === id || clippingPeriods.size > 0}
+              title={clippingPeriods.size > 0 ? "One or more periods clip a channel against the curve's own power - fix the blinking selector(s) before saving." : undefined}
+              onClick={() => save(id)}
+            >
+              Save
+            </CButton>
+            <CButton
+              size="sm"
+              variant="outline"
+              color="secondary"
+              disabled={busyId === id}
+              onClick={() => (id === 'new' ? cancelNew() : toggleOne(id))}
+            >
+              Cancel
+            </CButton>
+          </div>
         </div>
       </div>
     )
@@ -958,13 +1018,37 @@ const AquariumLightControlProgramsTab = ({ process }) => {
                   </CBadge>
                 </CTableDataCell>
                 <CTableDataCell className={noBorderWhenExpanded}>
-                  {formatSplit(rowMax, p.plant_max_watts, hasPlantChannels, 'W', 1)}
+                  {formatSplit(
+                    rowMax,
+                    p.plant_max_watts,
+                    hasPlantChannels,
+                    'W',
+                    1,
+                    "Peak power (W) this profile's own curve declares at any point of the day, across ALL channels - its own ceiling, not scaled by Total/Day.",
+                    "Peak power (W) this profile's own curve declares at any point of the day, from PLANT channels only - its own ceiling, not scaled by Total/Day.",
+                  )}
                 </CTableDataCell>
                 <CTableDataCell className={noBorderWhenExpanded}>
-                  {formatSplit(rowMetrics.totalWh, rowMetrics.plantWh, hasPlantChannels, 'Wh', 0)}
+                  {formatSplit(
+                    rowMetrics.totalWh,
+                    rowMetrics.plantWh,
+                    hasPlantChannels,
+                    'Wh',
+                    0,
+                    'Energy (Wh) this profile would deliver over a full day at its own native power, across ALL channels, before any Total/Day scaling.',
+                    'Energy (Wh) this profile would deliver over a full day at its own native power, from PLANT channels only, before any Total/Day scaling.',
+                  )}
                 </CTableDataCell>
                 <CTableDataCell className={noBorderWhenExpanded}>
-                  {formatSplit(p.max_total_wh, p.plant_max_total_wh, hasPlantChannels, 'Wh', 0)}
+                  {formatSplit(
+                    p.max_total_wh,
+                    p.plant_max_total_wh,
+                    hasPlantChannels,
+                    'Wh',
+                    0,
+                    "The largest Total/Day (Wh) this profile could reach via uniform scaling, across ALL channels, before a channel's own power cap would distort the spectrum.",
+                    "The largest Total/Day (Wh) this profile could reach via uniform scaling, from PLANT channels only, before a channel's own power cap would distort the spectrum.",
+                  )}
                 </CTableDataCell>
                 <CTableDataCell className={`text-end ${noBorderWhenExpanded ?? ''}`}>
                   <div className="d-flex justify-content-end gap-1">

@@ -1,4 +1,4 @@
-import React, { useEffect, useId, useRef, useState } from 'react'
+import React, { useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 
 // One universal chart, replacing the three that grew independently
 // (CurveViewer/EqualizerEditor in AquariumLightControlPowerCurvesTab.jsx,
@@ -210,6 +210,7 @@ const AquariumProfileChart = ({
   hoveredIndex,
   formatUnitLabel,
   majorUnits,
+  unlabeledUnits = [],
   minorCandidates,
   zoom = 1,
   mode = 'viewer',
@@ -221,7 +222,16 @@ const AquariumProfileChart = ({
   const [dragUnit, setDragUnit] = useState(null)
   const containerRef = useRef(null)
   const [containerWidth, setContainerWidth] = useState(900)
-  useEffect(() => {
+  // Fix (AGENTS_TO_DO.md 2026-09-20, "діаграма спочатку малюється, а
+  // потім підганяється FIT... видно візуальний стрибок") - `useEffect`
+  // runs AFTER the browser has already painted the first frame at the
+  // hardcoded 900px fallback, so any container narrower/wider than that
+  // visibly snapped to its real width a frame later. `useLayoutEffect`
+  // runs synchronously after DOM mutations but BEFORE that paint, so
+  // the correct width is already in place by the time anything reaches
+  // the screen - same fix either way, just swapping which paint it
+  // lands before.
+  useLayoutEffect(() => {
     const el = containerRef.current
     if (!el) return undefined
     setContainerWidth(el.getBoundingClientRect().width)
@@ -303,7 +313,7 @@ const AquariumProfileChart = ({
   const minorUnits = []
   if (minorInterval) {
     for (let u = minorInterval; u < totalUnits; u += minorInterval) {
-      if (!majorUnits.includes(u)) minorUnits.push(u)
+      if (!majorUnits.includes(u) && !unlabeledUnits.includes(u)) minorUnits.push(u)
     }
   }
 
@@ -377,7 +387,40 @@ const AquariumProfileChart = ({
     )
 
   return (
-    <div ref={containerRef} className="mb-1" style={{ width: '100%', overflowX: 'auto' }} title="Scroll to pan">
+    <div
+      ref={containerRef}
+      className="mb-1"
+      // Fix (AGENTS_TO_DO.md 2026-09-20, "розсуваються елементи на
+      // сторінці поза діаграмою") - `overflowX: 'auto'` alone clips this
+      // container's own PAINTED content correctly, but a wide zoomed
+      // `<svg width={...}>` child still contributes its full intrinsic
+      // width when an ancestor with auto table-layout (every consumer
+      // embeds this inside a `<CTableDataCell colSpan={...}>`) measures
+      // preferred column widths - the table's own auto-layout algorithm
+      // rebalances how much of its (unchanged) total width each OTHER
+      // column gets based on that inflated preferred-width signal, which
+      // is what visibly shifted the table's other headers by a few px
+      // every time `zoom` changed. `contain: 'layout'` was tried first
+      // and measured to have NO effect - CSS containment isn't honored
+      // by the table auto-layout sizing algorithm specifically. The
+      // `width: '1px'` + `minWidth: '100%'` pair below IS effective
+      // (verified via `getBoundingClientRect` before/after a zoom
+      // change): an explicit `width` overrides intrinsic/content-based
+      // sizing for THIS box's own preferred-width contribution (now
+      // reported as ~1px, however wide the zoomed SVG inside actually
+      // is), while `minWidth: 100%` still stretches it to fill the real
+      // available width at paint time - same trick as the well-known
+      // flex-child version, applied here to a table-cell ancestor
+      // instead.
+      style={{ width: '1px', minWidth: '100%', overflowX: 'auto' }}
+      // ДОДАТКОВО (AGENTS_TO_DO.md 2026-09-20) - only true when `zoom`
+      // actually makes `width` wider than the container, i.e. panning
+      // is genuinely possible; at the default zoom=1 (every Week/
+      // Month/Year Profiles chart, and Day Curves/Day Profiles at
+      // their own default) the content never overflows, so the title
+      // was misleadingly promising a scroll that can't happen.
+      title={zoom > 1 ? 'Scroll to pan' : undefined}
+    >
       {hasBand && (
         <svg
           width={width}
@@ -466,6 +509,29 @@ const AquariumProfileChart = ({
             </text>
           </g>
         ))}
+        {/* Fix (AGENTS_TO_DO.md 2026-09-20) - reference gridlines with NO
+            label, for callers that need more gridlines than can fit
+            readable text (Year Profiles' own 12 real calendar-month
+            starts - `majorUnits` alone stays sparse/quarterly so its
+            own labels stay legible, this fills in the other 8 months as
+            plain unlabeled ticks at the SAME real positions the blue
+            period lines below use, so the two always agree by
+            construction). Excludes anything already in `majorUnits` -
+            same position, no point drawing it twice. */}
+        {unlabeledUnits
+          .filter((u) => !majorUnits.includes(u))
+          .map((u) => (
+            <line
+              key={u}
+              x1={x(u)}
+              y1={0}
+              x2={x(u)}
+              y2={plotHeight}
+              stroke="var(--cui-border-color, #444)"
+              strokeWidth={pxPerUnit}
+              strokeOpacity={0.5}
+            />
+          ))}
 
         {sortedPeriods.slice(1).map((p) => (
           <line key={p.start} x1={x(p.start)} y1={0} x2={x(p.start)} y2={plotHeight} stroke="var(--cui-info, blue)" strokeWidth={periodLineStrokeWidth} />

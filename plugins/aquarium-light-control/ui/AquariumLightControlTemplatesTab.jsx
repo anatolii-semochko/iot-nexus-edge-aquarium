@@ -56,12 +56,30 @@ const channelRangeStyle = (color, percent) => ({
 // "common/plant" cell formatting (AGENTS_TO_DO.md 2026-09-19 - "Total"
 // already split common/plant on Wh, but a Plant-heavy setup had no way
 // to see its own Plant-only Power/Max Total, only its own Total split).
-const formatSplit = (common, plant, hasPlantChannels, unit, digits) =>
-  common == null
-    ? '-'
-    : hasPlantChannels && plant != null
-      ? `${common.toFixed(digits)}${unit}/${plant.toFixed(digits)}${unit}`
-      : `${common.toFixed(digits)}${unit}`
+// Item 1 (AGENTS_TO_DO.md 2026-09-20) - each value gets its OWN title,
+// not one combined title spanning both. No cursor override anywhere
+// here - `title` alone doesn't change it, and the user was explicit
+// this must stay the plain pointer/default cursor.
+const formatSplit = (common, plant, hasPlantChannels, unit, digits, commonTitle, plantTitle) => {
+  if (common == null) return '-'
+  const commonSpan = (
+    <span key="common" title={commonTitle}>
+      {common.toFixed(digits)}
+      {unit}
+    </span>
+  )
+  if (!hasPlantChannels || plant == null) return commonSpan
+  return (
+    <>
+      {commonSpan}
+      {'/'}
+      <span key="plant" title={plantTitle}>
+        {plant.toFixed(digits)}
+        {unit}
+      </span>
+    </>
+  )
+}
 
 const channelWattsFromRow = (t, mainChannels) =>
   mainChannels.map((_, i) => ((t.channel_spectrum?.[i] ?? 0) / 100) * t.base_power_watts)
@@ -478,13 +496,37 @@ const AquariumLightControlTemplatesTab = ({ process }) => {
                   <AquariumLightProfilePreview channelWatts={channelWattsFromRow(t, mainChannels)} mainChannels={mainChannels} />
                 </CTableDataCell>
                 <CTableDataCell className={noBorderWhenExpanded}>
-                  {formatSplit(t.base_power_watts, t.plant_max_watts, hasPlantChannels, 'W', 1)}
+                  {formatSplit(
+                    t.base_power_watts,
+                    t.plant_max_watts,
+                    hasPlantChannels,
+                    'W',
+                    1,
+                    'Constant power (W) this profile draws at every moment of the day, across ALL channels, at its own configured spectrum.',
+                    'Constant power (W) this profile draws at every moment of the day, from PLANT channels only, at its own configured spectrum.',
+                  )}
                 </CTableDataCell>
                 <CTableDataCell className={noBorderWhenExpanded}>
-                  {formatSplit(t.total_wh, t.plant_wh, hasPlantChannels, 'Wh', 0)}
+                  {formatSplit(
+                    t.total_wh,
+                    t.plant_wh,
+                    hasPlantChannels,
+                    'Wh',
+                    0,
+                    'Energy (Wh) this profile would deliver over a full day at its own native power, across ALL channels, before any Total/Day scaling.',
+                    'Energy (Wh) this profile would deliver over a full day at its own native power, from PLANT channels only, before any Total/Day scaling.',
+                  )}
                 </CTableDataCell>
                 <CTableDataCell className={noBorderWhenExpanded}>
-                  {formatSplit(t.max_total_wh, t.plant_max_total_wh, hasPlantChannels, 'Wh', 0)}
+                  {formatSplit(
+                    t.max_total_wh,
+                    t.plant_max_total_wh,
+                    hasPlantChannels,
+                    'Wh',
+                    0,
+                    "The largest Total/Day (Wh) this profile could reach via uniform scaling, across ALL channels, before a channel's own power cap would distort the spectrum.",
+                    "The largest Total/Day (Wh) this profile could reach via uniform scaling, from PLANT channels only, before a channel's own power cap would distort the spectrum.",
+                  )}
                 </CTableDataCell>
                 <CTableDataCell className={`text-end ${noBorderWhenExpanded ?? ''}`}>
                   <div className="d-flex justify-content-end gap-1">
