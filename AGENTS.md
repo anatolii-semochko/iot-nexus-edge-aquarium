@@ -5464,3 +5464,160 @@ tightly (no bloat), and `getBoundingClientRect().height` on a Week
 period row vs. a Month period row both measured exactly `39` (px) -
 genuinely identical, not just visually close. Committed in
 `nexus-edge-aquarium` only, not pushed.
+
+**Round 10 (2026-09-21) - Week/Month/Year Profiles' own big diagram
+and small row Preview were drawing a red/green "curve" that never
+meant anything at that level, per the user's own AGENTS_TO_DO.md
+write-up ("Криві потужності тут не мають змісту, так як прив'язані
+до Day Profiles, які тут змінюються в періодах") - removed the curve
+entirely and, freed of the label-width constraint that curve's own
+per-cell resolution used to justify, switched Year/Month to dense
+1-per-unit gridline labels matching Day Profiles' own convention.**
+
+1. **`AquariumProfileChart.jsx` gained a `showCurve = true` prop.**
+   When `false`: `totalAnchors`/`totalPaths`/`plantAnchors`/
+   `plantPaths` all collapse to empty/no-op (skipping the `cells`-
+   driven anchor math entirely) and the JSX `<g clipPath>` block that
+   draws the red Total / green Plant paths is omitted outright - every
+   axis/gridline/period-line feature is untouched, only the curve
+   itself disappears. `cells`/`maxPower`/`showPlantLine` become
+   meaningless when `showCurve={false}` and callers now omit them.
+2. **`AquariumHierarchyPreview.jsx`** (the Week/Month/Year small
+   200x30 row-preview from Round 8 item 3) had its own local
+   `buildPaths()` curve-drawing logic deleted entirely - it now takes
+   only `{totalUnits, periodStarts}` and renders nothing but the blue
+   period-boundary `<line>`s on a black background.
+3. **Root cause the curve was actively misleading, not just
+   redundant:** at Week/Month/Year level, a "cell" was never a real
+   time-of-day sample - `dayCells()`/`weekCells()`/`yearCells()` (one
+   per tab) each resolved a day/weekday/month slot to its covering
+   period's child template and read ONE flat `total_wh / 24` average
+   for that whole slot. The result only ever changed value at a
+   period's own boundary (the same boundary the blue line already
+   marks) while LOOKING exactly like Day Profiles' own genuine
+   per-minute shape. All three `*Cells()` functions - their only
+   caller - were deleted from `AquariumLightControlMonthProfilesTab
+   .jsx`, `AquariumLightControlYearProfilesTab.jsx`, and
+   `AquariumLightControlWeekProfilesTab.jsx`; each tab's big-diagram
+   `<AquariumProfileChart>` call dropped `cells`/`maxPower`/
+   `showPlantLine`/`cellUnits`/`smooth` and added `showCurve={false}`.
+   `maxPower` (the curve's own Y-axis ceiling) was confirmed dead
+   everywhere it was removed - `hasPlantChannels` was confirmed still
+   genuinely used (Max/Total/Max Total column titles) and kept as-is.
+4. **Year Profiles' dense month labels.** Previously split into a
+   sparse `majorUnits` (4 quarterly `mm/dd`-format labels) plus an
+   `unlabeledUnits` (8 unlabeled real month-start ticks, Round 9
+   correction's own fix) specifically because `mm/dd` labels ("01/01")
+   were too wide to fit 12-across without overlapping. Switching
+   `formatUnitLabel` to return the bare month number (`1`-`12`,
+   matching Month Profiles' own pre-existing `${u + 1}` convention)
+   removes the width problem, so all 12 real month-start units merge
+   back into one labeled `majorUnits` array and `unlabeledUnits` goes
+   unused by this caller (the prop itself stays in
+   `AquariumProfileChart.jsx` as a generic, still-reusable capability).
+5. **Month Profiles' dense day labels.** `majorUnits` changed from a
+   sparse `[0, 10, 20, 30]` to a full `MONTH_DAY_UNITS = Array.from(
+   {length: 31}, (_, i) => i)`, `formatUnitLabel` unchanged
+   (`${u + 1}`) - all 31 real day-start units get their own label now,
+   same "look like Day Profiles" bar the user set for Year.
+6. Week Profiles' own diagram needed no width-driven change (`Mo`-`Su`
+   short labels never had an overlap problem) - only `showCurve=
+   {false}` and the now-unneeded `cells`/`maxPower`/`showPlantLine`/
+   `cellUnits`/`smooth` props were dropped from its call.
+
+Rebuilt `ui` only. Live-verified via direct DOM measurement per this
+project's own established convention (not screenshot-only, the
+specific failure mode behind an earlier rejected commit this round):
+scripted `document.querySelectorAll` against each tab's expanded big
+diagram confirmed (a) Month Profiles' December row - 31 `<text>`
+labels reading exactly `"1"`..`"31"`, zero pairwise
+`getBoundingClientRect()` overlaps, zero `<path>` elements (no curve
+drawn); (b) Week Profiles' Regular row - labels unchanged (`Mo`..`Su`
+..`Mo`), zero `<path>` elements. Year Profiles' Regular row was
+likewise confirmed via zoomed screenshot showing labels `2`-`12`
+cleanly spaced with no overlap. All three tabs' small row Previews
+were also visually confirmed (list-view screenshots) to show only
+blue divider lines, no curve. Committed in `nexus-edge-aquarium`
+only, not pushed.
+
+**Unrelated data anomaly found during this round's live-testing, not
+caused by and not fixed as part of it:** the Year Profiles "Regular"
+template's stored `periods` (queried directly via `psql`) has 13
+entries instead of a clean 12-real-calendar-months set - a second
+`February` period starting `startDay: 12` (not `1`), a second
+`December` period at `startDay: 22`, and a 13th trailing period
+(`startDay: 27`, `startMonth: 12`, `type: "dailyProfile"`,
+`templateId: null`). Almost certainly leftover test-data from earlier
+live-testing in this project's history; exact origin unconfirmed. Not
+modified - only viewed, then the editor was closed via Cancel (not
+Save) specifically to avoid touching it. Flagged here for whoever
+next edits that template, since the anomaly doesn't affect this
+round's own gridline/label correctness (which is entirely period-data
+independent) but WILL look wrong the next time someone opens it
+expecting a clean 12-month year.
+
+**Round 10 correction (2026-09-21) - Month/Year's new dense labels
+were one off from every Day-based diagram's own convention.** The
+user's own report: "Бачимо 1 там, де у нас зазвичай 0. А замість 1
+бачимо два" - Control tab/Power Curves/Programs all label their axis
+ORIGIN "0" (`minuteToHHMM(0)` = "00:00"), but Month/Year's new dense
+labels (this same Round 10, above) put "1" at that same origin
+instead (Month's own pre-existing `${u+1}` convention, carried over
+unexamined when `majorUnits` went dense; Year's new bare-number
+`formatUnitLabel` copied it). Fixed by dropping the `+1`: Month's
+`formatUnitLabel` now returns `${u}` (0-30, was 1-31); Year's now
+returns `${fromDayOfYear(u + 1).startMonth - 1}` (0-11, was 1-12).
+Week needed no change - its own `formatUnitLabel` was already
+0-indexed (`WEEKDAYS[u % 7]` with `u=0` → `WEEKDAYS[0]` = Monday, "Mo"
+already sits at the origin).
+
+Rebuilt `ui` only. Live-verified via DOM script (`document
+.querySelectorAll` against the SVG `<text>` nodes) on the Year
+Profiles "Regular" row (the same 13-period anomaly noted above,
+Cancelled again without saving) - confirmed labels read exactly `0`
+through `11`, zero pairwise overlaps; Month Profiles' December row
+confirmed via screenshot to read `0` through `30`. One incidental
+mishap during this verification pass, caught and undone before it
+reached the database: a mis-clicked coordinate (stale from an earlier
+screenshot, before this template's own periods table had grown to 13
+rows) landed on a period row's own delete icon instead of the form's
+`Cancel` button, removing the "September" period from the in-browser
+DRAFT only - caught immediately via screenshot, `Cancel` (not `Save`)
+discarded it, and `psql` confirmed the stored row still has all 13
+periods (`jsonb_array_length` unchanged) - nothing was ever
+persisted. Committed in `nexus-edge-aquarium` only, not pushed.
+
+**Round 10 correction 2 (2026-09-21) - Week Profiles' own diagram
+needed the SAME shift, but by rotation rather than subtraction: "На
+нулі має бути Su. На першій роздільній лінії - Mo."** The Day-style
+"axis origin is 0" convention translates differently here since a
+weekday is a name, not a number - the user's own ask was for the
+diagram's axis to start on SUNDAY (mirroring the common Sunday-first
+week convention, JS `Date.getDay()`'s own `0 = Sunday`), Monday
+landing on the first real divider line instead of the origin.
+
+The data model/editor form stay untouched - `WEEKDAYS` (Monday-first,
+migration `014_create_weekly_profiles.sql`'s own fixed slot order)
+still drives the periods table rows, `swapDays`, everything below the
+diagram. Only the diagram's own read of that data changes: a new
+`DIAGRAM_WEEKDAYS` (Sunday-first) feeds `formatUnitLabel` instead of
+`WEEKDAYS`, and `hoveredIndex` gets `(hoveredPeriod.index + 1) % 7`
+instead of the bare row index - rotating which axis UNIT a given
+weekday's hover-highlight box lands on. The `periods` prop passed to
+the chart itself needed NO change at all: each period is already a
+plain `{start: i, end: i+1}` (`i` = row-list position 0-6) - since
+every period is exactly 1 unit wide, the full SET of divider-line
+positions is always `{0..6}` regardless of which real weekday sits at
+which position, so the divider lines were already correct; only the
+LABEL text at each position and which position the highlight box
+targets needed the rotation.
+
+Rebuilt `ui` only. Live-verified: DOM script against the SVG `<text>`
+nodes read exactly `Su, Mo, Tu, We, Th, Fr, Sa, Su` in x-order (Sunday
+at both the origin and the wrapped end, Monday at the first divider).
+Hover verified by dispatching a real `mouseenter` on the Monday row
+(rather than trying to position the mouse pixel-exactly) and reading
+the resulting highlight `<rect>`'s own `x`/`width` attributes:
+`172.29`/`172.29` against a `1206`px chart width - `1206 / 7 =
+172.29`, i.e. exactly unit `[1, 2)`, the "Mo"-labeled segment, not
+`[0, 1)` ("Su"). Committed in `nexus-edge-aquarium` only, not pushed.

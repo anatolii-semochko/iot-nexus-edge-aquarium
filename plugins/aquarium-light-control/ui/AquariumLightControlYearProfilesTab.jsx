@@ -87,54 +87,33 @@ const fromDayOfYear = (doy) => {
   return { startMonth: 12, startDay: 31 }
 }
 
-// Item 2 (AGENTS_TO_DO.md 2026-09-20, retried) - all 12 REAL month
-// starts, not a flat interval. First attempt fed this straight into
-// `majorUnits` (labels+gridlines together) - that fixed the alignment
-// for THOSE 12 lines, but `minorCandidates=[1,5,10]` was still there
-// drawing its OWN flat-10-day-interval gridlines (plus a text label on
-// every one of THOSE, and every one of the 12 month lines too) -
-// neither the flat-10-day lines nor their labels have anything to do
-// with real months, so the result was both still-misaligned gray lines
-// (the 10-day ones) AND an unreadable wall of overlapping date labels.
-// Now: `majorUnits` stays the ORIGINAL sparse quarterly set (readable
-// labels, unchanged from before Round 9), `unlabeledUnits` carries all
-// 12 real month starts as plain tick marks (no label, no interval
-// arithmetic to drift), and `minorCandidates` is gone entirely - there
-// is no flat interval that means anything on a real calendar, so this
-// axis has none.
+// Item 2 (AGENTS_TO_DO.md 2026-09-20, retried twice) - all 12 REAL
+// month starts, not a flat interval. First attempt fed this straight
+// into `majorUnits` (labels+gridlines together) with the original
+// sparse quarterly set left as-is elsewhere - that meant only 4 of the
+// 12 got a label. Second attempt split it into a labeled sparse
+// `majorUnits` + an unlabeled `unlabeledUnits` for the other 8, to dodge
+// mm/dd-format labels overlapping at 12-wide density. Now (2026-09-21,
+// "Встанови 12 лейблів від 1 до 12... Подивись, як в Day Profiles") -
+// `formatUnitLabel` returns just the bare month NUMBER, short enough
+// that all 12 fit labeled, same as Month Profiles' own bare day
+// numbers - so this merges back into ONE `majorUnits` array and the
+// whole `unlabeledUnits` split (still a generic, reusable capability
+// on `AquariumProfileChart` itself) is no longer needed on THIS axis.
+//
+// 0-based, not calendar 1-12 (AGENTS_TO_DO.md 2026-09-21 correction -
+// "Бачимо 1 там, де у нас зазвичай 0") - Day-based diagrams (Control
+// tab, Power Curves, Programs) all label their own axis ORIGIN "0"
+// (`minuteToHHMM(0)` = "00:00"), so the first real month boundary here
+// gets "0" too, not "1", for the same reason Month Profiles' own day
+// labels went 0-based rather than calendar 1-31.
 const MONTH_START_UNITS = Array.from({ length: 12 }, (_, m) => dayOfYear(m + 1, 1) - 1)
 
-// One cell per day-of-year (0-365, `dayOfYear` is 1-based so this
-// subtracts 1) - same resolve-then-read-already-cascaded-MPT approach
-// as Month Profiles' own `dayCells`, one level deeper (`type` can also
-// be `monthlyProfile` here, resolved against `monthProfiles`).
-const dayCells = (periods, dailyProfiles, weekProfiles, monthProfiles) => {
-  const sorted = [...periods].sort((a, b) => dayOfYear(a.startMonth, a.startDay) - dayOfYear(b.startMonth, b.startDay))
-  const listFor = (type) => ({ dailyProfile: dailyProfiles, weeklyProfile: weekProfiles, monthlyProfile: monthProfiles })[type]
-  const templateFor = (doy) => {
-    let covering = sorted[0]
-    for (const p of sorted) {
-      if (dayOfYear(p.startMonth, p.startDay) <= doy) covering = p
-      else break
-    }
-    return listFor(covering.type)?.find((t) => t.id === covering.templateId)
-  }
-  return Array.from({ length: 366 }, (_, i) => {
-    const doy = i + 1
-    const row = templateFor(doy)
-    return {
-      unit: i,
-      totalW: row?.total_wh != null ? row.total_wh / 24 : 0,
-      plantW: row?.plant_wh != null ? row.plant_wh / 24 : 0,
-    }
-  })
-}
-
 // Item 3 (AGENTS_TO_DO.md 2026-09-20) - period boundaries in the SAME
-// `unit` space `dayCells` above already uses (`dayOfYear - 1`,
-// 0-based), skipping the first period's own boundary - same "no
-// divider at the very start" convention `AquariumProfileChart`'s own
-// `periods` prop already follows.
+// `unit` space the chart's own axis uses (`dayOfYear - 1`, 0-based),
+// skipping the first period's own boundary - same "no divider at the
+// very start" convention `AquariumProfileChart`'s own `periods` prop
+// already follows.
 const periodStartUnits = (periods) =>
   [...periods]
     .sort((a, b) => dayOfYear(a.startMonth, a.startDay) - dayOfYear(b.startMonth, b.startDay))
@@ -173,7 +152,6 @@ const moveBoundary = (periods, i, proposedMonth, proposedDay) => {
 
 const AquariumLightControlYearProfilesTab = ({ process }) => {
   const mainChannels = process?.config?.mainChannels ?? []
-  const maxPower = mainChannels.filter((c) => c.enabled).reduce((sum, c) => sum + (c.maxPowerWatts ?? 0), 0) || 100
   const hasPlantChannels = mainChannels.some((c) => c.enabled && c.isPlant)
   const [hoveredPeriod, setHoveredPeriod] = useState(null)
   const [yearProfiles, setYearProfiles] = useState(null)
@@ -399,11 +377,7 @@ const AquariumLightControlYearProfilesTab = ({ process }) => {
 
         <AquariumProfileChart
           totalUnits={366}
-          cellUnits={1}
-          cells={dayCells(draft.periods, dailyProfiles, weekProfiles, monthProfiles)}
-          maxPower={maxPower}
-          showPlantLine={hasPlantChannels}
-          smooth={draft.calcMethod === 'smooth'}
+          showCurve={false}
           periods={draft.periods.map((p, i) => ({
             start: dayOfYear(p.startMonth, p.startDay) - 1,
             end:
@@ -412,12 +386,8 @@ const AquariumLightControlYearProfilesTab = ({ process }) => {
                 : 367) - 1,
           }))}
           hoveredIndex={hoveredPeriod?.id === id ? hoveredPeriod.index : null}
-          formatUnitLabel={(u) => {
-            const { startMonth, startDay } = fromDayOfYear(u + 1)
-            return mmdd(startMonth, startDay)
-          }}
-          majorUnits={[0, dayOfYear(4, 1) - 1, dayOfYear(7, 1) - 1, dayOfYear(10, 1) - 1]}
-          unlabeledUnits={MONTH_START_UNITS}
+          formatUnitLabel={(u) => `${fromDayOfYear(u + 1).startMonth - 1}`}
+          majorUnits={MONTH_START_UNITS}
         />
 
         {(() => {
@@ -667,13 +637,7 @@ const AquariumLightControlYearProfilesTab = ({ process }) => {
                     </div>
                   </CTableDataCell>
                   <CTableDataCell className={noBorderWhenExpanded} title={summary}>
-                    <AquariumHierarchyPreview
-                      cells={dayCells(y.periods, dailyProfiles, weekProfiles, monthProfiles)}
-                      totalUnits={366}
-                      maxPower={maxPower}
-                      showPlantLine={hasPlantChannels}
-                      periodStarts={periodStartUnits(y.periods)}
-                    />
+                    <AquariumHierarchyPreview totalUnits={366} periodStarts={periodStartUnits(y.periods)} />
                   </CTableDataCell>
                   <CTableDataCell className={noBorderWhenExpanded}>
                     <CBadge color={y.calc_method === 'smooth' ? 'info' : 'secondary'}>

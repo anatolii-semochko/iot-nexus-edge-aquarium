@@ -70,22 +70,18 @@ const WEEKDAY_LABELS = {
   sunday: 'Sunday',
 }
 const WEEKDAY_SHORT = { monday: 'Mo', tuesday: 'Tu', wednesday: 'We', thursday: 'Th', friday: 'Fr', saturday: 'Sa', sunday: 'Su' }
+// Diagram-only axis order (AGENTS_TO_DO.md 2026-09-21 - "На нулі має
+// бути Su. На першій роздільній лінії - Mo") - the data model/editor
+// rows above stay Monday-first (`WEEKDAYS`, unchanged - the schema's
+// own fixed slot order), but the big diagram's own axis now starts on
+// Sunday, matching the same 0-based-origin convention Day/Month/Year's
+// diagrams all settled on this same round. Only this local array
+// changes; `periods`' own start/end positions stay plain `0..6`
+// (unaffected by which weekday sits where - a period's `start` IS its
+// axis unit already, the rotation only changes which LABEL text and
+// which row's hover-highlight maps to which unit).
+const DIAGRAM_WEEKDAYS = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday']
 
-// One cell per weekday (Monday first, matching `WEEKDAYS`'s own fixed
-// order) - each reads its own assigned Day Profile's already-cascaded
-// MPT average, same "totalW/plantW = child's own total_wh/plant_wh
-// divided by 24" convention `AquariumLightControlMonthProfilesTab.jsx`'s
-// own `dayCells()` already established, just over 7 fixed slots
-// instead of a variable-length covering-period lookup.
-const weekCells = (periods, dailyProfiles) =>
-  periods.map((p, i) => {
-    const row = dailyProfiles?.find((d) => d.id === p.dailyProfileId)
-    return {
-      unit: i,
-      totalW: row?.total_wh != null ? row.total_wh / 24 : 0,
-      plantW: row?.plant_wh != null ? row.plant_wh / 24 : 0,
-    }
-  })
 
 const emptyDraft = () => ({
   name: '',
@@ -103,7 +99,6 @@ const draftFromRow = (w) => ({
 
 const AquariumLightControlWeekProfilesTab = ({ process }) => {
   const mainChannels = process?.config?.mainChannels ?? []
-  const maxPower = mainChannels.filter((c) => c.enabled).reduce((sum, c) => sum + (c.maxPowerWatts ?? 0), 0) || 100
   const hasPlantChannels = mainChannels.some((c) => c.enabled && c.isPlant)
   const [weekProfiles, setWeekProfiles] = useState(null)
   const [dailyProfiles, setDailyProfiles] = useState(null)
@@ -265,19 +260,15 @@ const AquariumLightControlWeekProfilesTab = ({ process }) => {
 
         <AquariumProfileChart
           totalUnits={7}
-          cellUnits={1}
-          cells={weekCells(draft.periods, dailyProfiles)}
-          maxPower={maxPower}
-          showPlantLine={hasPlantChannels}
-          smooth={draft.calcMethod === 'smooth'}
+          showCurve={false}
           // Item 3 (AGENTS_TO_DO.md 2026-09-20) - period-boundary lines
           // between weekdays, same as Day/Month/Year Profiles' own big
           // diagrams already have - one period per weekday slot here,
           // so `start`/`end` are just the slot's own index (no real-
           // calendar conversion needed, unlike Year's own `dayOfYear`).
           periods={draft.periods.map((p, i) => ({ start: i, end: i + 1 }))}
-          hoveredIndex={hoveredPeriod?.id === id ? hoveredPeriod.index : null}
-          formatUnitLabel={(u) => WEEKDAY_SHORT[WEEKDAYS[u % 7]]}
+          hoveredIndex={hoveredPeriod?.id === id ? (hoveredPeriod.index + 1) % 7 : null}
+          formatUnitLabel={(u) => WEEKDAY_SHORT[DIAGRAM_WEEKDAYS[u % 7]]}
           majorUnits={[0, 1, 2, 3, 4, 5, 6, 7]}
         />
 
@@ -473,13 +464,7 @@ const AquariumLightControlWeekProfilesTab = ({ process }) => {
                     </div>
                   </CTableDataCell>
                   <CTableDataCell className={noBorderWhenExpanded}>
-                    <AquariumHierarchyPreview
-                      cells={weekCells(w.periods, dailyProfiles)}
-                      totalUnits={7}
-                      maxPower={maxPower}
-                      showPlantLine={hasPlantChannels}
-                      periodStarts={[1, 2, 3, 4, 5, 6]}
-                    />
+                    <AquariumHierarchyPreview totalUnits={7} periodStarts={[1, 2, 3, 4, 5, 6]} />
                   </CTableDataCell>
                   <CTableDataCell className={noBorderWhenExpanded}>
                     <CBadge color={w.calc_method === 'smooth' ? 'info' : 'secondary'}>

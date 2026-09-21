@@ -163,6 +163,10 @@ function buildRawPaths(cells, cellUnits, valueOf, x, y, plotBottom, width) {
  *
  * `cells` - array of `{ unit, totalW, plantW? }`, ascending, one entry
  * per grid cell of width `cellUnits`, covering `[0, totalUnits)`.
+ * Ignored entirely when `showCurve={false}` (Week/Month/Year Profiles,
+ * AGENTS_TO_DO.md 2026-09-21 - at those levels a cell's own value is
+ * one flat per-period average, not a real shape, so callers there omit
+ * `cells`/`cellUnits`/`maxPower`/`showPlantLine` altogether).
  * `periods` (optional) - array of `{ start, end }` in the same unit
  * space, for the blue divider lines + `hoveredIndex`'s own yellow
  * highlight (same convention Day Profiles' own diagram already uses).
@@ -204,6 +208,16 @@ const AquariumProfileChart = ({
   cells,
   maxPower,
   showPlantLine = false,
+  // Fix (AGENTS_TO_DO.md 2026-09-21) - Week/Month/Year Profiles' own
+  // "curve" was never a real time-of-day shape at that level (one flat
+  // `total_wh / 24` average per period, changing only at the SAME
+  // boundary the blue `periods` lines already mark) - misleading, not
+  // just redundant. `showCurve = false` skips the total/plant path
+  // rendering (and the `cells`-driven anchor math feeding it) entirely
+  // for those callers, while every axis/gridline/period-line feature
+  // below stays untouched - `cells`/`maxPower`/`showPlantLine` become
+  // unused and callers now omit them.
+  showCurve = true,
   cellColor,
   smooth = true,
   periods,
@@ -270,17 +284,20 @@ const AquariumProfileChart = ({
   const x = (unit) => (unit / totalUnits) * width
   const y = (watts) => plotHeight - (Math.min(watts, maxPower) / maxPower) * plotHeight
 
-  const totalAnchors = buildAnchors(cells, cellUnits, totalUnits, (c) => c.totalW, y)
-  const totalPaths = smooth
-    ? buildSmoothPaths(totalAnchors, x, plotHeight, width)
-    : buildRawPaths(cells, cellUnits, (c) => c.totalW, x, y, plotHeight, width)
+  const totalAnchors = showCurve ? buildAnchors(cells, cellUnits, totalUnits, (c) => c.totalW, y) : []
+  const totalPaths = !showCurve
+    ? { strokePath: '', fillPath: '' }
+    : smooth
+      ? buildSmoothPaths(totalAnchors, x, plotHeight, width)
+      : buildRawPaths(cells, cellUnits, (c) => c.totalW, x, y, plotHeight, width)
 
-  const plantAnchors = showPlantLine ? buildAnchors(cells, cellUnits, totalUnits, (c) => c.plantW ?? 0, y) : []
-  const plantPaths = showPlantLine
-    ? smooth
-      ? buildSmoothPaths(plantAnchors, x, plotHeight, width)
-      : buildRawPaths(cells, cellUnits, (c) => c.plantW ?? 0, x, y, plotHeight, width)
-    : null
+  const plantAnchors = showCurve && showPlantLine ? buildAnchors(cells, cellUnits, totalUnits, (c) => c.plantW ?? 0, y) : []
+  const plantPaths =
+    showCurve && showPlantLine
+      ? smooth
+        ? buildSmoothPaths(plantAnchors, x, plotHeight, width)
+        : buildRawPaths(cells, cellUnits, (c) => c.plantW ?? 0, x, y, plotHeight, width)
+      : null
 
   const gradientStops = hasBand
     ? cells.map((c) => ({
@@ -537,16 +554,18 @@ const AquariumProfileChart = ({
           <line key={p.start} x1={x(p.start)} y1={0} x2={x(p.start)} y2={plotHeight} stroke="var(--cui-info, blue)" strokeWidth={periodLineStrokeWidth} />
         ))}
 
-        <g clipPath={`url(#${clipId})`}>
-          {showPlantLine && plantPaths && (
-            <>
-              <path d={plantPaths.fillPath} fill="#2eb85c" fillOpacity={0.25} stroke="none" />
-              <path d={plantPaths.strokePath} fill="none" stroke="#2eb85c" strokeWidth={2 * pxPerUnit} strokeOpacity={0.9} />
-            </>
-          )}
-          <path d={totalPaths.fillPath} fill="#fff" fillOpacity={0.15} stroke="none" />
-          <path d={totalPaths.strokePath} fill="none" stroke="red" strokeWidth={2 * pxPerUnit} strokeOpacity={0.85} />
-        </g>
+        {showCurve && (
+          <g clipPath={`url(#${clipId})`}>
+            {showPlantLine && plantPaths && (
+              <>
+                <path d={plantPaths.fillPath} fill="#2eb85c" fillOpacity={0.25} stroke="none" />
+                <path d={plantPaths.strokePath} fill="none" stroke="#2eb85c" strokeWidth={2 * pxPerUnit} strokeOpacity={0.9} />
+              </>
+            )}
+            <path d={totalPaths.fillPath} fill="#fff" fillOpacity={0.15} stroke="none" />
+            <path d={totalPaths.strokePath} fill="none" stroke="red" strokeWidth={2 * pxPerUnit} strokeOpacity={0.85} />
+          </g>
+        )}
 
         {hoverHighlight(plotHeight)}
 

@@ -36,15 +36,17 @@ import AquariumHierarchyPreview from './AquariumHierarchyPreview'
 // The chart was a deliberate 196px stub until 2026-09-14 (the user's
 // own words - "якщо це нетривіальна задача, то відкладаємо компоненту
 // графіка на наступний крок") - now real, `AquariumProfileChart.jsx`,
-// this tab's own first consumer. One cell per day (1-31, not per
-// minute) - each day resolves to whichever period covers it, then
-// reads THAT period's own template's already-cascaded MPT (step 7,
-// `mpt.ts`) instead of descending to raw curve data. `total_wh`/24 and
-// `plant_wh`/24 (average Watts over the day) are plotted, not
-// `max_watts` (a peak) - averages are the only day-level quantity that
-// stays dimensionally meaningful next to each other on one axis and
-// meshes with a day-to-day Smooth interpolation the way an
-// instantaneous peak wouldn't.
+// this tab's own first consumer.
+//
+// Fix (AGENTS_TO_DO.md 2026-09-21) - the diagram/preview used to also
+// draw a red/green "curve" here (`dayCells()`, since removed) - one
+// flat `total_wh/24` average per period, not a real time-of-day shape,
+// misleading since it looked exactly like a genuine one. `showCurve=
+// false` now, gridlines only. All 31 real day boundaries get their own
+// gridline+label (`MONTH_DAY_UNITS`, plain numbers already short
+// enough to not crowd at this density - unlike Year's own mm/dd
+// labels, no sparse/unlabeled split needed here).
+const MONTH_DAY_UNITS = Array.from({ length: 31 }, (_, i) => i)
 // "common/plant" cell formatting (AGENTS_TO_DO.md 2026-09-19 - "Total"
 // already split common/plant on Wh, but a Plant-heavy setup had no way
 // to see its own Plant-only Max/Max Total, only its own Total split).
@@ -73,30 +75,8 @@ const formatSplit = (common, plant, hasPlantChannels, unit, digits, commonTitle,
   )
 }
 
-const dayCells = (periods, dailyProfiles, weekProfiles) => {
-  const sorted = [...periods].sort((a, b) => a.startDay - b.startDay)
-  const templateFor = (day) => {
-    let covering = sorted[0]
-    for (const p of sorted) {
-      if (p.startDay <= day) covering = p
-      else break
-    }
-    const list = covering.type === 'dailyProfile' ? dailyProfiles : weekProfiles
-    return list?.find((t) => t.id === covering.templateId)
-  }
-  return Array.from({ length: 31 }, (_, i) => {
-    const day = i + 1
-    const row = templateFor(day)
-    return {
-      unit: i,
-      totalW: row?.total_wh != null ? row.total_wh / 24 : 0,
-      plantW: row?.plant_wh != null ? row.plant_wh / 24 : 0,
-    }
-  })
-}
-
 // Item 3 (AGENTS_TO_DO.md 2026-09-20) - period boundaries in the SAME
-// `unit` space `dayCells` above already uses (`startDay - 1`, 0-based),
+// `unit` space the chart's own axis uses (`startDay - 1`, 0-based),
 // skipping the very first period's own boundary (always `startDay: 1`
 // -> unit 0) - same "no divider at the very start" convention the big
 // `AquariumProfileChart`'s own `periods` prop already follows.
@@ -134,7 +114,6 @@ const moveBoundary = (periods, i, value) => {
 
 const AquariumLightControlMonthProfilesTab = ({ process }) => {
   const mainChannels = process?.config?.mainChannels ?? []
-  const maxPower = mainChannels.filter((c) => c.enabled).reduce((sum, c) => sum + (c.maxPowerWatts ?? 0), 0) || 100
   const hasPlantChannels = mainChannels.some((c) => c.enabled && c.isPlant)
   const [monthProfiles, setMonthProfiles] = useState(null)
   const [dailyProfiles, setDailyProfiles] = useState(null)
@@ -352,19 +331,14 @@ const AquariumLightControlMonthProfilesTab = ({ process }) => {
 
         <AquariumProfileChart
           totalUnits={31}
-          cellUnits={1}
-          cells={dayCells(draft.periods, dailyProfiles, weekProfiles)}
-          maxPower={maxPower}
-          showPlantLine={hasPlantChannels}
-          smooth={draft.calcMethod === 'smooth'}
+          showCurve={false}
           periods={draft.periods.map((p, i) => ({
             start: p.startDay - 1,
             end: (draft.periods[i + 1]?.startDay ?? 32) - 1,
           }))}
           hoveredIndex={hoveredPeriod?.id === id ? hoveredPeriod.index : null}
-          formatUnitLabel={(u) => `${u + 1}`}
-          majorUnits={[0, 10, 20, 30]}
-          minorCandidates={[1, 2, 5]}
+          formatUnitLabel={(u) => `${u}`}
+          majorUnits={MONTH_DAY_UNITS}
         />
 
         {(() => {
@@ -610,13 +584,7 @@ const AquariumLightControlMonthProfilesTab = ({ process }) => {
                     </div>
                   </CTableDataCell>
                   <CTableDataCell className={noBorderWhenExpanded} title={summary}>
-                    <AquariumHierarchyPreview
-                      cells={dayCells(m.periods, dailyProfiles, weekProfiles)}
-                      totalUnits={31}
-                      maxPower={maxPower}
-                      showPlantLine={hasPlantChannels}
-                      periodStarts={periodStartUnits(m.periods)}
-                    />
+                    <AquariumHierarchyPreview totalUnits={31} periodStarts={periodStartUnits(m.periods)} />
                   </CTableDataCell>
                   <CTableDataCell className={noBorderWhenExpanded}>
                     <CBadge color={m.calc_method === 'smooth' ? 'info' : 'secondary'}>
