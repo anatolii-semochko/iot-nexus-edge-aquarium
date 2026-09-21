@@ -29,8 +29,8 @@ static void encodeFloat(float value, uint8_t *buf) {
   memcpy(buf, &value, 4);
 }
 
-void canBusReceiveTargets(float *mainTargets, bool *mainTargetsUpdated, float *externalLevels,
-                           bool *externalLevelsUpdated) {
+void canBusReceiveTargets(float *mainTargets, uint8_t *mainTargetTiers, bool *mainTargetsUpdated,
+                           float *externalLevels, bool *externalLevelsUpdated) {
   CAN_message_t msg;
   while (can1.read(msg)) {
     if (msg.len < 4) continue;
@@ -38,6 +38,10 @@ void canBusReceiveTargets(float *mainTargets, bool *mainTargetsUpdated, float *e
     if (msg.id >= CAN_ID_MAIN_TARGET_BASE && msg.id < CAN_ID_MAIN_TARGET_BASE + MAIN_CHANNEL_COUNT) {
       uint8_t i = msg.id - CAN_ID_MAIN_TARGET_BASE;
       mainTargets[i] = decodeFloat(msg.buf);
+      // Byte 4 (ramp tier) is optional - the old 4-byte float-only
+      // frame shape still works, defaulting to SLOW (config.h's own
+      // comment on canBusReceiveTargets' declaration).
+      mainTargetTiers[i] = (msg.len >= 5) ? msg.buf[4] : RAMP_TIER_SLOW;
       mainTargetsUpdated[i] = true;
     } else if (msg.id >= CAN_ID_EXTERNAL_LEVEL_BASE &&
                msg.id < CAN_ID_EXTERNAL_LEVEL_BASE + EXTERNAL_CHANNEL_COUNT) {

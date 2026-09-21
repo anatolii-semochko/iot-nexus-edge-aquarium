@@ -72,12 +72,27 @@ static const uint8_t INA226_I2C_ADDRESSES[MAIN_CHANNEL_COUNT] = {
 // weather-node.
 #define HEARTBEAT_TX_INTERVAL_MS 1000
 
-// Main channel ramp: current -> target over this duration, in this many
-// steps - "1-3 сек" per the spec, splitting the difference. External
-// channels have no ramp at all (change instantly - see main.cpp).
-#define RAMP_DURATION_MS 2000
+// Main channel ramp - THREE selectable speed tiers (node command scheme
+// v2, AGENTS_TO_DO.md 2026-09-21), replacing the old single fixed 2s
+// ramp: INSTANT (no ramp at all - for Smooth=RAW templates, a genuine
+// step change, not a fast ramp), FAST (a few hundred ms - for
+// accelerated template test-playback, where a whole simulated day is
+// compressed into a handful of real seconds and each per-minute target
+// change needs to visibly resolve well inside that window), SLOW (the
+// original ~2s ramp - regular natural daily lighting, Smooth=Smooth
+// templates). Selected PER CHANNEL, per CAN frame - byte 4 of the
+// MAIN_TARGET frame (see can_bus.cpp's own `canBusReceiveTargets`) -
+// defaults to SLOW when that byte is absent (a 4-byte float-only frame,
+// the old wire format), so any sender that hasn't adopted the new byte
+// yet keeps getting exactly the old always-2s behavior.
+#define RAMP_TIER_INSTANT 0
+#define RAMP_TIER_FAST 1
+#define RAMP_TIER_SLOW 2
+#define RAMP_DURATION_FAST_MS 200
+#define RAMP_DURATION_SLOW_MS 2000
 #define RAMP_STEP_MS 50
-#define RAMP_STEPS (RAMP_DURATION_MS / RAMP_STEP_MS)
+#define RAMP_STEPS_FAST (RAMP_DURATION_FAST_MS / RAMP_STEP_MS)
+#define RAMP_STEPS_SLOW (RAMP_DURATION_SLOW_MS / RAMP_STEP_MS)
 
 // INA226 read + actual-power TX cadence - independent of the ramp step
 // rate, no need to sample current faster than this settles.

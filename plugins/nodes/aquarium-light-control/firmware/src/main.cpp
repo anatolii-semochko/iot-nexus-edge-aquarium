@@ -34,6 +34,12 @@ static unsigned long lastRampStepAt = 0;
 
 static float mainTargetW[MAIN_CHANNEL_COUNT] = {0};
 static float mainCurrentW[MAIN_CHANNEL_COUNT] = {0};
+// Defaults to SLOW (the pre-v2 behavior) until the first MAIN_TARGET
+// frame for a channel actually arrives with its own tier byte - set
+// explicitly in setup() below, NOT via aggregate-initializer shorthand
+// (`= {RAMP_TIER_SLOW}` would only set element 0, zero-filling the
+// rest to RAMP_TIER_INSTANT).
+static uint8_t mainRampTier[MAIN_CHANNEL_COUNT];
 static float externalLevel[EXTERNAL_CHANNEL_COUNT] = {0};
 
 static void applyMainChannel(uint8_t i) {
@@ -51,6 +57,7 @@ static void applyExternalChannel(uint8_t i) {
 }
 
 void setup() {
+  for (uint8_t i = 0; i < MAIN_CHANNEL_COUNT; i++) mainRampTier[i] = RAMP_TIER_SLOW;
   pca9685Init();
   powerSensorsInit();
   canBusInit();
@@ -71,7 +78,7 @@ void loop() {
   // arrived this cycle get `*Updated[i] == true`.
   bool mainTargetsUpdated[MAIN_CHANNEL_COUNT] = {false};
   bool externalLevelsUpdated[EXTERNAL_CHANNEL_COUNT] = {false};
-  canBusReceiveTargets(mainTargetW, mainTargetsUpdated, externalLevel, externalLevelsUpdated);
+  canBusReceiveTargets(mainTargetW, mainRampTier, mainTargetsUpdated, externalLevel, externalLevelsUpdated);
 
   // 3. External channels apply instantly - no ramp in firmware (spec's
   // own words: any smoothing for these is the process's job).
@@ -82,11 +89,22 @@ void loop() {
   // 4. Main channels ramp toward their target, stepped on their own
   // interval - a fixed-size step per tick (not "steps to arrival in N
   // ticks"), so re-targeting mid-ramp just smoothly redirects rather
-  // than needing to recompute a step count.
+  // than needing to recompute a step count. Step size now depends on
+  // each channel's own selected tier (config.h's own RAMP_TIER_*
+  // comment) - INSTANT snaps straight to target every tick (no ramp),
+  // FAST/SLOW each get their own step size derived from their own
+  // duration, same fixed RAMP_STEP_MS cadence for all three.
   if (now - lastRampStepAt >= RAMP_STEP_MS) {
     lastRampStepAt = now;
-    const float step = FIRMWARE_MAX_CHANNEL_POWER_W / RAMP_STEPS;
+    const float stepFast = FIRMWARE_MAX_CHANNEL_POWER_W / RAMP_STEPS_FAST;
+    const float stepSlow = FIRMWARE_MAX_CHANNEL_POWER_W / RAMP_STEPS_SLOW;
     for (uint8_t i = 0; i < MAIN_CHANNEL_COUNT; i++) {
+      if (mainRampTier[i] == RAMP_TIER_INSTANT) {
+        mainCurrentW[i] = mainTargetW[i];
+        applyMainChannel(i);
+        continue;
+      }
+      const float step = (mainRampTier[i] == RAMP_TIER_FAST) ? stepFast : stepSlow;
       float delta = mainTargetW[i] - mainCurrentW[i];
       if (fabsf(delta) <= step) {
         mainCurrentW[i] = mainTargetW[i];

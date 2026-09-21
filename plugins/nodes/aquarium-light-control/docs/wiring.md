@@ -57,7 +57,7 @@ the `0x320`-`0x33F` block:
 | CAN ID        | Direction              | Payload |
 |---------------|-------------------------|---------|
 | 0x320         | node -> Raspberry (TX)  | Uint32, 4 bytes - free-running heartbeat counter |
-| 0x321-0x328   | Raspberry -> node (RX)  | Float32, 4 bytes - main channel N's target power (Watts), one ID per channel (N=0..7) |
+| 0x321-0x328   | Raspberry -> node (RX)  | Float32 (bytes 0-3) - main channel N's target power (Watts) - PLUS optional byte 4 (node command scheme v2, AGENTS_TO_DO.md 2026-09-21) - ramp tier: `0`=INSTANT, `1`=FAST, `2`=SLOW (default when byte 4 is absent - see "Ramp behavior" below). 4 or 5 bytes, one ID per channel (N=0..7) |
 | 0x329-0x330   | node -> Raspberry (TX)  | Float32, 4 bytes - main channel N's measured power (Watts, INA226), one ID per channel |
 | 0x331-0x334   | Raspberry -> node (RX)  | Float32, 4 bytes - external channel N's PWM level (0-100%), one ID per channel (N=0..3) |
 
@@ -118,13 +118,41 @@ PCA9685 channel N (8-11) ---- direct PWM/MOSFET gate drive for
 
 ## Ramp behavior
 
-Main channels ramp their physical output from current to target over
-`RAMP_DURATION_MS` (`config.h`, default 2000ms - "1-3 сек" per the
-spec, splitting the difference), stepped every `RAMP_STEP_MS` (50ms,
-40 steps). External channels change instantly, no ramp in firmware
-("плавні зміни будуть реалізовуватися виключно на рівні процесу" - the
-spec's own words - any smoothing for external channels is the
-process's job, not firmware's).
+Node command scheme v2 (AGENTS_TO_DO.md 2026-09-21) - corrects the
+original spec's own assumption ("STM32 does not change power
+instantly, only smoothly ramped, a few seconds delay") into an
+explicit, per-command-selectable THREE-tier contract, replacing the
+original single fixed ramp:
+
+| Tier | Byte 4 value | Duration | Used for |
+|------|--------------|----------|----------|
+| INSTANT | `0` | none - a genuine step change | `Smooth=RAW` templates - the UI's own step-function chart should match physical reality |
+| FAST | `1` | `RAMP_DURATION_FAST_MS` (`config.h`, 200ms) | Accelerated template test-playback (Control/Day Curves/Day Profiles/Spectrum Profiles "Test" buttons) - a whole simulated day compressed into a handful of real seconds needs each per-minute target change to visibly resolve well inside that window |
+| SLOW | `2` | `RAMP_DURATION_SLOW_MS` (`config.h`, 2000ms - unchanged from the original single-tier design) | `Smooth=Smooth` templates - regular natural daily lighting |
+
+Selected PER CHANNEL, per CAN frame - byte 4 of that channel's own
+0x321-0x328 target frame (table above). Byte 4 is OPTIONAL - a sender
+that only sends the original 4-byte float payload gets SLOW (the old
+always-2s behavior), so this is backward compatible with anything
+still using the v1 wire format. All three tiers share the same
+`RAMP_STEP_MS` (50ms) tick cadence - only the per-tick step size (and,
+for INSTANT, whether a ramp happens at all) differs; see
+`../firmware/src/main.cpp`'s own ramp loop and `config.h`'s own
+`RAMP_TIER_*`/`RAMP_DURATION_*_MS` block.
+
+External channels change instantly, no ramp in firmware ("плавні
+зміни будуть реалізовуватися виключно на рівні процесу" - the spec's
+own words - any smoothing for external channels is the process's job,
+not firmware's) - unaffected by the v2 scheme above, which only
+applies to main channels.
+
+**Status (2026-09-21):** firmware source updated for the v2 scheme,
+NOT build/flash-verified - no physical node assembled yet (components
+still on order), same "written, reasoned through, untested" status as
+the rest of this firmware. The Raspberry-side sender (device-service's
+CAN encode path / the process's own target-write call) also needs to
+start emitting the 5-byte frame shape to actually select a tier - see
+AGENTS_TO_DO.md's own Test/Stop feature roadmap for that work.
 
 ## Display text over CAN - NOT YET DESIGNED
 
