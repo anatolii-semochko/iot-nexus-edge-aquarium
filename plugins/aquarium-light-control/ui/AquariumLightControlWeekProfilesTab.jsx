@@ -243,24 +243,44 @@ const AquariumLightControlWeekProfilesTab = ({ process }) => {
         />
 
         <div className="mb-2">
-          {draft.periods.map((p, i) => (
+          {draft.periods.map((p, i) => {
+            // Item 2 (AGENTS_TO_DO.md 2026-09-20, cascaded conflict
+            // propagation) - a period referencing an already-conflicted
+            // Day Profile INHERITS that status (static background, not
+            // the live blink Day Profiles' own editor uses - there's no
+            // curve/spectrum combination being chosen HERE, just which
+            // child to reference, so this is reporting an EXISTING
+            // conflict, not catching a fresh one being introduced).
+            const referencedConflict = p.dailyProfileId != null && dailyProfiles.find((dp) => dp.id === p.dailyProfileId)?.has_conflict
+            return (
             <div key={p.weekday} className="d-flex align-items-center gap-2 mb-2">
               <span className="small text-truncate" style={{ width: '6rem', flex: '0 0 auto' }}>
                 {WEEKDAY_LABELS[p.weekday]}
               </span>
-              <CFormSelect
-                size="sm"
+              <div
                 className="flex-grow-1"
-                value={p.dailyProfileId ?? ''}
-                onChange={(e) => setDay(id, p.weekday, e.target.value ? Number(e.target.value) : null)}
+                // A plain background color sits BEHIND `<select>`'s own
+                // opaque one and never shows - a box-shadow ring (same
+                // technique Day Profiles' own `aq-clip-blink` uses, just
+                // static, no animation - this isn't catching a mistake
+                // being made live, just reporting an inherited one) sits
+                // on top and is always visible regardless of theme.
+                style={referencedConflict ? { boxShadow: '0 0 0 2px var(--cui-danger, #e55353)', borderRadius: '0.25rem' } : undefined}
+                title={referencedConflict ? 'This day references a Day Profile that already has a conflicting period.' : undefined}
               >
-                <option value="">- none -</option>
-                {dailyProfiles.map((dp) => (
-                  <option key={dp.id} value={dp.id}>
-                    {dp.name}
-                  </option>
-                ))}
-              </CFormSelect>
+                <CFormSelect
+                  size="sm"
+                  value={p.dailyProfileId ?? ''}
+                  onChange={(e) => setDay(id, p.weekday, e.target.value ? Number(e.target.value) : null)}
+                >
+                  <option value="">- none -</option>
+                  {dailyProfiles.map((dp) => (
+                    <option key={dp.id} value={dp.id}>
+                      {dp.name}
+                    </option>
+                  ))}
+                </CFormSelect>
+              </div>
               <IconButton
                 icon={cilArrowTop}
                 size="sm"
@@ -280,7 +300,8 @@ const AquariumLightControlWeekProfilesTab = ({ process }) => {
                 onClick={() => swapDays(id, i, 1)}
               />
             </div>
-          ))}
+            )
+          })}
         </div>
 
         <div className="d-flex justify-content-end align-items-center gap-2 my-1">
@@ -342,7 +363,7 @@ const AquariumLightControlWeekProfilesTab = ({ process }) => {
             const noBorderWhenExpanded = isExpanded(w.id) ? 'border-bottom-0' : undefined
             return (
               <React.Fragment key={w.id}>
-                <CTableRow>
+                <CTableRow color={w.has_conflict ? 'warning' : undefined}>
                   <CTableDataCell className={noBorderWhenExpanded}>{w.name}</CTableDataCell>
                   <CTableDataCell className={noBorderWhenExpanded}>
                     <div

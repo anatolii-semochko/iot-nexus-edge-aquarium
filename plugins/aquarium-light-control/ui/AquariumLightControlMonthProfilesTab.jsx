@@ -350,18 +350,33 @@ const AquariumLightControlMonthProfilesTab = ({ process }) => {
                   </CFormSelect>
                 </CTableDataCell>
                 <CTableDataCell>
-                  <CFormSelect
-                    size="sm"
-                    value={p.templateId ?? ''}
-                    onChange={(e) => setPeriodTemplate(id, i, e.target.value ? Number(e.target.value) : null)}
-                  >
-                    <option value="">- none -</option>
-                    {(p.type === 'dailyProfile' ? dailyProfiles : weekProfiles).map((t) => (
-                      <option key={t.id} value={t.id}>
-                        {t.name}
-                      </option>
-                    ))}
-                  </CFormSelect>
+                  {(() => {
+                    // Item 2 (AGENTS_TO_DO.md 2026-09-20, cascaded conflict
+                    // propagation) - inherits the referenced child's own
+                    // `has_conflict`, static background (not a live blink -
+                    // no curve/spectrum combination is being chosen HERE).
+                    const options = p.type === 'dailyProfile' ? dailyProfiles : weekProfiles
+                    const referencedConflict = p.templateId != null && options.find((t) => t.id === p.templateId)?.has_conflict
+                    return (
+                      <div
+                        style={referencedConflict ? { boxShadow: '0 0 0 2px var(--cui-danger, #e55353)', borderRadius: '0.25rem' } : undefined}
+                        title={referencedConflict ? 'This period references a template that already has a conflicting period.' : undefined}
+                      >
+                        <CFormSelect
+                          size="sm"
+                          value={p.templateId ?? ''}
+                          onChange={(e) => setPeriodTemplate(id, i, e.target.value ? Number(e.target.value) : null)}
+                        >
+                          <option value="">- none -</option>
+                          {options.map((t) => (
+                            <option key={t.id} value={t.id}>
+                              {t.name}
+                            </option>
+                          ))}
+                        </CFormSelect>
+                      </div>
+                    )
+                  })()}
                 </CTableDataCell>
                 <CTableDataCell className="text-end" style={{ width: 0 }}>
                   <div className="d-flex justify-content-end">
@@ -465,7 +480,7 @@ const AquariumLightControlMonthProfilesTab = ({ process }) => {
               .join(', ')
             return (
               <React.Fragment key={m.id}>
-                <CTableRow>
+                <CTableRow color={m.has_conflict ? 'warning' : undefined}>
                   <CTableDataCell className={noBorderWhenExpanded}>{m.name}</CTableDataCell>
                   <CTableDataCell className={noBorderWhenExpanded}>
                     <div

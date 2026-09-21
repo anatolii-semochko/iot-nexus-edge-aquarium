@@ -1,5 +1,5 @@
 import type { Pool } from "pg";
-import type { ProfileType } from "./mpt.ts";
+import { TABLE_BY_TYPE, type ProfileType } from "./mpt.ts";
 
 // DMCTW ("Daily Minute-Channel Table of Watts" - AGENTS_TO_DO.md
 // 2026-09-12/13, Seasons/profile-hierarchy spec, execution plan step
@@ -128,6 +128,22 @@ export interface DmctwResult {
    * `step_minutes` for flat/spectrum, `1440` (one flat cell spanning
    * the whole day) for constant. */
   chartCellUnits: number;
+  /** Item 4 (AGENTS_TO_DO.md 2026-09-20) - Control tab's own dynamic
+   * Y-axis ceiling, so the chart's peak touches exactly 100% at WHDAY =
+   * the ACTIVE leaf's own `max_total_wh` - `maxWatts_native x
+   * (maxTotalWh / totalWh)`, i.e. the native curve's own peak scaled by
+   * the exact same `scaleHeadroom` ratio `max_total_wh` is built from
+   * (uniform scaling preserves proportions, so the new peak after that
+   * scale is exactly `maxWatts * scaleHeadroom`). Read from whichever
+   * SPECIFIC leaf (`resolved.leafType`/`leafId`) resolves for TODAY,
+   * not the container's own persisted MIN-aggregated-across-ALL-
+   * children number - AGENTS.md's own "Item 3" analysis: those are a
+   * different, more conservative quantity that generally won't let
+   * today's own curve touch 100% even at its own reported ceiling.
+   * `null` when the leaf's own MPT isn't computable yet (e.g. a Day
+   * Curve/Light Profile with no channel-aware Plant split, or a
+   * profile that's never been saved since some upstream MPT change). */
+  referenceCeiling: { common: number | null; plant: number | null };
 }
 
 const WEEKDAYS = ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"] as const;
@@ -150,6 +166,7 @@ function zeroResult(numChannels: number): DmctwResult {
     whCoefficient: 0,
     chartCells: [{ minute: 0, totalW: 0, plantW: 0, channelWatts: new Array(numChannels).fill(0) }],
     chartCellUnits: 1440,
+    referenceCeiling: { common: null, plant: null },
   };
 }
 
@@ -175,10 +192,27 @@ interface LightProfileData {
 // period (the same combination `mpt.ts`'s own `computeDailyProfileMpt`
 // already uses, just sampled at 1-minute resolution here instead of
 // at the curve's own point granularity).
+// `leafType`/`leafId` (item 4, AGENTS_TO_DO.md 2026-09-20) - which
+// SPECIFIC dailyCurve/lightProfile/dailyProfile row today's own
+// resolution bottomed out at, carried through every recursive
+// weekly/monthly/yearly hop unchanged (each just returns its own
+// recursive call's result). Lets a caller look up that ONE leaf's own
+// already-cached native `max_watts`/`total_wh`/`max_total_wh` columns
+// directly - the container's own (MIN-aggregated-across-ALL-children)
+// numbers are a DIFFERENT, more conservative quantity (AGENTS.md's own
+// "Item 3" analysis) and would defeat the point of a per-day-specific
+// reference ceiling.
 type ResolvedDay =
-  | { kind: "flat"; curve: CurveData }
-  | { kind: "spectrum"; curve: CurveData; periods: PeriodData[]; profilesById: Record<number, LightProfileData> }
-  | { kind: "constant"; profile: LightProfileData };
+  | { kind: "flat"; curve: CurveData; leafType: "dailyCurve"; leafId: number }
+  | {
+      kind: "spectrum";
+      curve: CurveData;
+      periods: PeriodData[];
+      profilesById: Record<number, LightProfileData>;
+      leafType: "dailyProfile";
+      leafId: number;
+    }
+  | { kind: "constant"; profile: LightProfileData; leafType: "lightProfile"; leafId: number };
 
 async function fetchCurve(pool: Pool, id: number): Promise<CurveData | null> {
   const r = await pool.query<CurveData>("SELECT step_minutes, points FROM power_curves WHERE id = $1", [id]);
@@ -213,14 +247,14 @@ function periodCoveringStart<T extends { start: number }>(periods: T[], target: 
 async function resolveDay(pool: Pool, type: ProfileType, id: number, today: Date): Promise<ResolvedDay | null> {
   if (type === "dailyCurve") {
     const curve = await fetchCurve(pool, id);
-    return curve ? { kind: "flat", curve } : null;
+    return curve ? { kind: "flat", curve, leafType: "dailyCurve", leafId: id } : null;
   }
   if (type === "lightProfile") {
     const r = await pool.query<LightProfileData>(
       "SELECT base_power_watts, channel_spectrum FROM light_templates WHERE id = $1",
       [id],
     );
-    return r.rows[0] ? { kind: "constant", profile: r.rows[0] } : null;
+    return r.rows[0] ? { kind: "constant", profile: r.rows[0], leafType: "lightProfile", leafId: id } : null;
   }
   if (type === "dailyProfile") {
     const r = await pool.query<{ power_curve_id: number | null; periods: PeriodData[] }>(
@@ -232,7 +266,7 @@ async function resolveDay(pool: Pool, type: ProfileType, id: number, today: Date
     const curve = await fetchCurve(pool, program.power_curve_id);
     if (!curve) return null;
     const profilesById = await fetchAllLightProfiles(pool);
-    return { kind: "spectrum", curve, periods: program.periods, profilesById };
+    return { kind: "spectrum", curve, periods: program.periods, profilesById, leafType: "dailyProfile", leafId: id };
   }
   if (type === "weeklyProfile") {
     const r = await pool.query<{ periods: { weekday: string; dailyProfileId: number | null }[] }>(
@@ -373,6 +407,33 @@ function chartCellsFor(
   return { cellUnits: resolved.curve.step_minutes, cells };
 }
 
+// Item 4's own reference ceiling - see `DmctwResult.referenceCeiling`'s
+// own comment for the full "why the leaf's own MPT, not the container's"
+// reasoning. `totalWh > 0` guards both a genuine divide-by-zero AND the
+// `totalWh === 0` "nothing to scale" case zeroResult already treats as
+// "no ceiling" elsewhere in this file.
+async function referenceCeilingFor(pool: Pool, resolved: ResolvedDay): Promise<{ common: number | null; plant: number | null }> {
+  const table = TABLE_BY_TYPE[resolved.leafType];
+  const r = await pool.query<{
+    max_watts: number | null;
+    total_wh: number | null;
+    max_total_wh: number | null;
+    plant_max_watts: number | null;
+    plant_wh: number | null;
+    plant_max_total_wh: number | null;
+  }>(`SELECT max_watts, total_wh, max_total_wh, plant_max_watts, plant_wh, plant_max_total_wh FROM ${table} WHERE id = $1`, [
+    resolved.leafId,
+  ]);
+  const row = r.rows[0];
+  if (!row) return { common: null, plant: null };
+  const scale = (maxWatts: number | null, totalWh: number | null, maxTotalWh: number | null) =>
+    maxWatts !== null && totalWh !== null && totalWh > 0 && maxTotalWh !== null ? maxWatts * (maxTotalWh / totalWh) : null;
+  return {
+    common: scale(row.max_watts, row.total_wh, row.max_total_wh),
+    plant: scale(row.plant_max_watts, row.plant_wh, row.plant_max_total_wh),
+  };
+}
+
 export async function computeDmctw(
   pool: Pool,
   mainChannels: MainChannel[],
@@ -424,6 +485,7 @@ export async function computeDmctw(
   }));
 
   const { cells: chartCells, cellUnits: chartCellUnits } = chartCellsFor(resolved, mainChannels, whCoefficient);
+  const referenceCeiling = await referenceCeilingFor(pool, resolved);
 
-  return { rows, resolved: true, nativeTotalWh, whCoefficient, chartCells, chartCellUnits };
+  return { rows, resolved: true, nativeTotalWh, whCoefficient, chartCells, chartCellUnits, referenceCeiling };
 }

@@ -1,6 +1,6 @@
 import type { FastifyInstance } from "fastify";
 import type { Pool } from "pg";
-import { recalcAndReturn, TABLE_BY_TYPE, type ProfileType } from "./mpt.ts";
+import { CONFLICT_CAPABLE, recalcAndReturn, TABLE_BY_TYPE, type ProfileType } from "./mpt.ts";
 import { computeDmctw } from "./dmctw.ts";
 
 // Light templates (Node Aquarium Light.txt, AGENTS_TO_DO.md 2026-08-23,
@@ -94,6 +94,8 @@ interface WeeklyProfileRow {
   max_total_wh: number | null;
   plant_max_watts: number | null;
   plant_max_total_wh: number | null;
+  has_conflict: boolean;
+  conflict_periods: number[];
   created_at: string;
   updated_at: string;
 }
@@ -148,6 +150,8 @@ interface MonthlyProfileRow {
   max_total_wh: number | null;
   plant_max_watts: number | null;
   plant_max_total_wh: number | null;
+  has_conflict: boolean;
+  conflict_periods: number[];
   created_at: string;
   updated_at: string;
 }
@@ -228,6 +232,8 @@ interface YearlyProfileRow {
   max_total_wh: number | null;
   plant_max_watts: number | null;
   plant_max_total_wh: number | null;
+  has_conflict: boolean;
+  conflict_periods: number[];
   created_at: string;
   updated_at: string;
 }
@@ -316,6 +322,8 @@ interface LightProgramRow {
   max_total_wh: number | null;
   plant_max_watts: number | null;
   plant_max_total_wh: number | null;
+  has_conflict: boolean;
+  conflict_periods: number[];
   created_at: string;
   updated_at: string;
 }
@@ -1168,13 +1176,38 @@ export default async function (app: FastifyInstance, { pool }: { pool: Pool }): 
     // curve to interpolate) - the value is never read for that type,
     // 'raw' here is just a type-safe placeholder.
     let calcMethod: CalcMethod = "raw";
+    // Item 3 (AGENTS_TO_DO.md 2026-09-20, "Warning тільки при активному
+    // темплейті") - the ACTIVE (type, id)'s own `max_total_wh`/
+    // `has_conflict`, NOT whichever leaf resolves for today
+    // (`computeDmctw`'s own `referenceCeiling` is that different,
+    // per-day concept, item 4) - "чи такий темплейт застосовує", i.e.
+    // whichever row the user actually selected, container or leaf
+    // alike. `dailyCurve`/`lightProfile` never have `has_conflict`
+    // (`CONFLICT_CAPABLE`) - selecting one directly can never itself be
+    // "a conflicting template" in this sense.
+    let activeMaxTotalWh: number | null = null;
+    let activeHasConflict = false;
     if (activeProfileType !== "lightProfile") {
       const table = TABLE_BY_TYPE[activeProfileType];
-      const r = await pool.query<{ calc_method: CalcMethod }>(`SELECT calc_method FROM ${table} WHERE id = $1`, [
-        activeProfileId,
-      ]);
-      if (r.rows[0]) calcMethod = r.rows[0].calc_method;
+      const hasConflictColumn = CONFLICT_CAPABLE.has(activeProfileType);
+      const r = await pool.query<{ calc_method: CalcMethod; max_total_wh: number | null; has_conflict?: boolean }>(
+        `SELECT calc_method, max_total_wh${hasConflictColumn ? ", has_conflict" : ""} FROM ${table} WHERE id = $1`,
+        [activeProfileId],
+      );
+      if (r.rows[0]) {
+        calcMethod = r.rows[0].calc_method;
+        activeMaxTotalWh = r.rows[0].max_total_wh;
+        activeHasConflict = r.rows[0].has_conflict ?? false;
+      }
+    } else {
+      const r = await pool.query<{ max_total_wh: number | null }>(
+        "SELECT max_total_wh FROM light_templates WHERE id = $1",
+        [activeProfileId],
+      );
+      activeMaxTotalWh = r.rows[0]?.max_total_wh ?? null;
     }
+    const overBudget = activeMaxTotalWh !== null && whDay > activeMaxTotalWh;
+    const warning = overBudget || activeHasConflict;
 
     const result = await computeDmctw(pool, mainChannels, calcMethod, {
       activeProfileType,
@@ -1182,6 +1215,16 @@ export default async function (app: FastifyInstance, { pool }: { pool: Pool }): 
       today: new Date(),
       whDay,
     });
-    return { ...result, activeProfileType, activeProfileId, whDay, calcMethod };
+    return {
+      ...result,
+      activeProfileType,
+      activeProfileId,
+      whDay,
+      calcMethod,
+      activeMaxTotalWh,
+      activeHasConflict,
+      overBudget,
+      warning,
+    };
   });
 }

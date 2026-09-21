@@ -33,12 +33,17 @@ import AquariumProfileChart from './AquariumProfileChart'
 // new levels above Day Profiles, giving the full planned final order
 // (Control, Year, Month, Week, Day Profiles, Day Curves, Spectrum
 // Profiles).
+// `conflictRoute` (item 2, AGENTS_TO_DO.md 2026-09-20) - only the four
+// levels that actually own periods (and so can carry a `has_conflict`
+// flag, migration 020) get one; `dailyCurve`/`lightProfile` never do
+// (see mpt.ts's own `CONFLICT_CAPABLE`), so their own tabs never show
+// a badge.
 const TABS = [
   { key: 'control', label: 'Control', icon: cilSpeedometer },
-  { key: 'year-profiles', label: 'Year Profiles', icon: cilLoopCircular },
-  { key: 'month-profiles', label: 'Month Profiles', icon: cilCalendarCheck },
-  { key: 'week-profiles', label: 'Week Profiles', icon: cilGrid },
-  { key: 'programs', label: 'Day Profiles', icon: cilCalendar },
+  { key: 'year-profiles', label: 'Year Profiles', icon: cilLoopCircular, conflictRoute: '/yearly-profiles' },
+  { key: 'month-profiles', label: 'Month Profiles', icon: cilCalendarCheck, conflictRoute: '/monthly-profiles' },
+  { key: 'week-profiles', label: 'Week Profiles', icon: cilGrid, conflictRoute: '/weekly-profiles' },
+  { key: 'programs', label: 'Day Profiles', icon: cilCalendar, conflictRoute: '/light-programs' },
   { key: 'power-curves', label: 'Day Curves', icon: cilEqualizer },
   { key: 'templates', label: 'Spectrum Profiles', icon: cilLightbulb },
 ]
@@ -115,6 +120,12 @@ const ControlTab = ({ process }) => {
   const mode = metrics.mode ?? 'auto'
   const mainChannels = process.config.mainChannels ?? []
   const hasPlantChannels = mainChannels.some((c) => c.enabled && c.isPlant)
+  // Fixed system-aggregate ceiling - kept only as the chart's own
+  // fallback now (below, `dmctw.referenceCeiling`'s own dynamic ceiling
+  // is preferred whenever it's computable). Every OTHER tab's own chart
+  // still uses this fixed value directly for cross-template
+  // comparability - only Control tab's diagram gets the dynamic one
+  // (item 4, AGENTS_TO_DO.md 2026-09-20).
   const maxPower = mainChannels.filter((c) => c.enabled).reduce((sum, c) => sum + (c.maxPowerWatts ?? 0), 0) || 100
 
   const [profiles, setProfiles] = useState(null)
@@ -273,6 +284,18 @@ const ControlTab = ({ process }) => {
   // while it's unreachable with the currently-selected template.
   const overBudget = maxPlant?.maxTotalWh != null && whDay > maxPlant.maxTotalWh
 
+  // Item 3 (AGENTS_TO_DO.md 2026-09-20) - the ACTIVE (type, id) row's
+  // own `has_conflict`, straight off whichever list this panel already
+  // fetched (`listForType`) - `dailyCurve`/`lightProfile` rows simply
+  // never have the field (`undefined`, falsy here), correctly read as
+  // "never conflicting" (`mpt.ts`'s own `CONFLICT_CAPABLE`). Library-
+  // wide conflicts elsewhere (already surfaced via the tab badges/row
+  // highlights) are deliberately NOT counted here - only the template
+  // actually applied right now should bother the user
+  // ("турбуємо користувача тільки тоді, коли він такий темплейт
+  // застосовує").
+  const activeHasConflict = Boolean(listForType(activeType)?.find((r) => r.id === activeId)?.has_conflict)
+
   const activeCalcMethod = useMemo(() => {
     if (activeId === null || activeType === 'lightProfile') return null
     const row = listForType(activeType)?.find((r) => r.id === activeId)
@@ -414,18 +437,20 @@ const ControlTab = ({ process }) => {
         </CCol>
         <CCol xs="auto" style={{ minWidth: '12rem' }}>
           <div className="text-body-secondary small">Template</div>
-          <CFormSelect
-            size="sm"
-            value={activeId ?? ''}
-            onChange={(e) => commitProfile(activeType, e.target.value ? Number(e.target.value) : null)}
-          >
-            <option value="">- none -</option>
-            {(listForType(activeType) ?? []).map((t) => (
-              <option key={t.id} value={t.id}>
-                {t.name}
-              </option>
-            ))}
-          </CFormSelect>
+          <div className={activeHasConflict ? 'aq-overbudget-blink d-inline-block w-100' : undefined}>
+            <CFormSelect
+              size="sm"
+              value={activeId ?? ''}
+              onChange={(e) => commitProfile(activeType, e.target.value ? Number(e.target.value) : null)}
+            >
+              <option value="">- none -</option>
+              {(listForType(activeType) ?? []).map((t) => (
+                <option key={t.id} value={t.id}>
+                  {t.name}
+                </option>
+              ))}
+            </CFormSelect>
+          </div>
         </CCol>
         <CCol xs="auto">
           <div className="text-body-secondary small">Smooth</div>
@@ -497,7 +522,7 @@ const ControlTab = ({ process }) => {
             totalUnits={1440}
             cellUnits={dmctw.chartCellUnits}
             cells={chartCells}
-            maxPower={maxPower}
+            maxPower={dmctw.referenceCeiling.common ?? maxPower}
             showPlantLine={hasPlantChannels}
             cellColor={(c) => c.color}
             smooth={dmctw.calcMethod === 'smooth'}
@@ -520,6 +545,16 @@ const ControlTab = ({ process }) => {
           the Total/Day target.
         </CAlert>
       )}
+      {activeHasConflict && (
+        // Item 3 (AGENTS_TO_DO.md 2026-09-20) - a DIFFERENT problem than
+        // overBudget above (a period already clips at native scale,
+        // independent of Total/Day) - the blinking Template selector
+        // above already carries the urgency, same calmer `warning` here.
+        <CAlert color="warning" className={overBudget ? 'mt-2 mb-0' : 'mt-3 mb-0'}>
+          The active template has at least one period that clips a channel against its own curve, regardless of
+          Total/Day - see its own tab (row highlighted) for which period.
+        </CAlert>
+      )}
     </div>
   )
 }
@@ -540,6 +575,29 @@ const ControlTab = ({ process }) => {
 const AquariumLightControlPanel = ({ process }) => {
   const [activeTab, setActiveTab] = useState('control')
 
+  // Item 2 (AGENTS_TO_DO.md 2026-09-20) - "Icon+TabName+ERRORS_COUNT"
+  // per tab, independent of whichever tab is currently open (a switched-
+  // away tab's own component unmounts - AquariumLightControlPanel.jsx's
+  // own header comment on why - so the count has to live here instead).
+  // Refetched on every tab switch (cheap at this project's own scale,
+  // same "a handful of profiles" reasoning dmctw.ts's own header comment
+  // already uses to justify not caching) rather than wiring a dedicated
+  // live-push channel just for this.
+  const [conflictCounts, setConflictCounts] = useState({})
+  useEffect(() => {
+    let cancelled = false
+    Promise.all(
+      TABS.filter((t) => t.conflictRoute).map((t) =>
+        request(t.conflictRoute).then((rows) => [t.key, rows.filter((r) => r.has_conflict).length]),
+      ),
+    ).then((entries) => {
+      if (!cancelled) setConflictCounts(Object.fromEntries(entries))
+    })
+    return () => {
+      cancelled = true
+    }
+  }, [activeTab])
+
   return (
     <div className="pt-0 pb-3 px-2">
       <CTabs activeItemKey={activeTab} onChange={setActiveTab}>
@@ -548,6 +606,11 @@ const AquariumLightControlPanel = ({ process }) => {
             <CTab key={tab.key} itemKey={tab.key}>
               <CIcon icon={tab.icon} className="me-2 align-middle" />
               {tab.label}
+              {conflictCounts[tab.key] > 0 && (
+                <CBadge color="danger" className="ms-2">
+                  {conflictCounts[tab.key]}
+                </CBadge>
+              )}
             </CTab>
           ))}
         </CTabList>

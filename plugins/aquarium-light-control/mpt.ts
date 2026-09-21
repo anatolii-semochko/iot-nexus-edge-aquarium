@@ -502,6 +502,162 @@ async function storeMpt(pool: Pool, type: ProfileType, id: number, mpt: Mpt): Pr
   );
 }
 
+// Proactive conflict detection (AGENTS_TO_DO.md 2026-09-20, migration
+// 020) - a SEPARATE concept from `maxTotalWh` above, even though both
+// stem from the same "spectrum% x curve power exceeds a channel's own
+// cap" trap. `maxTotalWh` answers "how far can WHDAY scale before this
+// clips" (a ceiling number, always well-defined); `hasConflict`
+// answers "did the DESIGNER already tell this channel to draw more
+// than its cap allows, at native scale, before any WHDAY scaling at
+// all" - a boolean the user asked to catch and block Save on at edit
+// time (`AquariumLightControlProgramsTab.jsx`'s own live
+// `findClippingPeriods`, this is that same check ported server-side so
+// it can be cascaded and persisted for the LIST tables/tab badges,
+// which can't re-fetch every curve/profile on every render the way a
+// single open editor can).
+//
+// Only `dailyProfile`/`weeklyProfile`/`monthlyProfile`/`yearlyProfile`
+// get a `has_conflict` column (migration 020) - `dailyCurve`/
+// `lightProfile` have no periods of their own to check, so are never
+// conflict-computed directly, only ever a period's *reference*. A
+// period referencing one of those two types directly (monthly/yearly
+// periods can) never itself flags a conflict by that reference alone -
+// same scope `mptForPeriod` above already has (it too only resolves
+// dailyProfile/weeklyProfile/monthlyProfile references, not a bare
+// curve/profile at container level - a pre-existing gap this doesn't
+// widen).
+export interface Conflict {
+  hasConflict: boolean;
+  conflictPeriods: number[];
+}
+
+const EMPTY_CONFLICT: Conflict = { hasConflict: false, conflictPeriods: [] };
+
+export const CONFLICT_CAPABLE = new Set<ProfileType>(["dailyProfile", "weeklyProfile", "monthlyProfile", "yearlyProfile"]);
+
+// Server-side twin of `AquariumLightControlProgramsTab.jsx`'s own
+// `findClippingPeriods` - same criterion, same "only the curve's own
+// points need checking" reasoning (period boundaries are always
+// rounded to a multiple of the curve's own `step_minutes`, so they
+// land exactly on a breakpoint, and linear/raw interpolation between
+// two breakpoints never exceeds the greater of its two endpoints).
+function computeDailyProfileConflict(
+  program: { periods: { start: number; end: number; lightProfileId: number | null }[] },
+  curve: { points: { minute: number; powerWatts: number }[] },
+  mainChannels: MainChannel[],
+  profilesById: Record<number, { channel_spectrum: number[] }>,
+): Conflict {
+  const conflictPeriods: number[] = [];
+  program.periods.forEach((period, i) => {
+    const profile = period.lightProfileId != null ? profilesById[period.lightProfileId] : null;
+    if (!profile) return;
+    const inRange = curve.points.filter((p) => p.minute >= period.start && p.minute < period.end);
+    const clips = inRange.some((point) =>
+      mainChannels.some((ch, idx) => {
+        if (!ch.enabled || ch.maxPowerWatts === undefined) return false;
+        const spectrum = profile.channel_spectrum?.[idx] ?? 0;
+        return (spectrum / 100) * point.powerWatts > ch.maxPowerWatts;
+      }),
+    );
+    if (clips) conflictPeriods.push(i);
+  });
+  return { hasConflict: conflictPeriods.length > 0, conflictPeriods };
+}
+
+// Container levels don't recompute anything of their own - a period
+// simply INHERITS whichever conflict status its referenced child
+// already has stored (bottom-up cascade order guarantees the child is
+// already fresh by the time its parent is computed, same guarantee
+// `computeMpt`'s own `loadMptById` already relies on).
+function computeWeeklyProfileConflict(weekly: { periods: WeeklyPeriod[] }, dailyConflictById: Record<number, boolean>): Conflict {
+  const conflictPeriods: number[] = [];
+  weekly.periods.forEach((p, i) => {
+    if (p.dailyProfileId != null && dailyConflictById[p.dailyProfileId]) conflictPeriods.push(i);
+  });
+  return { hasConflict: conflictPeriods.length > 0, conflictPeriods };
+}
+
+function computeContainerConflict(
+  periods: ContainerPeriod[],
+  conflictById: Partial<Record<ProfileType, Record<number, boolean>>>,
+): Conflict {
+  const conflictPeriods: number[] = [];
+  periods.forEach((p, i) => {
+    if (p.templateId == null || !CONFLICT_CAPABLE.has(p.type)) return;
+    if (conflictById[p.type]?.[p.templateId]) conflictPeriods.push(i);
+  });
+  return { hasConflict: conflictPeriods.length > 0, conflictPeriods };
+}
+
+async function loadConflictById(pool: Pool, type: ProfileType, ids: number[]): Promise<Record<number, boolean>> {
+  if (ids.length === 0) return {};
+  const table = TABLE_BY_TYPE[type];
+  const result = await pool.query<{ id: number; has_conflict: boolean }>(
+    `SELECT id, has_conflict FROM ${table} WHERE id = ANY($1)`,
+    [ids],
+  );
+  return Object.fromEntries(result.rows.map((row) => [row.id, row.has_conflict]));
+}
+
+async function computeConflict(pool: Pool, mainChannels: MainChannel[], type: ProfileType, id: number): Promise<Conflict | null> {
+  if (!CONFLICT_CAPABLE.has(type)) return null;
+  if (type === "dailyProfile") {
+    const r = await pool.query("SELECT periods, power_curve_id FROM light_programs WHERE id = $1", [id]);
+    const program = r.rows[0];
+    if (!program) return null;
+    if (program.power_curve_id === null) return EMPTY_CONFLICT;
+    const curveR = await pool.query("SELECT points FROM power_curves WHERE id = $1", [program.power_curve_id]);
+    if (!curveR.rows[0]) return EMPTY_CONFLICT;
+    const profilesR = await pool.query("SELECT id, channel_spectrum FROM light_templates");
+    const profilesById = Object.fromEntries(profilesR.rows.map((p) => [p.id, p]));
+    return computeDailyProfileConflict(program, curveR.rows[0], mainChannels, profilesById);
+  }
+  if (type === "weeklyProfile") {
+    const r = await pool.query("SELECT periods FROM weekly_profiles WHERE id = $1", [id]);
+    const weekly = r.rows[0];
+    if (!weekly) return null;
+    const dailyIds = [
+      ...new Set(weekly.periods.map((p: WeeklyPeriod) => p.dailyProfileId).filter((v: number | null) => v !== null)),
+    ] as number[];
+    const dailyConflictById = await loadConflictById(pool, "dailyProfile", dailyIds);
+    return computeWeeklyProfileConflict(weekly, dailyConflictById);
+  }
+  if (type === "monthlyProfile") {
+    const r = await pool.query("SELECT periods FROM monthly_profiles WHERE id = $1", [id]);
+    const monthly = r.rows[0];
+    if (!monthly) return null;
+    const dailyIds = uniqueTemplateIds(monthly.periods, "dailyProfile");
+    const weeklyIds = uniqueTemplateIds(monthly.periods, "weeklyProfile");
+    const dailyConflictById = await loadConflictById(pool, "dailyProfile", dailyIds);
+    const weeklyConflictById = await loadConflictById(pool, "weeklyProfile", weeklyIds);
+    return computeContainerConflict(monthly.periods, { dailyProfile: dailyConflictById, weeklyProfile: weeklyConflictById });
+  }
+  // yearlyProfile
+  const r = await pool.query("SELECT periods FROM yearly_profiles WHERE id = $1", [id]);
+  const yearly = r.rows[0];
+  if (!yearly) return null;
+  const dailyIds = uniqueTemplateIds(yearly.periods, "dailyProfile");
+  const weeklyIds = uniqueTemplateIds(yearly.periods, "weeklyProfile");
+  const monthlyIds = uniqueTemplateIds(yearly.periods, "monthlyProfile");
+  const dailyConflictById = await loadConflictById(pool, "dailyProfile", dailyIds);
+  const weeklyConflictById = await loadConflictById(pool, "weeklyProfile", weeklyIds);
+  const monthlyConflictById = await loadConflictById(pool, "monthlyProfile", monthlyIds);
+  return computeContainerConflict(yearly.periods, {
+    dailyProfile: dailyConflictById,
+    weeklyProfile: weeklyConflictById,
+    monthlyProfile: monthlyConflictById,
+  });
+}
+
+async function storeConflict(pool: Pool, type: ProfileType, id: number, conflict: Conflict): Promise<void> {
+  const table = TABLE_BY_TYPE[type];
+  await pool.query(`UPDATE ${table} SET has_conflict = $1, conflict_periods = $2 WHERE id = $3`, [
+    conflict.hasConflict,
+    JSON.stringify(conflict.conflictPeriods),
+    id,
+  ]);
+}
+
 // Every level that can hold a period referencing `type`/`id` - walked
 // upward one hop at a time, `recalcAndCascade` below recurses through
 // however many hops actually exist. dailyCurve/lightProfile both feed
@@ -600,6 +756,8 @@ export async function recalcAndCascade(pool: Pool, type: ProfileType, id: number
   for (const node of ordered) {
     const mpt = await computeMpt(pool, mainChannels, node.type, node.id);
     if (mpt) await storeMpt(pool, node.type, node.id, mpt);
+    const conflict = await computeConflict(pool, mainChannels, node.type, node.id);
+    if (conflict) await storeConflict(pool, node.type, node.id, conflict);
   }
 }
 

@@ -4847,3 +4847,231 @@ Rebuilt `api` (no image rebuild needed - `plugins/` is a `:ro` bind
 mount into the api container, `docker restart` alone picks up `.ts`
 changes) then `ui`, live-verified end to end. Committed in
 `nexus-edge-aquarium` only, not pushed.
+
+**Round 7 (2026-09-20) - proactive conflict detection, four-part plan
+agreed with the user, step 1 implemented.** Following the item-3
+analysis above, the user proposed catching the underlying "invisible
+clipping" problem at EDIT time instead of only seeing its effect
+postfactum in a smaller Max Total: (1) live per-period validation in
+Day Profile's editor, blocking Save and blinking the offending
+selector; (2) cascading that check up through `mpt.ts`'s existing
+`recalcAndCascade`/`findParents` machinery so parent Week/Month/Year
+templates and their own periods surface the same warning, with row-
+level table highlighting and a per-tab error-count badge; (3) the
+Processes list's own Status column showing Warning when the ACTIVE
+template resolves to a conflict today (not for conflicts elsewhere in
+the library - confirmed with the user: "Турбуємо користувача тільки
+тоді, коли він такий темплейт застосовує"); (4) a dynamic Y-axis
+ceiling for Control tab's own diagram ONLY (`referenceCeiling =
+maxWatts_native × (maxTotalWh / totalWh)`, i.e. the native curve peak
+scaled by `scaleHeadroom` - touches 100% by construction at WHDAY =
+the ACTIVE leaf's own `max_total_wh`, computed from whichever specific
+leaf `/dmctw` resolves for today, not a container's own MIN-aggregated
+number). The user also confirmed period-editing forms (which have a
+ceiling that shifts every time a period is added/removed) should NOT
+dynamically rescale - a static dashed reference line instead, to avoid
+jarring redraws; only Control tab's own diagram rescales.
+
+Step 1 (Day Profile period validation) implemented and live-verified:
+`AquariumLightControlProgramsTab.jsx` gained `findClippingPeriods`
+(periods, curve, mainChannels, profilesById) - for each period, checks
+every enabled channel against every curve point inside `[start, end)`
+at NATIVE (pre-WHDAY) scale: `spectrum%/100 * curve.powerWatts >
+channel.maxPowerWatts` flags that period as clipping. Only the curve's
+own points need checking (not a full 1440-minute scan) since period
+boundaries are always rounded to a multiple of the curve's own
+`step_minutes` (`moveBoundary`/`PeriodStartInput`'s `roundToStep`) -
+they land exactly on a breakpoint, and linear/raw interpolation
+between two breakpoints never exceeds the greater of its two endpoints.
+`renderEditor` computes `clippingPeriods` (a `Set` of period indices)
+alongside the existing `metrics`; `renderPeriodRow` wraps the period's
+Light Profile `<CFormSelect>` in a `div` carrying a new `aq-clip-blink`
+class (same real color-changing box-shadow keyframe animation as
+Control tab's own `aq-overbudget-blink`, just a second, identically-
+patterned local `<style>` block - no shared CSS module) whenever its
+own index is in the set; the Save button gets `disabled={... ||
+clippingPeriods.size > 0}` plus an explanatory `title`.
+
+Live-verified by deliberately constructing a clipping combination:
+switched "Default" Day Profile's curve to "High Light" (peak 120W) and
+its first three periods' Light Profile to ones with a high Blue-channel
+spectrum (e.g. "Blue Sky", 40% on the 15W-capped Blue channel - clips
+at any curve value above 37.5W, and "High Light" crosses that at
+minute 420 already) - the three affected periods' selectors showed the
+red ring (confirmed both visually and via
+`getComputedStyle(el).boxShadow` mid-animation, since a static
+screenshot can catch the keyframe's transparent phase and look like
+nothing happened), the two evening periods (curve near zero there)
+correctly showed no ring, and the Save button's `disabled`/`title`
+reflected the block. Cancelled without saving - "Default"'s own stored
+values (335Wh/91Wh) confirmed unchanged afterward.
+
+Steps 2-4 (cascade+migration+UI highlighting, Process Status, dynamic
+Control-tab ceiling) not yet implemented - next up per the agreed
+sequence (2 depends on 1; 4 is independent; 3 depends on 1-2).
+
+Rebuilt `ui` only (pure frontend change, no `api`/migration involved
+yet), live-verified. Committed in `nexus-edge-aquarium` only, not
+pushed.
+
+**Round 7 step 2 (2026-09-20) - cascaded conflict propagation +
+migrations run through a SEPARATE one-off container, not
+`node-pg-migrate`.** Live-verifying step 1 surfaced a mechanical detail
+worth recording: this project's own `migrations/*.sql` are NOT run by
+`node-pg-migrate` (that's core's own `apps/api/migrations`, a different
+directory) - they're applied by the `migrate-extra` one-off container
+(`docker-compose.yml`), plain `psql -f` over every `.sql` file in
+order, EVERY time it runs (no tracking table - "fine for a handful of
+seed files", relies on every migration being idempotent, e.g. `ADD
+COLUMN IF NOT EXISTS`). It only runs when explicitly invoked (`docker
+compose up migrate-extra`), NOT on every `api` container restart like
+`node-pg-migrate` is - a new aquarium migration needs that explicit
+step, restarting `api` alone (enough for a `.ts` change, since
+`plugins/` is bind-mounted) does nothing for schema changes.
+
+Migration 020 (`has_conflict boolean`, `conflict_periods jsonb`) added
+to `light_programs`/`weekly_profiles`/`monthly_profiles`/
+`yearly_profiles` (not `power_curves`/`light_templates` - see below).
+`mpt.ts` gained a parallel `Conflict` computation, wired into the SAME
+`recalcAndCascade` loop that already recomputes MPT on every save
+(`computeConflict`/`storeConflict` alongside `computeMpt`/`storeMpt`,
+same bottom-up `LEVEL_INDEX` ordering already guaranteeing a child's
+own fresh value exists before its parent reads it):
+- `computeDailyProfileConflict` - server-side twin of
+  `AquariumLightControlProgramsTab.jsx`'s own `findClippingPeriods`
+  (identical criterion, identical "only the curve's own points need
+  checking" reasoning).
+- `computeWeeklyProfileConflict`/`computeContainerConflict` - containers
+  don't recompute anything of their own, a period simply INHERITS
+  whichever conflict status its referenced child already has stored.
+- `dailyCurve`/`lightProfile` never get a `has_conflict` column at all
+  (`CONFLICT_CAPABLE` - only the four period-bearing types) - they have
+  no periods of their own to violate, only ever a period's *reference*,
+  and a bare reference to one of those two types (monthly/yearly
+  periods can point directly at either) never itself flags a conflict -
+  same scope `mptForPeriod`'s own `ContainerPeriod["type"]` already has
+  (dailyProfile/weeklyProfile/monthlyProfile only), not a new gap this
+  widens.
+
+Live-verified via direct PATCH against `/light-programs/1` ("Default"):
+swapping in "High Light" (peak 120W) + "Blue Sky" (40% Blue-channel
+spectrum, clips above 37.5W on the 15W-capped Blue channel) flagged
+`has_conflict: true, conflict_periods: [0,1,2,3,4]` immediately, and
+cascaded correctly through Week "Default" (all 7 weekdays), Month
+"Default" (its own period 0), Year "Default" (its own period 0) in one
+request. Reverting the PATCH back to the ORIGINAL curve/periods kept
+`has_conflict: true` - not a bug: "Default"'s own real, unmodified
+design already has a genuine native-scale clip on all 5 periods (same
+`total_wh === max_total_wh` exact-equality case the "channel's REAL
+Watts is spectrum% x CURVE power" trap has documented since the very
+first "Total <= Max Total" round - this feature simply makes that
+long-standing, previously-invisible characteristic visible for the
+first time instead of leaving it to only show up as a smaller Max
+Total).
+
+UI: all four list tables (`AquariumLightControlProgramsTab`/
+`WeekProfilesTab`/`MonthProfilesTab`/`YearProfilesTab`) get
+`<CTableRow color={row.has_conflict ? 'warning' : undefined}>` (same
+convention core's own Devices table uses for its overdue-row
+highlight). Week/Month/Year editors' own period-template `<CFormSelect>`
+gets a static danger ring (`boxShadow: '0 0 0 2px var(--cui-danger)'`,
+NOT the `aq-clip-blink` animation Day Profiles' own live check uses -
+first attempt used a plain `backgroundColor` on the wrapping `div`,
+which sits BEHIND the `<select>`'s own opaque background and never
+shows at all, caught live via `getComputedStyle`/screenshot before
+committing) when the referenced child already has `has_conflict: true`
+- reporting an INHERITED conflict, not catching one being introduced
+live, hence no blink. `AquariumLightControlPanel.jsx`'s own tab bar
+gained a `conflictCounts` map (fetched fresh on every tab switch, same
+"a handful of profiles" no-caching philosophy `dmctw.ts`'s own header
+comment already uses) rendering a red `CBadge` count next to whichever
+of the four period-bearing tabs' icon+label has any conflicted rows -
+confirmed live matching the API's own per-table conflict counts exactly
+(Year 2/Month 2/Week 2/Day 1).
+
+Rebuilt `api` then `ui`, live-verified end to end (including running
+`migrate-extra` explicitly for the new columns). Committed in
+`nexus-edge-aquarium` only, not pushed.
+
+**Round 7 step 4 (2026-09-20) - Control tab's dynamic Y-axis ceiling,
+independent of steps 2-3.** `resolveDay` (`dmctw.ts`) now carries
+`leafType`/`leafId` through every recursive weekly/monthly/yearly hop
+unchanged (each level just returns its own recursive call's result,
+already reaching the leaf) - which SPECIFIC dailyCurve/lightProfile/
+dailyProfile row today's own resolution bottomed out at. A new
+`referenceCeilingFor()` reads that ONE leaf's own already-cached native
+`max_watts`/`total_wh`/`max_total_wh`/`plant_*` columns and computes
+`maxWatts * (maxTotalWh / totalWh)` (the native peak scaled by the
+exact same `scaleHeadroom` ratio `max_total_wh` is built from - uniform
+scaling preserves proportions, so the new peak is exactly that product)
+- deliberately NOT the container's own persisted MIN-aggregated-across-
+ALL-children number, a different, more conservative quantity per the
+"Item 3" analysis two rounds up. Exposed as `DmctwResult.referenceCeiling
+{ common, plant }`. `AquariumLightControlPanel.jsx`'s Control tab chart
+uses `dmctw.referenceCeiling.common ?? maxPower` (falling back to the
+fixed system aggregate only when unresolved) as its own `maxPower` -
+scoped to Control tab ONLY, every other tab keeps the fixed ceiling for
+cross-template comparability, per the user's own explicit choice.
+
+Live-verified: at Total/Day = "Default" Day Profile's own reported
+Max Total (335.36Wh), Max Common read exactly 49.5W with the curve's
+own peak touching the very top pixel of the chart - confirmed at 200Wh
+(well under) the same peak sat visibly lower against the SAME fixed
+ceiling, proving it doesn't just self-normalize. `mpt.ts`'s own
+`TABLE_BY_TYPE` (already exported) reused directly, no new export
+needed for this step.
+
+**Round 7 step 3 (2026-09-20) - Processes list Status shows Warning for
+the ACTIVE template specifically, not the library.** User's own
+resolution of the pending design question: "Турбуємо користувача тільки
+тоді, коли він такий темплейт застосовує" (only bother the user when
+they actually apply such a template) - library-wide conflicts stay
+visible only via the tab badges/row highlights from step 2, never
+promoted to this process's own Status.
+
+`/dmctw`'s route handler (api.ts) extended to also look up the ACTIVE
+`(activeProfileType, activeProfileId)` row's own `max_total_wh`/
+`has_conflict` (a DIFFERENT lookup than step 4's `referenceCeiling` -
+this is whichever row the user actually selected, container or leaf
+alike, not necessarily today's resolved leaf) and returns `overBudget`/
+`activeHasConflict`/`warning = overBudget || activeHasConflict`.
+`dailyCurve`/`lightProfile` never have `has_conflict` (`CONFLICT_CAPABLE`,
+now exported from `mpt.ts` for this reuse) - selecting one of those two
+directly can never itself be "a conflicting template" in this sense.
+
+`process.ts`'s existing AUTO-mode `/dmctw` fetch (already there for the
+real per-minute channel targets) now also reads `warning` and calls
+`apiClient.setWarning(process.id, profileWarning)` right alongside the
+existing `apiClient.setCritical(...)` call - the SAME generic Status-
+column mechanism (`processes.warning` column, `RowStatusBadge`'s own
+`rowColor` reading straight off it) every other process kind already
+uses, no new registry needed. Deliberately gated to AUTO mode only -
+MANUAL mode drives channels from a flat `activeTemplate` lightProfile
+selection entirely outside the Season hierarchy/WHDAY concept this
+warning is about, so it clears there instead of showing a stale value.
+
+Control tab UI: a NEW `activeHasConflict` (client-side, reading
+straight off whichever list `listForType(activeType)` already fetched -
+no extra request) drives its own independent blink (Template selector,
+reusing `aq-overbudget-blink`) and its own `CAlert`, DISTINCT from the
+existing `overBudget`/Total-Day pair - the two conditions are unrelated
+(a conflict exists at native scale regardless of WHDAY) and can be true
+independently or together.
+
+Live-verified via the running UI (no synthetic PATCH needed once
+`process.ts` was wired up): switching Control tab's active template to
+"Default" (dailyProfile, `has_conflict: true`) flipped the Processes
+list's own Status badge to "Warning" (row tinted) even with Total/Day
+at 100Wh (nowhere near the 335Wh over-budget threshold) - confirming
+the two conditions are genuinely independent - and the Template
+selector blinked with its own dedicated alert message underneath.
+Reverting to "Active Grow" (no conflict) brought Status back to "OK"
+within one orchestrator tick. Caught one process-order mistake before
+this: restarted `api`+`orchestrator` for the backend change but forgot
+`ui` still needed its own rebuild for the frontend half - the blink/
+alert silently did nothing until that rebuild ran, worth remembering
+for any future step split across containers again.
+
+All four steps of the proactive-conflict-detection plan (AGENTS_TO_DO.md
+2026-09-20 analysis + user's own two comments) are now complete,
+committed separately, and live-verified.

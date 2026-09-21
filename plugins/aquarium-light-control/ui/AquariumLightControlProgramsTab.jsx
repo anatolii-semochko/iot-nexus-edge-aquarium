@@ -255,6 +255,38 @@ const moveBoundary = (periods, i, value, minDuration) => {
 const periodAtMinute = (periods, minute) =>
   periods.find((p) => minute >= p.start && minute < p.end) ?? periods[periods.length - 1]
 
+// Item 1 (AGENTS_TO_DO.md 2026-09-20, "жива валідація періоду") - a
+// period "cannot supply" its assigned Light Profile's own spectrum if
+// ANY enabled channel's `spectrum% * curve's own raw value` exceeds
+// that channel's `maxPowerWatts` at ANY of the curve's points inside
+// `[start, end)` - checked at NATIVE (pre-WHDAY) scale, the exact
+// "pastka #1" trap (spectrum% x CURVE power, not the profile's own
+// base_power_watts) this whole feature area has documented from the
+// start, just caught live in the editor now instead of postfactum as
+// a smaller Max Total. Only the curve's OWN points need checking, not
+// every minute: period boundaries are always rounded to a multiple of
+// the curve's own step_minutes (`moveBoundary`/`PeriodStartInput`'s
+// own `roundToStep`), so they land exactly on a curve breakpoint, and
+// linear/raw interpolation between two breakpoints never exceeds the
+// greater of the two endpoints - no separate boundary sampling needed.
+const findClippingPeriods = (periods, curve, mainChannels, profilesById) => {
+  const clipping = new Set()
+  periods.forEach((period, i) => {
+    const profile = period.lightProfileId != null ? profilesById[period.lightProfileId] : null
+    if (!profile) return
+    const inRange = curve.points.filter((p) => p.minute >= period.start && p.minute < period.end)
+    const clips = inRange.some((point) =>
+      mainChannels.some((ch, chIdx) => {
+        if (!ch.enabled || ch.maxPowerWatts === undefined) return false
+        const spectrum = profile.channel_spectrum?.[chIdx] ?? 0
+        return (spectrum / 100) * point.powerWatts > ch.maxPowerWatts
+      }),
+    )
+    if (clips) clipping.add(i)
+  })
+  return clipping
+}
+
 // Per-channel Watts at a given curve cell, given whichever period's
 // Light Profile is active at that moment - same formula process.ts's
 // own main-channel loop already uses (`targetW = spectrumPercent/100 *
@@ -576,6 +608,9 @@ const AquariumLightControlProgramsTab = ({ process }) => {
       return last.end - last.start >= 2 * minDuration
     })()
     const metrics = draftCurve ? computeProgramMetrics(draft.periods, draftCurve, mainChannels, profilesById) : null
+    const clippingPeriods = draftCurve
+      ? findClippingPeriods(draft.periods, draftCurve, mainChannels, profilesById)
+      : new Set()
 
     // Two equal side-by-side mini-tables for compactness (AGENTS_TO_DO.md
     // 2026-09-07 polish round) - `periods` plus one trailing "Add Period"
@@ -611,19 +646,24 @@ const AquariumLightControlProgramsTab = ({ process }) => {
           )}
         </CTableDataCell>
         <CTableDataCell>
-          <CFormSelect
-            size="sm"
-            value={period.lightProfileId ?? ''}
-            onChange={(e) => setPeriodProfile(id, i, e.target.value ? Number(e.target.value) : null)}
+          <div
+            className={clippingPeriods.has(i) ? 'aq-clip-blink d-inline-block w-100' : undefined}
+            title={clippingPeriods.has(i) ? "This period's Light Profile clips at least one channel against the curve's own power here - Save is blocked until it fits." : undefined}
           >
-            <option value="">- (0W)</option>
-            {profiles.map((prof) => (
-              <option key={prof.id} value={prof.id}>
-                {prof.icon ? `${prof.icon} ` : ''}
-                {prof.name}
-              </option>
-            ))}
-          </CFormSelect>
+            <CFormSelect
+              size="sm"
+              value={period.lightProfileId ?? ''}
+              onChange={(e) => setPeriodProfile(id, i, e.target.value ? Number(e.target.value) : null)}
+            >
+              <option value="">- (0W)</option>
+              {profiles.map((prof) => (
+                <option key={prof.id} value={prof.id}>
+                  {prof.icon ? `${prof.icon} ` : ''}
+                  {prof.name}
+                </option>
+              ))}
+            </CFormSelect>
+          </div>
         </CTableDataCell>
         <CTableDataCell className="text-end" style={{ width: 0 }}>
           <div className="d-flex justify-content-end">
@@ -659,6 +699,18 @@ const AquariumLightControlProgramsTab = ({ process }) => {
 
     return (
       <div className="py-1 px-2">
+        {/* Same real color-changing blink as Control tab's own
+            `aq-overbudget-blink` (AGENTS_TO_DO.md 2026-09-19 item 7) -
+            reused here for a clipping period's Light Profile selector
+            (2026-09-20 item 1), same "this value is wrong" visual
+            language across the plugin. Scoped locally, no shared CSS. */}
+        <style>{`
+          @keyframes aq-clip-blink {
+            0%, 100% { box-shadow: 0 0 0 2px var(--cui-danger, #e55353); border-radius: 0.25rem; }
+            50% { box-shadow: 0 0 0 2px transparent; border-radius: 0.25rem; }
+          }
+          .aq-clip-blink { animation: aq-clip-blink 1s ease-in-out infinite; }
+        `}</style>
         {/* Compact 2x2 layout (AGENTS_TO_DO.md 2026-09-09) - Name and the
             Curve/Step selector pair stack in the left column, Description
             fills the right column at the SAME total height as that
@@ -813,7 +865,13 @@ const AquariumLightControlProgramsTab = ({ process }) => {
               Total: <span style={{ fontWeight: 600 }}>{metrics.totalWh.toFixed(0)} Wh</span>
             </span>
           )}
-          <CButton size="sm" color="success" disabled={busyId === id} onClick={() => save(id)}>
+          <CButton
+            size="sm"
+            color="success"
+            disabled={busyId === id || clippingPeriods.size > 0}
+            title={clippingPeriods.size > 0 ? "One or more periods clip a channel against the curve's own power - fix the blinking selector(s) before saving." : undefined}
+            onClick={() => save(id)}
+          >
             Save
           </CButton>
           <CButton
@@ -872,7 +930,7 @@ const AquariumLightControlProgramsTab = ({ process }) => {
             const rowMax = rowCurve ? Math.max(...rowCurve.points.map((pt) => pt.powerWatts), 0) : 0
             return (
             <React.Fragment key={p.id}>
-              <CTableRow>
+              <CTableRow color={p.has_conflict ? 'warning' : undefined}>
                 <CTableDataCell className={noBorderWhenExpanded}>
                   {p.name}
                   {p.is_active && <span className="text-body-secondary small ms-2">(active)</span>}

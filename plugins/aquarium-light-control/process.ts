@@ -272,12 +272,23 @@ export default function registerAquariumLightControl(
     // Simulation" virtual devices, so flipping AUTO mode from its
     // previous permanent 0W stub to real DMCTW output is safe now.
     let dmctwRow: { channelWatts: number[] } | undefined;
+    // Item 3 (AGENTS_TO_DO.md 2026-09-20) - `/dmctw`'s own `warning`
+    // field (over-budget WHDAY OR the ACTIVE type+id's own
+    // `has_conflict`, computed server-side in api.ts's own route) drives
+    // this process's Status column via the same `setCritical`/
+    // `syncMessages` convention below, just the less severe threshold.
+    // Only meaningful in AUTO mode - MANUAL mode drives channels from a
+    // flat `activeTemplate` lightProfile selection entirely outside the
+    // Season hierarchy/WHDAY concept this warning is about, so it
+    // always clears there rather than showing a stale AUTO-mode value.
+    let profileWarning = false;
     if (mode === "auto") {
       try {
-        const dmctw = await apiClient.request<{ rows: { channelWatts: number[] }[] }>("/dmctw");
+        const dmctw = await apiClient.request<{ rows: { channelWatts: number[] }[]; warning?: boolean }>("/dmctw");
         const nowDate = new Date();
         const minuteOfDay = nowDate.getHours() * 60 + nowDate.getMinutes();
         dmctwRow = dmctw.rows[minuteOfDay];
+        profileWarning = dmctw.warning ?? false;
       } catch (err) {
         logger.warn({ processId: process.id, err }, "failed to fetch DMCTW table for AUTO mode");
       }
@@ -357,6 +368,7 @@ export default function registerAquariumLightControl(
     }
 
     await apiClient.setCritical(process.id, errorEntries.length > 0);
+    await apiClient.setWarning(process.id, profileWarning);
     await apiClient.syncMessages(process.id, "error", errorEntries);
 
     // --- 6. External channels - WE blink reaction only, no template of
