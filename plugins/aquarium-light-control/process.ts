@@ -31,6 +31,10 @@
  * of the above.
  */
 
+// Sibling plugin file, not a nexus-edge package import - shared with the
+// UI so both sides read the same Test durations.
+import { DEFAULT_TEST_DURATION_SEC } from "./testPlayback.ts";
+
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- registry/apiClient/logger/alarm-policy types live in nexus-edge's own orchestrator package, not importable here (see file header) - keeping this file dependency-free is the point, not a shortcut.
 export default function registerAquariumLightControl(
   register: any,
@@ -77,6 +81,230 @@ export default function registerAquariumLightControl(
   // Display scroll offset for the Warnings/Errors "бігуча стрічка"
   // (scrolling ticker) line - advances one character per tick.
   const displayScrollOffset = new Map<number, number>();
+
+  // Test/Stop playback (AGENTS_TO_DO.md 2026-09-21, Test/Stop epic) -
+  // `process.config`'s own `testRequest` is the ONLY channel from the
+  // API (a different container, no shared memory) into this process -
+  // same established pattern core's own Annunciator `testLevel`/
+  // `testSlotIndex` already uses for a momentary test-button override.
+  // `id` is a monotonic timestamp so this map can tell "a genuinely new
+  // command arrived" from "config just hasn't changed since the last
+  // tick" - a jsonb merge PATCH can only add/overwrite keys, never
+  // clear `testRequest` back to undefined, so re-reading the SAME id
+  // every tick is the normal steady state, not a signal.
+  //
+  // Seeded (not executed) on this orchestrator instance's first tick
+  // per process - see section 4.6's own comment - so a `testRequest`
+  // left in the persisted config by an earlier run is never replayed on
+  // restart. `null` = "seeded, config had no testRequest at all".
+  const lastHandledTestRequestId = new Map<number, number | null>();
+  // One active test per process (Q3 answer - "тримав в голові і забув
+  // записати... зупиняти попередню") - starting a new one always tears
+  // down whichever is running first. `fastTimer` only exists for
+  // "profile" kind (the accelerated virtual-clock walk needs its own
+  // faster-than-1Hz cadence - see the big comment at its own start
+  // site below); "template"/"liveSpectrum" are a single static write,
+  // `stopTimer` alone reverts them. Resets cleanly (test just vanishes,
+  // no explicit cleanup) on orchestrator restart, same stance as every
+  // other in-memory Map here - acceptable for a short-lived preview
+  // feature.
+  const activeTest = new Map<
+    number,
+    {
+      kind: "template" | "liveSpectrum" | "profile";
+      label: string;
+      // `templateId`/`profileType`/`profileId` - the raw identity of
+      // whichever row this test targets (undefined for `liveSpectrum`,
+      // which has no persisted id at all). Broadcast alongside `label`
+      // in live-metrics SPECIFICALLY so a UI button can tell "is MY OWN
+      // row the one running" by comparing ids, not by comparing display
+      // text - two different rows can share a name, and a `profile`
+      // test's own label only ever encoded its TYPE ("Testing
+      // dailyCurve"), never which specific row, which would have made
+      // every row of that type read as "active" at once.
+      templateId?: number;
+      profileType?: string;
+      profileId?: number;
+      startedAt: number;
+      durationMs: number;
+      fastTimer?: ReturnType<typeof setInterval>;
+      stopTimer: ReturnType<typeof setTimeout>;
+      lastTotals: { totalPowerW: number; plantPowerW: number; nonPlantPowerW: number };
+    }
+  >();
+
+  // Writes one target Watts per main channel (same clamp/rounding the
+  // normal per-tick AUTO/MANUAL write already does below), returns the
+  // resulting totals for live-metrics - shared by both the static
+  // (template/liveSpectrum) one-shot write and the profile kind's own
+  // repeated fast-tick write.
+  const writeTestTargets = async (mainChannels: any[], targets: number[]) => {
+    let totalPowerW = 0;
+    let plantPowerW = 0;
+    let nonPlantPowerW = 0;
+    for (let i = 0; i < mainChannels.length; i++) {
+      const channel = mainChannels[i];
+      if (!channel?.enabled || channel.targetDeviceId === undefined) continue;
+      let targetW = targets[i] ?? 0;
+      if (channel.maxPowerWatts !== undefined) targetW = Math.min(targetW, channel.maxPowerWatts);
+      targetW = Math.round(targetW * 10) / 10;
+      await apiClient.setDeviceAuto(channel.targetDeviceId, targetW);
+      totalPowerW += targetW;
+      if (channel.isPlant) plantPowerW += targetW;
+      else nonPlantPowerW += targetW;
+    }
+    return { totalPowerW, plantPowerW, nonPlantPowerW };
+  };
+
+  const stopTest = (processId: number) => {
+    const existing = activeTest.get(processId);
+    if (!existing) return;
+    if (existing.fastTimer) clearInterval(existing.fastTimer);
+    clearTimeout(existing.stopTimer);
+    activeTest.delete(processId);
+    // No revert-write here - the very next normal 1Hz tick (at most 1s
+    // away) sees `activeTest` empty again and resumes its own normal
+    // AUTO/MANUAL write loop on its own, same as it already does every
+    // tick regardless of Test.
+
+    // Forget this process's own grace-period bookkeeping (step 5's
+    // `mainLastTarget`/`mainTargetChangedAt`) - a Test wrote every main
+    // channel's target directly, bypassing both maps for its entire
+    // duration, so whatever they still hold is from BEFORE the test
+    // started. Left alone, the very next tick's `mainLastTarget.get(key)
+    // !== targetW` check could see the resumed target happen to equal
+    // that stale pre-test value (real wall-clock time barely moves
+    // during a short Test) and conclude "target hasn't changed" - never
+    // resetting the grace clock at all, even though `actualW` spent the
+    // whole test chasing a compressed day's worth of targets and could
+    // be anywhere now. Deleting both entries makes the existing check
+    // see `undefined !== targetW` (always true) on the next tick,
+    // giving every channel a full fresh grace window through the exact
+    // same mechanism normal target changes already use - no new state,
+    // no parallel code path.
+    const prefix = `${processId}:`;
+    for (const key of mainLastTarget.keys()) {
+      if (key.startsWith(prefix)) mainLastTarget.delete(key);
+    }
+    for (const key of mainTargetChangedAt.keys()) {
+      if (key.startsWith(prefix)) mainTargetChangedAt.delete(key);
+    }
+  };
+
+  const startTest = async (
+    processId: number,
+    mainChannels: any[],
+    whDay: number,
+    templates: any[],
+    req: {
+      kind: "template" | "liveSpectrum" | "profile";
+      templateId?: number;
+      channelSpectrum?: number[];
+      basePowerWatts?: number;
+      profileType?: string;
+      profileId?: number;
+      // Test/Stop epic (AGENTS_TO_DO.md 2026-09-21) - Day Curves'
+      // editor own Test row's spectrumTemplate selector, ONLY
+      // meaningful when `profileType === "dailyCurve"` (dmctw.ts's own
+      // `ComputeDmctwParams.spectrumOverrideId` comment) - pairs the
+      // curve with a CHOSEN Spectrum Profile instead of the flat-
+      // equal-split every other dailyCurve resolution still uses.
+      spectrumOverrideId?: number;
+      durationMs?: number;
+    },
+  ) => {
+    // Fallback only - the UI always sends durationMs explicitly. Same
+    // shared default the UI preselects (testPlayback.ts).
+    const durationMs = req.durationMs ?? DEFAULT_TEST_DURATION_SEC * 1000;
+    const startedAt = Date.now();
+
+    if (req.kind === "template" || req.kind === "liveSpectrum") {
+      // Static apply - ONE write, no repeating timer needed (the
+      // target never changes for the rest of the test), `stopTimer`
+      // alone reverts it when the duration elapses.
+      let channelSpectrum: number[] | undefined;
+      let basePowerWatts = 0;
+      let label = "Test";
+      if (req.kind === "template" && req.templateId !== undefined) {
+        // Looked up from the SAME sorted-templates list section 4
+        // below already fetches every tick for MANUAL's own cycling -
+        // passed in by the caller rather than re-fetched here.
+        const template = templates.find((t) => t.id === req.templateId);
+        channelSpectrum = template?.channel_spectrum;
+        basePowerWatts = template?.base_power_watts ?? 0;
+        label = template?.name ?? "Test";
+      } else if (req.kind === "liveSpectrum") {
+        channelSpectrum = req.channelSpectrum;
+        basePowerWatts = req.basePowerWatts ?? 0;
+        label = "Live preview";
+      }
+      const targets = mainChannels.map((_, i) => ((channelSpectrum?.[i] ?? 0) / 100) * basePowerWatts);
+      const lastTotals = await writeTestTargets(mainChannels, targets);
+      const stopTimer = setTimeout(() => stopTest(processId), durationMs);
+      activeTest.set(processId, {
+        kind: req.kind,
+        label,
+        templateId: req.kind === "template" ? req.templateId : undefined,
+        startedAt,
+        durationMs,
+        stopTimer,
+        lastTotals,
+      });
+      return;
+    }
+
+    if (req.kind === "profile" && req.profileType !== undefined && req.profileId !== undefined) {
+      // Accelerated virtual-clock playback (AGENTS_TO_DO.md 2026-09-21
+      // - the platform's own shared orchestrator tick is a hardcoded
+      // 1Hz, "якщо буде потрібний швидший період - буде вирішуватися
+      // окремим кастомним сервісом" - THIS is that separate service,
+      // scoped to only run while a test is active, so a whole
+      // simulated day can visibly play out compressed into a handful
+      // of real seconds instead of ~duration-in-seconds chunky jumps).
+      // `dmctwRows` (1440 per-minute entries) fetched ONCE at test
+      // start, not re-fetched every fast-tick.
+      let dmctwRows: { channelWatts: number[] }[] = [];
+      try {
+        const overrideParam =
+          req.spectrumOverrideId !== undefined ? `&spectrumOverrideId=${req.spectrumOverrideId}` : "";
+        const dmctw = await apiClient.request<{ rows: { channelWatts: number[] }[] }>(
+          `/dmctw?profileType=${req.profileType}&profileId=${req.profileId}&whDay=${whDay}${overrideParam}`,
+        );
+        dmctwRows = dmctw.rows;
+      } catch (err) {
+        logger.warn({ processId, err }, "failed to fetch DMCTW table for Test playback");
+        return;
+      }
+      // Same cadence as firmware's own RAMP_STEP_MS (config.h) - no
+      // point ticking faster than the physical ramp itself resolves.
+      const TEST_TICK_MS = 50;
+      const fastTimer = setInterval(() => {
+        const elapsedMs = Date.now() - startedAt;
+        const progress = Math.min(1, elapsedMs / durationMs);
+        const minute = Math.min(1439, Math.floor(progress * 1440));
+        const row = dmctwRows[minute];
+        if (!row) return;
+        writeTestTargets(mainChannels, row.channelWatts)
+          .then((totals) => {
+            const current = activeTest.get(processId);
+            if (current) current.lastTotals = totals;
+          })
+          .catch((err) => logger.warn({ processId, err }, "Test playback write failed"));
+      }, TEST_TICK_MS);
+      const stopTimer = setTimeout(() => stopTest(processId), durationMs);
+      activeTest.set(processId, {
+        kind: "profile",
+        label: `Testing ${req.profileType}`,
+        profileType: req.profileType,
+        profileId: req.profileId,
+        startedAt,
+        durationMs,
+        fastTimer,
+        stopTimer,
+        lastTotals: { totalPowerW: 0, plantPowerW: 0, nonPlantPowerW: 0 },
+      });
+    }
+  };
 
   register("aquarium-light-control", async (process: any) => {
     const {
@@ -251,6 +479,57 @@ export default function registerAquariumLightControl(
 
     const activeTemplate = mode === "manual" && index > 0 ? activeList[index - 1] : undefined;
 
+    // --- 4.6. Test/Stop playback (AGENTS_TO_DO.md 2026-09-21) - a
+    // one-shot command arriving via `process.config.testRequest` (see
+    // this file's own top-of-closure comment on `activeTest` for why
+    // config, not a Map, is the only channel from the API's own
+    // container). Detected by `id` changing - starting a NEW test
+    // always tears down whichever one is currently running first (Q3
+    // answer - single test per process, no multi-window arbitration).
+    const testRequest = process.config.testRequest as
+      | {
+          id: number;
+          action: "start" | "stop";
+          kind?: "template" | "liveSpectrum" | "profile";
+          templateId?: number;
+          channelSpectrum?: number[];
+          basePowerWatts?: number;
+          profileType?: string;
+          profileId?: number;
+          spectrumOverrideId?: number;
+          durationMs?: number;
+        }
+      | undefined;
+    //
+    // `testRequest` is persisted but `lastHandledTestRequestId` is not,
+    // so on a fresh orchestrator (container restart) the last command
+    // ever written - typically an old "start" - would otherwise read as
+    // brand new and replay the whole Test (AGENTS_TO_DO.md 2026-09-25).
+    // A Test is in-memory by design (`activeTest`'s own comment - a
+    // restart simply ends it), so whatever the config holds at this
+    // instance's first tick belongs to a previous run: adopt its id as
+    // already handled instead of executing it. Only commands written
+    // AFTER this point count as new.
+    if (!lastHandledTestRequestId.has(process.id)) {
+      lastHandledTestRequestId.set(process.id, testRequest?.id ?? null);
+    } else if (testRequest && testRequest.id !== lastHandledTestRequestId.get(process.id)) {
+      lastHandledTestRequestId.set(process.id, testRequest.id);
+      stopTest(process.id);
+      if (testRequest.action === "start" && testRequest.kind) {
+        await startTest(process.id, mainChannels, process.config.whDay ?? 0, sortedTemplates, {
+          kind: testRequest.kind,
+          templateId: testRequest.templateId,
+          channelSpectrum: testRequest.channelSpectrum,
+          basePowerWatts: testRequest.basePowerWatts,
+          profileType: testRequest.profileType,
+          profileId: testRequest.profileId,
+          spectrumOverrideId: testRequest.spectrumOverrideId,
+          durationMs: testRequest.durationMs,
+        });
+      }
+    }
+    const runningTest = activeTest.get(process.id);
+
     // --- 4.5. DMCTW (AGENTS_TO_DO.md 2026-09-12/13, Seasons/profile-
     // hierarchy spec, execution plan step 8, the last step) - AUTO
     // mode's own per-minute per-channel target table, "what should
@@ -282,7 +561,7 @@ export default function registerAquariumLightControl(
     // Season hierarchy/WHDAY concept this warning is about, so it
     // always clears there rather than showing a stale AUTO-mode value.
     let profileWarning = false;
-    if (mode === "auto") {
+    if (mode === "auto" && !runningTest) {
       try {
         const dmctw = await apiClient.request<{ rows: { channelWatts: number[] }[]; warning?: boolean }>("/dmctw");
         const nowDate = new Date();
@@ -295,6 +574,14 @@ export default function registerAquariumLightControl(
     }
 
     // --- 5. Main channels - compute + write targets, check tolerance ---
+    // While a Test is running, `startTest`'s own fast timer (or its
+    // one-shot static write) owns every main-channel write directly -
+    // this loop is SKIPPED entirely (totals/tolerance-checking below
+    // read `runningTest.lastTotals` instead), same reasoning MANUAL
+    // mode already established for `profileWarning` above: a Test is a
+    // transient override, not real operational state, so grace-period/
+    // tolerance error-checking pauses for its duration rather than
+    // flagging the temporary target churn as a fault.
     let totalPowerW = 0;
     // Plant-channel power, tracked separately from the rest - the
     // grower's own signal for how much light the planted substrate is
@@ -304,66 +591,72 @@ export default function registerAquariumLightControl(
     let nonPlantPowerW = 0;
     const errorEntries: { code: string; level: number; text: string }[] = [];
 
-    for (let i = 0; i < mainChannels.length; i++) {
-      const channel = mainChannels[i];
-      if (!channel?.enabled || channel.targetDeviceId === undefined) continue;
+    if (runningTest) {
+      totalPowerW = runningTest.lastTotals.totalPowerW;
+      plantPowerW = runningTest.lastTotals.plantPowerW;
+      nonPlantPowerW = runningTest.lastTotals.nonPlantPowerW;
+    } else {
+      for (let i = 0; i < mainChannels.length; i++) {
+        const channel = mainChannels[i];
+        if (!channel?.enabled || channel.targetDeviceId === undefined) continue;
 
-      const spectrumPercent = activeTemplate?.channel_spectrum?.[i] ?? 0;
-      const basePower = activeTemplate?.base_power_watts ?? 0;
-      let targetW = 0;
-      if (mode === "manual" && activeTemplate) {
-        targetW = (spectrumPercent / 100) * basePower;
-      } else if (mode === "auto" && dmctwRow) {
-        targetW = dmctwRow.channelWatts[i] ?? 0;
-      }
-      if (channel.maxPowerWatts !== undefined) targetW = Math.min(targetW, channel.maxPowerWatts);
-      // Round to 0.1W - `spectrumPercent/100 * basePower` (manual) and
-      // dmctw.ts's own ratio-based distribution (auto) are both plain
-      // floating-point division/multiplication with no rounding of
-      // their own, so an unremarkable spectrum like 25% of a 3.7W base
-      // writes a target device's `value` as a genuine 16-digit float
-      // (e.g. 0.9259259259259031) - not a display bug, the stored value
-      // itself is that noisy. Every OTHER Watts display in this plugin
-      // already normalizes to one decimal for people to read
-      // (`.toFixed(1)`); this is the one write path that never did,
-      // so it round-trips the raw noise straight into the Devices
-      // table's own unformatted Value column, and re-fires on every
-      // tick as the noise itself shifts by float epsilon - reading as
-      // a value that's both too long and constantly "blinking" even
-      // when the real target hasn't meaningfully changed
-      // (AGENTS_TO_DO.md, 2026-09-15 - "Довгі і блимають").
-      targetW = Math.round(targetW * 10) / 10;
+        const spectrumPercent = activeTemplate?.channel_spectrum?.[i] ?? 0;
+        const basePower = activeTemplate?.base_power_watts ?? 0;
+        let targetW = 0;
+        if (mode === "manual" && activeTemplate) {
+          targetW = (spectrumPercent / 100) * basePower;
+        } else if (mode === "auto" && dmctwRow) {
+          targetW = dmctwRow.channelWatts[i] ?? 0;
+        }
+        if (channel.maxPowerWatts !== undefined) targetW = Math.min(targetW, channel.maxPowerWatts);
+        // Round to 0.1W - `spectrumPercent/100 * basePower` (manual) and
+        // dmctw.ts's own ratio-based distribution (auto) are both plain
+        // floating-point division/multiplication with no rounding of
+        // their own, so an unremarkable spectrum like 25% of a 3.7W base
+        // writes a target device's `value` as a genuine 16-digit float
+        // (e.g. 0.9259259259259031) - not a display bug, the stored value
+        // itself is that noisy. Every OTHER Watts display in this plugin
+        // already normalizes to one decimal for people to read
+        // (`.toFixed(1)`); this is the one write path that never did,
+        // so it round-trips the raw noise straight into the Devices
+        // table's own unformatted Value column, and re-fires on every
+        // tick as the noise itself shifts by float epsilon - reading as
+        // a value that's both too long and constantly "blinking" even
+        // when the real target hasn't meaningfully changed
+        // (AGENTS_TO_DO.md, 2026-09-15 - "Довгі і блимають").
+        targetW = Math.round(targetW * 10) / 10;
 
-      // Grace-period clock keys off THIS process's own last-commanded
-      // target (a local comparison, not a getDevice round trip before
-      // every write) - what matters is "how long has it been since I
-      // last changed my mind about this channel's target", not EdgeX's
-      // own reported valueAuto, which should already agree with it.
-      const key = `${process.id}:${i}`;
-      if (mainLastTarget.get(key) !== targetW) {
-        mainTargetChangedAt.set(key, now);
-        mainLastTarget.set(key, targetW);
-      }
-      await apiClient.setDeviceAuto(channel.targetDeviceId, targetW);
+        // Grace-period clock keys off THIS process's own last-commanded
+        // target (a local comparison, not a getDevice round trip before
+        // every write) - what matters is "how long has it been since I
+        // last changed my mind about this channel's target", not EdgeX's
+        // own reported valueAuto, which should already agree with it.
+        const key = `${process.id}:${i}`;
+        if (mainLastTarget.get(key) !== targetW) {
+          mainTargetChangedAt.set(key, now);
+          mainLastTarget.set(key, targetW);
+        }
+        await apiClient.setDeviceAuto(channel.targetDeviceId, targetW);
 
-      totalPowerW += targetW;
-      if (channel.isPlant) plantPowerW += targetW;
-      else nonPlantPowerW += targetW;
+        totalPowerW += targetW;
+        if (channel.isPlant) plantPowerW += targetW;
+        else nonPlantPowerW += targetW;
 
-      if (channel.actualDeviceId === undefined) continue;
-      const actualW = Number((await apiClient.getDevice(channel.actualDeviceId)).value);
-      if (!Number.isFinite(actualW)) continue;
+        if (channel.actualDeviceId === undefined) continue;
+        const actualW = Number((await apiClient.getDevice(channel.actualDeviceId)).value);
+        if (!Number.isFinite(actualW)) continue;
 
-      const changedAt = mainTargetChangedAt.get(key) ?? 0;
-      if (now - changedAt < graceMs) continue;  // still ramping, don't judge yet
+        const changedAt = mainTargetChangedAt.get(key) ?? 0;
+        if (now - changedAt < graceMs) continue; // still ramping, don't judge yet
 
-      const belowTolerance = targetW > 0 && actualW < targetW * (1 - tolerance);
-      if (belowTolerance) {
-        errorEntries.push({
-          code: `main_channel_${i}_power_error`,
-          level: 1,
-          text: `${channel.name ?? `Channel ${i + 1}`}: target ${targetW.toFixed(1)}W, actual ${actualW.toFixed(1)}W`,
-        });
+        const belowTolerance = targetW > 0 && actualW < targetW * (1 - tolerance);
+        if (belowTolerance) {
+          errorEntries.push({
+            code: `main_channel_${i}_power_error`,
+            level: 1,
+            text: `${channel.name ?? `Channel ${i + 1}`}: target ${targetW.toFixed(1)}W, actual ${actualW.toFixed(1)}W`,
+          });
+        }
       }
     }
 
@@ -409,8 +702,8 @@ export default function registerAquariumLightControl(
     // written every tick regardless, for the Devices UI's own sake and
     // for whenever the display does go physical. ------------------------
     if (displayDeviceId !== undefined) {
-      const modeLabel = mode === "auto" ? "AUTO" : "MANUAL";
-      const templateLabel = activeTemplate?.name ?? (mode === "manual" ? "OFF" : "-");
+      const modeLabel = runningTest ? "TEST" : mode === "auto" ? "AUTO" : "MANUAL";
+      const templateLabel = runningTest ? runningTest.label : (activeTemplate?.name ?? (mode === "manual" ? "OFF" : "-"));
       let line1 = `${modeLabel} ${templateLabel}`;
       let line2 = `${totalPowerW.toFixed(1)}W (P:${plantPowerW.toFixed(1)} N:${nonPlantPowerW.toFixed(1)})`;
 
@@ -431,11 +724,28 @@ export default function registerAquariumLightControl(
     // just a differently-shaped payload (arbitrary JSON, no schema on
     // the API side - see routes/processes.ts's own /metrics route). ---
     await apiClient.setMetrics(process.id, {
-      mode,
-      templateName: activeTemplate?.name ?? null,
+      mode: runningTest ? "test" : mode,
+      templateName: runningTest ? runningTest.label : (activeTemplate?.name ?? null),
       totalPowerW,
       plantPowerW,
       nonPlantPowerW,
+      // Test/Stop epic (AGENTS_TO_DO.md 2026-09-21) - lets every open
+      // tab/window derive "is a test running, and is it running the
+      // SAME target this particular row/button represents" purely from
+      // this one push (Q3 answer - server-side state is the single
+      // source of truth, multi-tab consistency comes for free from
+      // reading it, no per-tab local state needed).
+      test: runningTest
+        ? {
+            kind: runningTest.kind,
+            label: runningTest.label,
+            templateId: runningTest.templateId ?? null,
+            profileType: runningTest.profileType ?? null,
+            profileId: runningTest.profileId ?? null,
+            startedAt: runningTest.startedAt,
+            durationMs: runningTest.durationMs,
+          }
+        : null,
     });
   });
 }

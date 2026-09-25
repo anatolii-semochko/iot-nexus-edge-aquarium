@@ -3,9 +3,11 @@ import {
   CAlert,
   CBadge,
   CButton,
+  CCol,
   CFormInput,
   CFormSelect,
   CFormTextarea,
+  CRow,
   CSpinner,
   CTable,
   CTableBody,
@@ -17,10 +19,20 @@ import {
 import { request } from 'src/api/client'
 import ExpandToggleButton from 'src/components/table/ExpandToggleButton'
 import { useExpandableRows } from 'src/hooks/useExpandableRows'
+import { useProcessLiveState } from 'src/api/useLiveProcess'
 import ConfirmDeleteButton from './ConfirmDeleteButton'
 import DefaultToggle from './DefaultToggle'
 import AquariumPowerCurvePreview from './AquariumPowerCurvePreview'
 import AquariumProfileChart from './AquariumProfileChart'
+import AquariumTestStopButton from './AquariumTestStopButton'
+import {
+  TEST_DURATION_OPTIONS_SEC,
+  DEFAULT_TEST_DURATION_SEC,
+  startAquariumTest,
+  stopAquariumTest,
+  isSameTestTarget,
+  useTestVirtualMinute,
+} from './aquariumTest'
 
 const STEP_OPTIONS = [1, 5, 10, 15, 20, 30, 60]
 // Same discrete zoom selector as `AquariumLightControlProgramsTab.jsx`'s
@@ -133,6 +145,25 @@ const AquariumLightControlPowerCurvesTab = ({ process }) => {
 
   const [curves, setCurves] = useState(null)
   const [programs, setPrograms] = useState(null)
+  // Test/Stop epic (AGENTS_TO_DO.md 2026-09-21) - a Day Curve has no
+  // spectrum of its own, so Test needs a Spectrum Profile to pair with:
+  // the DEFAULT one for the list row's own Play button ("у нас завжди
+  // один такий є вибраний"), or the editor's own selector for a chosen
+  // one.
+  const [templates, setTemplates] = useState(null)
+  const defaultTemplate = templates?.find((t) => t.is_default)
+  const live = useProcessLiveState(process.id)
+  const liveTest = live.metrics?.test ?? process.metrics?.test ?? null
+  // Virtual-clock position for the accelerated-Test yellow line
+  // (AGENTS_TO_DO.md 2026-09-22) - computed ONCE here at the component's
+  // own top level (ticks fast only while a `dailyCurve` test is running
+  // AT ALL, regardless of which specific row) rather than per-editor
+  // inside `renderEditor` below, which is called a variable number of
+  // times depending on how many rows happen to be expanded - a hook
+  // can't live inside that (Rules of Hooks). Each editor decides for
+  // itself, as a plain value (not a hook call), whether THIS row is the
+  // one to actually show it on (`isTestingThis` below).
+  const testVirtualMinute = useTestVirtualMinute(liveTest, liveTest?.profileType === 'dailyCurve')
   const [error, setError] = useState(null)
   const [drafts, setDrafts] = useState({})
   const [busyId, setBusyId] = useState(null)
@@ -159,6 +190,7 @@ const AquariumLightControlPowerCurvesTab = ({ process }) => {
   useEffect(() => {
     reload()
     request('/light-programs').then(setPrograms)
+    request('/light-templates').then(setTemplates)
   }, [])
 
   // "Delete-кнопка просто disabled з тултипом (чому)" (AGENTS_TO_DO.md
@@ -248,15 +280,42 @@ const AquariumLightControlPowerCurvesTab = ({ process }) => {
     }
   }
 
+  // Test/Stop epic (AGENTS_TO_DO.md 2026-09-21) - list row Play always
+  // uses the shared default duration and the Default Spectrum Profile
+  // ("Для Day Curves використовуємо Default Spectrum Profile") -
+  // no per-row selector, that's what the editor's own Test row is for.
+  const testCurve = (id, spectrumOverrideId) =>
+    startAquariumTest({
+      kind: 'profile',
+      profileType: 'dailyCurve',
+      profileId: id,
+      spectrumOverrideId,
+      durationMs: DEFAULT_TEST_DURATION_SEC * 1000,
+    })
+
   if (!curves || !programs) return <CSpinner size="sm" />
 
   const renderEditor = (id) => {
     const draft = drafts[id]
     if (!draft) return null
     const totalWh = computeTotalWh(draft.points, draft.stepMinutes)
+    // Test/Stop epic - the editor's own draft picks a duration/spectrum
+    // (not yet saved anywhere on the row itself, purely local UI state
+    // for this test run), defaulting to the shared constant/Default
+    // Spectrum Profile the first time this editor is opened.
+    const testDurationSec = draft.testDurationSec ?? DEFAULT_TEST_DURATION_SEC
+    const testSpectrumId = draft.testSpectrumId ?? defaultTemplate?.id
+    const isTestingThis = isSameTestTarget(liveTest, 'profile', { profileType: 'dailyCurve', profileId: id })
     return (
       <div className="py-1 px-2">
-        <div className="mb-2 d-flex align-items-center gap-2">
+        <CRow className="mb-2 gx-2">
+          {/* "як в Day Profiles" layout (AGENTS_TO_DO.md 2026-09-21,
+              Test/Stop epic) - left column (wider than 50%) holds the
+              controls row(s), right column (narrower than 50%) holds
+              Description - same split applied to Day Profiles' own
+              editor. */}
+          <CCol md={8}>
+        <div className="d-flex align-items-center gap-2">
           <CFormInput
             size="sm"
             className="flex-grow-1"
@@ -277,10 +336,10 @@ const AquariumLightControlPowerCurvesTab = ({ process }) => {
               </option>
             ))}
           </CFormSelect>
-          <span className="text-body-secondary small text-nowrap">Calc:</span>
           <CFormSelect
             size="sm"
             style={{ width: 'auto' }}
+            title="Calc method"
             value={draft.calcMethod}
             onChange={(e) => updateDraft(id, { calcMethod: e.target.value })}
           >
@@ -300,16 +359,60 @@ const AquariumLightControlPowerCurvesTab = ({ process }) => {
               </option>
             ))}
           </CFormSelect>
+          <span className="text-body-secondary small text-nowrap">Test:</span>
+          <CFormSelect
+            size="sm"
+            style={{ width: 'auto' }}
+            title="Spectrum Profile to preview against - a Day Curve has no spectrum of its own"
+            value={testSpectrumId ?? ''}
+            onChange={(e) => updateDraft(id, { testSpectrumId: Number(e.target.value) })}
+          >
+            {(templates ?? []).map((t) => (
+              <option key={t.id} value={t.id}>
+                {t.name}
+              </option>
+            ))}
+          </CFormSelect>
+          <CFormSelect
+            size="sm"
+            style={{ width: 'auto' }}
+            value={testDurationSec}
+            onChange={(e) => updateDraft(id, { testDurationSec: Number(e.target.value) })}
+          >
+            {TEST_DURATION_OPTIONS_SEC.map((s) => (
+              <option key={s} value={s}>
+                {s} sec
+              </option>
+            ))}
+          </CFormSelect>
+          <AquariumTestStopButton
+            active={isTestingThis}
+            disabled={id === 'new' || testSpectrumId === undefined}
+            onStart={() =>
+              startAquariumTest({
+                kind: 'profile',
+                profileType: 'dailyCurve',
+                profileId: id,
+                spectrumOverrideId: testSpectrumId,
+                durationMs: testDurationSec * 1000,
+              })
+            }
+            onStop={stopAquariumTest}
+            label={draft.name || 'Test'}
+          />
         </div>
-
-        <CFormTextarea
-          className="mb-2"
-          size="sm"
-          rows={2}
-          placeholder="Description"
-          value={draft.description}
-          onChange={(e) => updateDraft(id, { description: e.target.value })}
-        />
+          </CCol>
+          <CCol md={4}>
+            <CFormTextarea
+              className="h-100"
+              size="sm"
+              rows={2}
+              placeholder="Description"
+              value={draft.description}
+              onChange={(e) => updateDraft(id, { description: e.target.value })}
+            />
+          </CCol>
+        </CRow>
 
         <AquariumProfileChart
           totalUnits={MINUTES_PER_DAY}
@@ -320,6 +423,7 @@ const AquariumLightControlPowerCurvesTab = ({ process }) => {
           formatUnitLabel={(u) => minuteToHHMM(u)}
           majorUnits={[0, 360, 720, 1080, 1440]}
           minorCandidates={[15, 30, 60, 120]}
+          nowUnit={isTestingThis ? testVirtualMinute : undefined}
           zoom={draft.zoom}
           mode="editor"
           onCellChange={(unit, watts) => updatePointPower(id, unit / draft.stepMinutes, watts)}
@@ -437,6 +541,13 @@ const AquariumLightControlPowerCurvesTab = ({ process }) => {
                       disabled={busyId === c.id || Boolean(deleteBlockReason(c))}
                       title={deleteBlockReason(c) ?? undefined}
                       onConfirm={() => remove(c.id)}
+                    />
+                    <AquariumTestStopButton
+                      active={isSameTestTarget(liveTest, 'profile', { profileType: 'dailyCurve', profileId: c.id })}
+                      disabled={defaultTemplate === undefined}
+                      onStart={() => testCurve(c.id, defaultTemplate?.id)}
+                      onStop={stopAquariumTest}
+                      label={c.name}
                     />
                     <ExpandToggleButton expanded={isExpanded(c.id)} onClick={() => toggleRow(c)} />
                   </div>

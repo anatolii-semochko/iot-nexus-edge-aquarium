@@ -45,6 +45,15 @@ export interface ComputeDmctwParams {
    * stored on any profile itself (2026-09-12 Q&A - "WHDAY ніяк не
    * відноситься до темплейтів, до їхніх MPT і до графіків на них"). */
   whDay: number;
+  /** Test/Stop epic (AGENTS_TO_DO.md 2026-09-21) - ONLY meaningful
+   * when the resolved leaf is `dailyCurve` (kind "flat"), which has no
+   * spectrum awareness of its own by design (this file's own header
+   * comment on `ResolvedDay`). Lets the Day Curves editor's own Test
+   * preview pair an in-progress curve with a CHOSEN Spectrum Profile's
+   * `channel_spectrum` instead of the flat-equal-split every other
+   * dailyCurve resolution still uses - ignored entirely for every
+   * other resolved kind. */
+  spectrumOverrideId?: number;
 }
 
 export interface DmctwRow {
@@ -377,6 +386,17 @@ function constantDistribute(profile: LightProfileData, mainChannels: MainChannel
   return mainChannels.map((c, i) => (c.enabled ? ((profile.channel_spectrum?.[i] ?? 0) / 100) * profile.base_power_watts : 0));
 }
 
+// `spectrumOverrideId`'s own distribution (Test/Stop epic, AGENTS_TO_DO.md
+// 2026-09-21) - a dailyCurve paired with a CHOSEN Spectrum Profile
+// instead of `flatDistribute`'s equal-max-split - the curve's own
+// Watts at this instant split by the override profile's own
+// `channel_spectrum` percentages, same shape `spectrumDistribute`
+// already uses for a real dailyProfile period, just without needing a
+// `PeriodData` (the whole curve uses the ONE chosen profile).
+function overrideDistribute(curvePowerAtCell: number, overrideProfile: LightProfileData, mainChannels: MainChannel[]): number[] {
+  return mainChannels.map((c, i) => (c.enabled ? ((overrideProfile.channel_spectrum?.[i] ?? 0) / 100) * curvePowerAtCell : 0));
+}
+
 // Builds `DmctwResult.chartCells` - see that field's own comment for
 // why it exists at all (a second, coarser representation of the same
 // resolved shape, matching the granularity/unclamped-value convention
@@ -386,6 +406,7 @@ function chartCellsFor(
   resolved: ResolvedDay,
   mainChannels: MainChannel[],
   whCoefficient: number,
+  overrideProfile: LightProfileData | null,
 ): { cells: DmctwChartCell[]; cellUnits: number } {
   const plantShare = (channelWatts: number[]) =>
     mainChannels.reduce((sum, c, i) => (c.isPlant ? sum + channelWatts[i] : sum), 0);
@@ -399,7 +420,9 @@ function chartCellsFor(
   const cells = resolved.curve.points.map((point) => {
     const channelWattsNative =
       resolved.kind === "flat"
-        ? flatDistribute(point.powerWatts, mainChannels)
+        ? overrideProfile
+          ? overrideDistribute(point.powerWatts, overrideProfile, mainChannels)
+          : flatDistribute(point.powerWatts, mainChannels)
         : spectrumDistribute(point.powerWatts, periodAtMinute(resolved.periods, point.minute), resolved.profilesById, mainChannels);
     const channelWatts = channelWattsNative.map((w) => w * whCoefficient);
     return { minute: point.minute, totalW: point.powerWatts * whCoefficient, plantW: plantShare(channelWatts), channelWatts };
@@ -443,11 +466,30 @@ export async function computeDmctw(
   const resolved = await resolveDay(pool, params.activeProfileType, params.activeProfileId, params.today);
   if (!resolved) return zeroResult(mainChannels.length);
 
+  // Test/Stop epic (AGENTS_TO_DO.md 2026-09-21) - only fetched/used
+  // when the resolved leaf is a bare dailyCurve AND the caller asked
+  // for a spectrum override (`ComputeDmctwParams.spectrumOverrideId`'s
+  // own comment) - `null` for every other resolved kind, or when no
+  // override id was given, in which case `flatDistribute`'s own
+  // equal-split behavior is unchanged from before this epic.
+  let overrideProfile: LightProfileData | null = null;
+  if (resolved.kind === "flat" && params.spectrumOverrideId !== undefined) {
+    const r = await pool.query<LightProfileData>(
+      "SELECT base_power_watts, channel_spectrum FROM light_templates WHERE id = $1",
+      [params.spectrumOverrideId],
+    );
+    overrideProfile = r.rows[0] ?? null;
+  }
+
   const nativeRows: number[][] = [];
   for (let minute = 0; minute < 1440; minute++) {
     if (resolved.kind === "flat") {
       const curvePowerAtCell = sampleCurveAtMinute(resolved.curve, minute, calcMethod);
-      nativeRows.push(flatDistribute(curvePowerAtCell, mainChannels));
+      nativeRows.push(
+        overrideProfile
+          ? overrideDistribute(curvePowerAtCell, overrideProfile, mainChannels)
+          : flatDistribute(curvePowerAtCell, mainChannels),
+      );
     } else if (resolved.kind === "spectrum") {
       const curvePowerAtCell = sampleCurveAtMinute(resolved.curve, minute, calcMethod);
       const period = periodAtMinute(resolved.periods, minute);
@@ -484,7 +526,7 @@ export async function computeDmctw(
     }),
   }));
 
-  const { cells: chartCells, cellUnits: chartCellUnits } = chartCellsFor(resolved, mainChannels, whCoefficient);
+  const { cells: chartCells, cellUnits: chartCellUnits } = chartCellsFor(resolved, mainChannels, whCoefficient, overrideProfile);
   const referenceCeiling = await referenceCeilingFor(pool, resolved);
 
   return { rows, resolved: true, nativeTotalWh, whCoefficient, chartCells, chartCellUnits, referenceCeiling };

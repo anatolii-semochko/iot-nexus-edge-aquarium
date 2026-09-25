@@ -1,5 +1,18 @@
 import React, { useEffect, useMemo, useState } from 'react'
-import { CAlert, CBadge, CCol, CFormSelect, CRow, CTab, CTabList, CTabs } from '@coreui/react'
+import {
+  CAlert,
+  CBadge,
+  CCard,
+  CCardBody,
+  CCol,
+  CFormSelect,
+  CInputGroup,
+  CInputGroupText,
+  CRow,
+  CTab,
+  CTabList,
+  CTabs,
+} from '@coreui/react'
 import CIcon from '@coreui/icons-react'
 import {
   cilCalendar,
@@ -21,6 +34,15 @@ import AquariumLightControlWeekProfilesTab from './AquariumLightControlWeekProfi
 import AquariumLightControlMonthProfilesTab from './AquariumLightControlMonthProfilesTab'
 import AquariumLightControlYearProfilesTab from './AquariumLightControlYearProfilesTab'
 import AquariumProfileChart from './AquariumProfileChart'
+import AquariumTestStopButton from './AquariumTestStopButton'
+import {
+  TEST_DURATION_OPTIONS_SEC,
+  DEFAULT_TEST_DURATION_SEC,
+  startAquariumTest,
+  stopAquariumTest,
+  isSameTestTarget,
+  useTestVirtualMinute,
+} from './aquariumTest'
 
 // Labels renamed 2026-09-12 (Seasons/profile-hierarchy spec,
 // AGENTS_TO_DO.md) - these three become the bottom three levels of a
@@ -47,6 +69,11 @@ const TABS = [
   { key: 'power-curves', label: 'Day Curves', icon: cilEqualizer },
   { key: 'templates', label: 'Spectrum Profiles', icon: cilLightbulb },
 ]
+
+// Every value live-metrics `mode` can report (process.ts's own
+// `lightingMode` auto/manual, plus "test" while a Test is running) -
+// the Mode badge reserves the width of the widest one.
+const MODE_LABELS = ['auto', 'manual', 'test']
 
 // The 6 profile-hierarchy levels (AGENTS_TO_DO.md 2026-09-12 Seasons/
 // profile-hierarchy spec) a Control tab "type" selector can pick from -
@@ -118,6 +145,8 @@ const ControlTab = ({ process }) => {
   const live = useProcessLiveState(process.id)
   const metrics = live.metrics ?? process.metrics ?? {}
   const mode = metrics.mode ?? 'auto'
+  const liveTest = metrics.test ?? null
+  const [testDurationSec, setTestDurationSec] = useState(DEFAULT_TEST_DURATION_SEC)
   const mainChannels = process.config.mainChannels ?? []
   const hasPlantChannels = mainChannels.some((c) => c.enabled && c.isPlant)
   // Fixed system-aggregate ceiling - kept only as the chart's own
@@ -296,6 +325,22 @@ const ControlTab = ({ process }) => {
   // застосовує").
   const activeHasConflict = Boolean(listForType(activeType)?.find((r) => r.id === activeId)?.has_conflict)
 
+  // Control tab's own Test/Stop (step 11) - plays whatever the Type/
+  // Template selectors above already have active, at whichever level
+  // they're set to (`profileType: activeType`). No spectrumOverride
+  // selector here on purpose (unlike Day Curves' own Test) - this
+  // button previews EXACTLY what AUTO is already configured to output,
+  // so a bare `dailyCurve` selection stays flat here too, matching this
+  // same tab's own live AUTO output for that same selection today.
+  const isTestingActive = isSameTestTarget(liveTest, 'profile', { profileType: activeType, profileId: activeId })
+  const testActiveProfile = () =>
+    startAquariumTest({ kind: 'profile', profileType: activeType, profileId: activeId, durationMs: testDurationSec * 1000 })
+  // Accelerated-Test position along the SAME 0-1440 axis the real
+  // `nowMinute` marker below already uses - see aquariumTest.js's own
+  // `useTestVirtualMinute` header comment for why this needs no new
+  // server push.
+  const testVirtualMinute = useTestVirtualMinute(liveTest, isTestingActive)
+
   const activeCalcMethod = useMemo(() => {
     if (activeId === null || activeType === 'lightProfile') return null
     const row = listForType(activeType)?.find((r) => r.id === activeId)
@@ -413,105 +458,166 @@ const ControlTab = ({ process }) => {
         }
         .aq-overbudget-blink { animation: aq-overbudget-blink 1s ease-in-out infinite; }
       `}</style>
-      <CRow className="g-4 align-items-end">
-        <CCol xs="auto">
-          <div className="text-body-secondary small">Mode</div>
-          <CBadge color={mode === 'manual' ? 'warning' : 'success'} className="px-3 py-2" style={{ fontSize: '1rem' }}>
-            {mode.toUpperCase()}
-          </CBadge>
-        </CCol>
-        <CCol xs="auto">
-          <div className="text-body-secondary small">Type</div>
-          <CFormSelect
-            size="sm"
-            style={{ width: '10rem' }}
-            value={activeType}
-            onChange={(e) => commitProfile(e.target.value, null)}
-          >
-            {PROFILE_TYPES.map(({ type, label }) => (
-              <option key={type} value={type}>
-                {label}
-              </option>
-            ))}
-          </CFormSelect>
-        </CCol>
-        <CCol xs="auto" style={{ minWidth: '12rem' }}>
-          <div className="text-body-secondary small">Template</div>
-          <div className={activeHasConflict ? 'aq-overbudget-blink d-inline-block w-100' : undefined}>
-            <CFormSelect
-              size="sm"
-              value={activeId ?? ''}
-              onChange={(e) => commitProfile(activeType, e.target.value ? Number(e.target.value) : null)}
-            >
-              <option value="">- none -</option>
-              {(listForType(activeType) ?? []).map((t) => (
-                <option key={t.id} value={t.id}>
-                  {t.name}
-                </option>
-              ))}
-            </CFormSelect>
-          </div>
-        </CCol>
-        <CCol xs="auto">
-          <div className="text-body-secondary small">Smooth</div>
-          <div style={{ fontSize: '1.25rem' }}>
-            {activeCalcMethod ? (
-              <CBadge color={activeCalcMethod === 'smooth' ? 'info' : 'secondary'}>
-                {activeCalcMethod === 'smooth' ? 'Smooth' : 'Raw'}
+      {/* Three visual blocks (step 11, AGENTS_TO_DO.md 2026-09-21) instead
+          of the old single dense CRow of cells - GLOBAL (Mode + the two
+          big live numbers) as a narrow right-side card that moves BELOW
+          the left column on narrow screens purely from source order (it's
+          the second CCol in the CRow below, so Bootstrap's own column
+          wrap already does this for free, no extra breakpoint styling
+          needed); ACTIVE TEMPLATE (what AUTO is configured to play) and
+          MAX PLANT/FAST TESTING (live ceiling + Total/Day + this tab's
+          own Test/Stop) stacked in the left column. Layout agreed with
+          the user directly (ASCII sketch, AGENTS_TO_DO.md). */}
+      <CRow className="g-3">
+        {/* Left block sizes to its own content (`xs="auto"`); the right
+            block takes whatever width is left (`flex-grow-1`) and centers
+            the live power numbers in it both ways. Its own flex-basis stays
+            `auto` (its content width), so when the row can't fit both, it
+            wraps below the left block instead of squeezing - and then, as
+            a full-width line, still centers (AGENTS_TO_DO.md 2026-09-25). */}
+        <CCol xs="auto" className="d-flex flex-column gap-2">
+          <CRow className="g-3 align-items-end">
+            {/* Type + Template + Smooth as one joined input group
+                (AGENTS_TO_DO.md 2026-09-25). Smooth stays a read-only
+                label - an input-group-text tinted with the same
+                info/secondary colors its old badge used. The conflict
+                blink sits on the Template select itself (a wrapper div
+                would break the group's joined borders); `zIndex` lifts
+                its box-shadow above the neighbouring Smooth cell. */}
+            <CCol xs="auto">
+              <div className="text-body-secondary small">Active Template</div>
+              <CInputGroup size="sm" className="flex-nowrap">
+                <CFormSelect
+                  style={{ flex: '0 0 10rem' }}
+                  value={activeType}
+                  onChange={(e) => commitProfile(e.target.value, null)}
+                  aria-label="Template type"
+                >
+                  {PROFILE_TYPES.map(({ type, label }) => (
+                    <option key={type} value={type}>
+                      {label}
+                    </option>
+                  ))}
+                </CFormSelect>
+                <CFormSelect
+                  className={activeHasConflict ? 'aq-overbudget-blink' : undefined}
+                  style={{ flex: '0 0 16rem', zIndex: activeHasConflict ? 5 : undefined }}
+                  value={activeId ?? ''}
+                  onChange={(e) => commitProfile(activeType, e.target.value ? Number(e.target.value) : null)}
+                  aria-label="Template"
+                >
+                  <option value="">- none -</option>
+                  {(listForType(activeType) ?? []).map((t) => (
+                    <option key={t.id} value={t.id}>
+                      {t.max_total_wh != null ? `${t.name}, ${t.max_total_wh.toFixed(0)}Wh/day` : t.name}
+                    </option>
+                  ))}
+                </CFormSelect>
+                <CInputGroupText
+                  className={
+                    activeCalcMethod ? (activeCalcMethod === 'smooth' ? 'text-bg-info' : 'text-bg-secondary') : undefined
+                  }
+                  style={{ width: '4.5rem' }}
+                  title="Calculation method of the active template"
+                >
+                  {activeCalcMethod ? (activeCalcMethod === 'smooth' ? 'Smooth' : 'Raw') : '-'}
+                </CInputGroupText>
+              </CInputGroup>
+            </CCol>
+          </CRow>
+
+          <CRow className="g-3 align-items-end">
+            <CCol xs="auto">
+              <div className="text-body-secondary small">Mode</div>
+              {/* Fixed width regardless of the current mode
+                  (AGENTS_TO_DO.md 2026-09-25): every possible label is
+                  stacked in the same grid cell and only the current one
+                  is visible, so the badge is always as wide as the
+                  widest label - no hardcoded width to drift from the
+                  font. Hidden labels are also skipped by screen readers. */}
+              <CBadge
+                color={mode === 'manual' ? 'warning' : mode === 'test' ? 'info' : 'success'}
+                className="px-3 py-2 d-inline-grid"
+                style={{ fontSize: '1rem' }}
+              >
+                {(MODE_LABELS.includes(mode) ? MODE_LABELS : [...MODE_LABELS, mode]).map((m) => (
+                  <span key={m} style={{ gridArea: '1 / 1', visibility: m === mode ? 'visible' : 'hidden' }}>
+                    {m.toUpperCase()}
+                  </span>
+                ))}
               </CBadge>
-            ) : (
-              '-'
+            </CCol>
+
+
+            <CCol xs="auto">
+              <div className="text-body-secondary small">Target Watts/Day</div>
+              <div className={overBudget ? 'aq-overbudget-blink d-inline-block' : undefined}>
+                <NumericStepper value={whDay} step={1} min={0} editable onCommit={commitWhDay} />
+              </div>
+            </CCol>
+            {/* Max Plant and Max Common merged into one "Max Power" cell
+                (AGENTS_TO_DO.md 2026-09-25) - "plant/common W", or just
+                "common W" when no channel is marked Plant. Each number
+                keeps its own tooltip. */}
+            <CCol xs="auto">
+              <div className="text-body-secondary small">Max Power</div>
+              <div style={{ fontSize: '1.25rem' }}>
+                {liveMax ? (
+                  <>
+                    {hasPlantChannels && (
+                      <>
+                        <span title="Max Plant - peak Plant-channel power (W) today, after Total/Day scaling and hardware clamping">
+                          {liveMax.plant.toFixed(1)}
+                        </span>
+                        /
+                      </>
+                    )}
+                    <span title="Max Common - peak power (W) today across every enabled channel, after Total/Day scaling and hardware clamping">
+                      {liveMax.common.toFixed(1)}
+                    </span>
+                    W
+                  </>
+                ) : (
+                  '-'
+                )}
+              </div>
+            </CCol>
+            <CCol xs="auto">
+              <div className="text-body-secondary small">Fast Test</div>
+              <CInputGroup size="sm" className="flex-nowrap">
+                <CFormSelect
+                  style={{ flex: '0 0 6rem' }}
+                  value={testDurationSec}
+                  onChange={(e) => setTestDurationSec(Number(e.target.value))}
+                  aria-label="Test duration"
+                >
+                  {TEST_DURATION_OPTIONS_SEC.map((s) => (
+                    <option key={s} value={s}>
+                      {s} sec
+                    </option>
+                  ))}
+                </CFormSelect>
+                <AquariumTestStopButton
+                  active={isTestingActive}
+                  disabled={activeId === null}
+                  onStart={testActiveProfile}
+                  onStop={stopAquariumTest}
+                />
+              </CInputGroup>
+            </CCol>
+          </CRow>
+        </CCol>
+
+        <CCol xs="auto" className="flex-grow-1 d-flex align-items-center justify-content-center">
+          <div className="d-flex gap-5">
+            {hasPlantChannels && (
+              <div style={{ fontSize: '3rem', fontWeight: 700, color: 'rgb(46, 184, 92)' }} title="Plant Power">
+                {metrics.plantPowerW !== undefined ? `${metrics.plantPowerW.toFixed(1)}W` : '-'}
+              </div>
             )}
-          </div>
-        </CCol>
-        {hasPlantChannels ? (
-          <>
-            <CCol xs="auto">
-              <div className="text-body-secondary small">Max Plant</div>
-              <div
-                style={{ fontSize: '1.25rem' }}
-                title="Peak Plant-channel power (W) today - accounts for the current Total/Day scaling and hardware clamping"
-              >
-                {liveMax ? `${liveMax.plant.toFixed(1)}W` : '-'}
-              </div>
-            </CCol>
-            <CCol xs="auto">
-              <div className="text-body-secondary small">Max Common</div>
-              <div
-                style={{ fontSize: '1.25rem' }}
-                title="Peak power (W) today across every enabled channel - accounts for the current Total/Day scaling and hardware clamping"
-              >
-                {liveMax ? `${liveMax.common.toFixed(1)}W` : '-'}
-              </div>
-            </CCol>
-          </>
-        ) : (
-          <CCol xs="auto">
-            <div className="text-body-secondary small">Max</div>
-            <div
-              style={{ fontSize: '1.25rem' }}
-              title="Peak power (W) today - accounts for the current Total/Day scaling and hardware clamping"
-            >
-              {liveMax ? `${liveMax.common.toFixed(1)}W` : '-'}
+            <div style={{ fontSize: '3rem', fontWeight: 700, color: '#cf0404' }} title="Light Power">
+              {metrics.totalPowerW !== undefined ? `${metrics.totalPowerW.toFixed(1)}W` : '-'}
             </div>
-          </CCol>
-        )}
-        <CCol xs="auto">
-          <div className="text-body-secondary small">Total/Day</div>
-          <div className={overBudget ? 'aq-overbudget-blink d-inline-block' : undefined}>
-            <NumericStepper value={whDay} step={1} min={0} editable onCommit={commitWhDay} />
-          </div>
-        </CCol>
-        <CCol xs="auto">
-          <div className="text-body-secondary small">Plant</div>
-          <div style={{ fontSize: '1.25rem', fontWeight: 600 }}>
-            {metrics.plantPowerW !== undefined ? `${metrics.plantPowerW.toFixed(1)}W` : '-'}
-          </div>
-        </CCol>
-        <CCol xs="auto">
-          <div className="text-body-secondary small">Total</div>
-          <div style={{ fontSize: '1.25rem', fontWeight: 600 }}>
-            {metrics.totalPowerW !== undefined ? `${metrics.totalPowerW.toFixed(1)}W` : '-'}
           </div>
         </CCol>
       </CRow>
@@ -529,7 +635,7 @@ const ControlTab = ({ process }) => {
             formatUnitLabel={(m) => (m === 1440 ? '24:00' : minuteToHHMM(m))}
             majorUnits={[0, 360, 720, 1080, 1440]}
             minorCandidates={[15, 30, 60, 120]}
-            nowUnit={nowMinute}
+            nowUnit={testVirtualMinute ?? nowMinute}
           />
         </div>
       )}

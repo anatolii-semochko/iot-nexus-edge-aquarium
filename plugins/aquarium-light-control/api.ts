@@ -387,7 +387,10 @@ function isValidPeriods(periods: LightProgramPeriod[]): boolean {
   return true;
 }
 
-export default async function (app: FastifyInstance, { pool }: { pool: Pool }): Promise<void> {
+export default async function (
+  app: FastifyInstance,
+  { pool, triggerUrgentBroadcast }: { pool: Pool; triggerUrgentBroadcast: (reason: string) => void },
+): Promise<void> {
   app.get("/light-templates", async () => {
     const result = await pool.query<LightTemplateRow>(
       "SELECT * FROM light_templates ORDER BY is_default DESC, name",
@@ -1154,7 +1157,22 @@ export default async function (app: FastifyInstance, { pool }: { pool: Pool }): 
   // (type, id) + WHDAY straight off the process's own config - no
   // request body/params needed, "today" is always the server's own
   // current date.
-  app.get("/dmctw", async (_request, reply) => {
+  // `profileType`/`profileId`/`whDay` query params (Test/Stop epic,
+  // AGENTS_TO_DO.md 2026-09-21) - OPTIONAL override of whichever
+  // (type, id) the process's own config says is currently active,
+  // falling back to that when absent (unchanged behavior for the
+  // Control tab's own live diagram, the only caller before this).
+  // process.ts's own accelerated Test playback uses this to fetch an
+  // ARBITRARY profile's per-minute table (e.g. a Day Curve/Day Profile
+  // row a user is previewing) WITHOUT touching the process's persisted
+  // `activeProfileType`/`activeProfileId` - `computeDmctw` itself was
+  // already parameterized on these, only this route hardcoded reading
+  // them from config.
+  app.get<{
+    Querystring: { profileType?: ProfileType; profileId?: string; whDay?: string; spectrumOverrideId?: string };
+  }>(
+    "/dmctw",
+    async (request, reply) => {
     const processResult = await pool.query<{
       config: {
         mainChannels?: { enabled?: boolean; isPlant?: boolean; maxPowerWatts?: number }[];
@@ -1164,13 +1182,18 @@ export default async function (app: FastifyInstance, { pool }: { pool: Pool }): 
       };
     }>("SELECT config FROM processes WHERE kind = 'aquarium-light-control' LIMIT 1");
     const config = processResult.rows[0]?.config;
-    if (!config || config.activeProfileType === undefined || config.activeProfileId === undefined) {
-      return reply.code(409).send({ error: "aquarium-light-control process has no active profile configured yet" });
+    if (!config) {
+      return reply.code(409).send({ error: "aquarium-light-control process is not configured yet" });
     }
 
-    const { activeProfileType, activeProfileId } = config;
+    const activeProfileType = request.query.profileType ?? config.activeProfileType;
+    const activeProfileId =
+      request.query.profileId !== undefined ? Number(request.query.profileId) : config.activeProfileId;
+    if (activeProfileType === undefined || activeProfileId === undefined) {
+      return reply.code(409).send({ error: "aquarium-light-control process has no active profile configured yet" });
+    }
     const mainChannels = config.mainChannels ?? [];
-    const whDay = config.whDay ?? 0;
+    const whDay = request.query.whDay !== undefined ? Number(request.query.whDay) : (config.whDay ?? 0);
 
     // lightProfile has no `calc_method` column (constant power, no
     // curve to interpolate) - the value is never read for that type,
@@ -1209,11 +1232,14 @@ export default async function (app: FastifyInstance, { pool }: { pool: Pool }): 
     const overBudget = activeMaxTotalWh !== null && whDay > activeMaxTotalWh;
     const warning = overBudget || activeHasConflict;
 
+    const spectrumOverrideId =
+      request.query.spectrumOverrideId !== undefined ? Number(request.query.spectrumOverrideId) : undefined;
     const result = await computeDmctw(pool, mainChannels, calcMethod, {
       activeProfileType,
       activeProfileId,
       today: new Date(),
       whDay,
+      spectrumOverrideId,
     });
     return {
       ...result,
@@ -1226,5 +1252,55 @@ export default async function (app: FastifyInstance, { pool }: { pool: Pool }): 
       overBudget,
       warning,
     };
+  });
+
+  // Test/Stop playback (AGENTS_TO_DO.md 2026-09-21) - process.ts (the
+  // orchestrator's own process) and this route (the API's own process)
+  // are DIFFERENT containers, no shared memory - `process.config` is
+  // the only channel between them, same established pattern core's own
+  // Annunciator `testLevel`/`testSlotIndex` already uses for a
+  // momentary test-button override (apps/api's own routes/
+  // processes.ts). `testRequest.id` is a monotonic timestamp so
+  // process.ts's own 1Hz tick can tell "a new command arrived" from
+  // "already handled this one, config just hasn't changed since" -
+  // config itself never clears the field back to undefined (a jsonb
+  // merge PATCH can only ADD/overwrite keys, not remove them), so
+  // "same id as last time" is the only reliable signal.
+  //
+  // `triggerUrgentBroadcast` fired ~1.2s after the write (not
+  // immediately - the orchestrator's own next 1Hz tick needs to
+  // actually pick up `testRequest` and push its own `setMetrics` call
+  // first, or an immediate broadcast would just re-send the STALE
+  // pre-test state) - live-metrics otherwise only refresh on the
+  // periodic ~5s broadcast timer (`useLiveProcess.js`'s own cadence
+  // note), which would make a short Test run's own Stop-button state
+  // nearly invisible in the UI.
+  app.post<{
+    Body: {
+      kind: "template" | "liveSpectrum" | "profile";
+      templateId?: number;
+      channelSpectrum?: number[];
+      basePowerWatts?: number;
+      profileType?: ProfileType;
+      profileId?: number;
+      spectrumOverrideId?: number;
+      durationMs: number;
+    };
+  }>("/aquarium-light-control/test/start", async (request, reply) => {
+    const testRequest = { id: Date.now(), action: "start" as const, ...request.body };
+    await pool.query("UPDATE processes SET config = config || $1::jsonb WHERE kind = 'aquarium-light-control'", [
+      JSON.stringify({ testRequest }),
+    ]);
+    setTimeout(() => triggerUrgentBroadcast("aquarium-test-start"), 1200);
+    return reply.code(204).send();
+  });
+
+  app.post("/aquarium-light-control/test/stop", async (_request, reply) => {
+    const testRequest = { id: Date.now(), action: "stop" as const };
+    await pool.query("UPDATE processes SET config = config || $1::jsonb WHERE kind = 'aquarium-light-control'", [
+      JSON.stringify({ testRequest }),
+    ]);
+    setTimeout(() => triggerUrgentBroadcast("aquarium-test-stop"), 1200);
+    return reply.code(204).send();
   });
 }

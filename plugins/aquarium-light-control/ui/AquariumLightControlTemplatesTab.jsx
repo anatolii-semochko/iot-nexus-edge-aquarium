@@ -17,9 +17,12 @@ import { request } from 'src/api/client'
 import NumericStepper from 'src/views/devices/NumericStepper'
 import ExpandToggleButton from 'src/components/table/ExpandToggleButton'
 import { useExpandableRows } from 'src/hooks/useExpandableRows'
+import { useProcessLiveState } from 'src/api/useLiveProcess'
 import ConfirmDeleteButton from './ConfirmDeleteButton'
 import DefaultToggle from './DefaultToggle'
 import AquariumLightProfilePreview from './AquariumLightProfilePreview'
+import AquariumTestStopButton from './AquariumTestStopButton'
+import { DEFAULT_TEST_DURATION_SEC, startAquariumTest, stopAquariumTest, isSameTestTarget } from './aquariumTest'
 import { BORDER_GREY } from './theme'
 
 // Left-of-thumb fill for the channel regulator sliders (AGENTS_TO_DO.md
@@ -125,6 +128,8 @@ const AquariumLightControlTemplatesTab = ({ process }) => {
   const hasPlantChannels = mainChannels.some((c) => c.enabled && c.isPlant)
   const [templates, setTemplates] = useState(null)
   const [programs, setPrograms] = useState(null)
+  const live = useProcessLiveState(process.id)
+  const liveTest = live.metrics?.test ?? process.metrics?.test ?? null
   const [error, setError] = useState(null)
   const [drafts, setDrafts] = useState({})
   const [busyId, setBusyId] = useState(null)
@@ -337,6 +342,13 @@ const AquariumLightControlTemplatesTab = ({ process }) => {
     }
   }
 
+  // Test/Stop epic (AGENTS_TO_DO.md 2026-09-21) - list row Play applies
+  // the SAVED template statically ("Play включає статично поточний
+  // спектральний темплейт"), same shared default duration Day Curves'
+  // own list row uses.
+  const testTemplate = (id) =>
+    startAquariumTest({ kind: 'template', templateId: id, durationMs: DEFAULT_TEST_DURATION_SEC * 1000 })
+
   if (!templates || !programs) return <CSpinner size="sm" />
 
   const renderEditor = (id) => {
@@ -349,44 +361,80 @@ const AquariumLightControlTemplatesTab = ({ process }) => {
     // error banner (AGENTS_TO_DO.md 2026-09-07, direct instruction: only
     // disable the button, never show an error block for this).
     const canIncreasePower = !enabledChannels.some(({ channel, i }) => draft.channelWatts[i] >= channel.maxPowerWatts - 1e-6)
+    // Test/Stop epic - "динамічно" (AGENTS_TO_DO.md 2026-09-21 spec's
+    // own words) means whatever is CURRENTLY in the form (a snapshot at
+    // the moment Test is clicked), contrasted with the list row's own
+    // "статично" saved-template apply above - not a continuously-
+    // re-applied live stream while dragging, which `startTest`'s own
+    // static one-shot write doesn't support anyway (re-clicking Test
+    // after a slider move re-snapshots). `draftToPayload` already
+    // converts the draft's own absolute-Watts shape into
+    // `basePowerWatts`/`channelSpectrum` at the save boundary - reused
+    // here for the SAME conversion, just not persisted.
+    const { basePowerWatts, channelSpectrum } = draftToPayload(draft)
+    const isTestingThis = isSameTestTarget(liveTest, 'liveSpectrum')
     return (
       <div className="py-1 px-2">
-        <div className="mb-2 d-flex align-items-center gap-2">
-          <CFormInput
+        {/* "як в Day Profiles" layout (AGENTS_TO_DO.md 2026-09-21) - left
+            column (wider than 50%) stacks two rows (Icon+Name, then
+            Preview+Power+Test), right column (narrower than 50%) holds
+            Description - same 2:1 ratio Day Curves'/Day Profiles' own
+            editors use. */}
+        <div className="mb-2 d-flex gap-2">
+          <div className="d-flex flex-column gap-2" style={{ flex: 2 }}>
+            <div className="d-flex align-items-center gap-2">
+              <CFormInput
+                size="sm"
+                style={{ width: '4rem' }}
+                placeholder="Icon"
+                value={draft.icon}
+                onChange={(e) => updateDraft(id, { icon: e.target.value })}
+              />
+              <CFormInput
+                size="sm"
+                className="flex-grow-1"
+                placeholder="Name"
+                value={draft.name}
+                onChange={(e) => updateDraft(id, { name: e.target.value })}
+              />
+            </div>
+            <div className="d-flex align-items-center gap-2">
+              <AquariumLightProfilePreview channelWatts={draft.channelWatts} mainChannels={mainChannels} />
+              <span className="text-body-secondary small text-nowrap">Power:</span>
+              <NumericStepper
+                key={`power-${id}-${powerEditNonce[id] ?? 0}`}
+                value={totalPower}
+                step={0.5}
+                min={0}
+                editable
+                incrementDisabled={!canIncreasePower}
+                onCommit={(v) => setTotalPower(id, v)}
+              />
+              <AquariumTestStopButton
+                active={isTestingThis}
+                disabled={id === 'new'}
+                onStart={() =>
+                  startAquariumTest({
+                    kind: 'liveSpectrum',
+                    channelSpectrum,
+                    basePowerWatts,
+                    durationMs: DEFAULT_TEST_DURATION_SEC * 1000,
+                  })
+                }
+                onStop={stopAquariumTest}
+                label={draft.name || 'Test'}
+              />
+            </div>
+          </div>
+          <CFormTextarea
             size="sm"
-            style={{ width: '4rem' }}
-            placeholder="Icon"
-            value={draft.icon}
-            onChange={(e) => updateDraft(id, { icon: e.target.value })}
-          />
-          <CFormInput
-            size="sm"
-            className="flex-grow-1"
-            placeholder="Name"
-            value={draft.name}
-            onChange={(e) => updateDraft(id, { name: e.target.value })}
-          />
-          <AquariumLightProfilePreview channelWatts={draft.channelWatts} mainChannels={mainChannels} />
-          <span className="text-body-secondary small text-nowrap">Power:</span>
-          <NumericStepper
-            key={`power-${id}-${powerEditNonce[id] ?? 0}`}
-            value={totalPower}
-            step={0.5}
-            min={0}
-            editable
-            incrementDisabled={!canIncreasePower}
-            onCommit={(v) => setTotalPower(id, v)}
+            rows={2}
+            placeholder="Description"
+            style={{ flex: 1, height: 'auto', resize: 'none' }}
+            value={draft.description}
+            onChange={(e) => updateDraft(id, { description: e.target.value })}
           />
         </div>
-
-        <CFormTextarea
-          className="mb-2"
-          size="sm"
-          rows={2}
-          placeholder="Description"
-          value={draft.description}
-          onChange={(e) => updateDraft(id, { description: e.target.value })}
-        />
 
         <div className="mb-2">
           {enabledChannels.map(({ channel, i }) => {
@@ -536,6 +584,12 @@ const AquariumLightControlTemplatesTab = ({ process }) => {
                       disabled={busyId === t.id || Boolean(deleteBlockReason(t))}
                       title={deleteBlockReason(t) ?? undefined}
                       onConfirm={() => remove(t.id)}
+                    />
+                    <AquariumTestStopButton
+                      active={isSameTestTarget(liveTest, 'template', t.id)}
+                      onStart={() => testTemplate(t.id)}
+                      onStop={stopAquariumTest}
+                      label={t.name}
                     />
                     <ExpandToggleButton expanded={isExpanded(t.id)} onClick={() => toggleRow(t)} />
                   </div>

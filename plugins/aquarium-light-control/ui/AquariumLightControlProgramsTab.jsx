@@ -19,10 +19,20 @@ import { request } from 'src/api/client'
 import ExpandToggleButton from 'src/components/table/ExpandToggleButton'
 import IconButton from 'src/components/IconButton'
 import { useExpandableRows } from 'src/hooks/useExpandableRows'
+import { useProcessLiveState } from 'src/api/useLiveProcess'
 import ConfirmDeleteButton from './ConfirmDeleteButton'
 import DefaultToggle from './DefaultToggle'
 import AquariumProgramPreview from './AquariumProgramPreview'
 import AquariumProfileChart from './AquariumProfileChart'
+import AquariumTestStopButton from './AquariumTestStopButton'
+import {
+  TEST_DURATION_OPTIONS_SEC,
+  DEFAULT_TEST_DURATION_SEC,
+  startAquariumTest,
+  stopAquariumTest,
+  isSameTestTarget,
+  useTestVirtualMinute,
+} from './aquariumTest'
 
 const MINUTES_PER_DAY = 1440
 // Program-only editing granularity for the period table below the
@@ -455,6 +465,15 @@ const AquariumLightControlProgramsTab = ({ process }) => {
   const [programs, setPrograms] = useState(null)
   const [curves, setCurves] = useState(null)
   const [profiles, setProfiles] = useState(null)
+  const live = useProcessLiveState(process.id)
+  const liveTest = live.metrics?.test ?? process.metrics?.test ?? null
+  // Virtual-clock position for the accelerated-Test yellow line
+  // (AGENTS_TO_DO.md 2026-09-22) - same reasoning as `hoveredPeriod`
+  // above for why this lives up here rather than inside `renderEditor`:
+  // ticks fast only while a `dailyProfile` test is running AT ALL: each
+  // editor below decides for itself, as a plain value, whether ITS OWN
+  // row is the one to actually show it on.
+  const testVirtualMinute = useTestVirtualMinute(liveTest, liveTest?.profileType === 'dailyProfile')
   const [error, setError] = useState(null)
   const [drafts, setDrafts] = useState({})
   const [busyId, setBusyId] = useState(null)
@@ -614,6 +633,19 @@ const AquariumLightControlProgramsTab = ({ process }) => {
     updateDraft(id, { periods })
   }
 
+  // Test/Stop epic (AGENTS_TO_DO.md 2026-09-21) - a dailyProfile
+  // already has a real per-period spectrum of its own (each period's
+  // own `lightProfileId`), unlike a bare dailyCurve - no
+  // spectrumOverrideId needed here, `/dmctw`'s own "spectrum" kind
+  // resolution already does the right thing.
+  const testProgram = (id) =>
+    startAquariumTest({
+      kind: 'profile',
+      profileType: 'dailyProfile',
+      profileId: id,
+      durationMs: DEFAULT_TEST_DURATION_SEC * 1000,
+    })
+
   if (!programs || !curves || !profiles) return <CSpinner size="sm" />
 
   const renderEditor = (id) => {
@@ -621,6 +653,10 @@ const AquariumLightControlProgramsTab = ({ process }) => {
     if (!draft) return null
     const draftCurve = curves.find((c) => c.id === draft.powerCurveId)
     const minDuration = draft.stepMinutes
+    // Test/Stop epic - same per-draft-only duration pattern Day
+    // Curves' own editor uses (not persisted anywhere on the row).
+    const testDurationSec = draft.testDurationSec ?? DEFAULT_TEST_DURATION_SEC
+    const isTestingThis = isSameTestTarget(liveTest, 'profile', { profileType: 'dailyProfile', profileId: id })
     const canAddPeriod = (() => {
       const last = draft.periods[draft.periods.length - 1]
       return last.end - last.start >= 2 * minDuration
@@ -760,7 +796,7 @@ const AquariumLightControlProgramsTab = ({ process }) => {
             `align-items: stretch` on the outer row, `height: '100%'` on
             the textarea), no JS measurement needed. */}
         <div className="mb-2 d-flex gap-2">
-          <div className="d-flex flex-column gap-2" style={{ flex: 1 }}>
+          <div className="d-flex flex-column gap-2" style={{ flex: 2 }}>
             <CFormInput
               size="sm"
               placeholder="Name"
@@ -815,8 +851,39 @@ const AquariumLightControlProgramsTab = ({ process }) => {
                   </option>
                 ))}
               </CFormSelect>
+              <span className="text-body-secondary small text-nowrap align-self-center">Test:</span>
+              <CFormSelect
+                size="sm"
+                style={{ width: 'auto' }}
+                value={testDurationSec}
+                onChange={(e) => updateDraft(id, { testDurationSec: Number(e.target.value) })}
+              >
+                {TEST_DURATION_OPTIONS_SEC.map((s) => (
+                  <option key={s} value={s}>
+                    {s} sec
+                  </option>
+                ))}
+              </CFormSelect>
+              <AquariumTestStopButton
+                active={isTestingThis}
+                disabled={id === 'new'}
+                onStart={() =>
+                  startAquariumTest({
+                    kind: 'profile',
+                    profileType: 'dailyProfile',
+                    profileId: id,
+                    durationMs: testDurationSec * 1000,
+                  })
+                }
+                onStop={stopAquariumTest}
+                label={draft.name || 'Test'}
+              />
             </div>
           </div>
+          {/* Test/Stop epic (AGENTS_TO_DO.md 2026-09-21) - left column
+              widened past 50% (now controls a 5th select + button too),
+              Description narrowed below 50% to compensate - same 2:1
+              ratio Day Curves' own editor uses (`CCol md={8}`/`{4}`). */}
           <CFormTextarea
             size="sm"
             placeholder="Description"
@@ -861,6 +928,7 @@ const AquariumLightControlProgramsTab = ({ process }) => {
             formatUnitLabel={(m) => (m === MINUTES_PER_DAY ? '24:00' : minuteToHHMM(m))}
             majorUnits={[0, 360, 720, 1080, 1440]}
             minorCandidates={[15, 30, 60, 120]}
+            nowUnit={isTestingThis ? testVirtualMinute : undefined}
             zoom={draft.zoom}
           />
         )}
@@ -1058,6 +1126,12 @@ const AquariumLightControlProgramsTab = ({ process }) => {
                       disabled={busyId === p.id || Boolean(deleteBlockReason(p))}
                       title={deleteBlockReason(p) ?? undefined}
                       onConfirm={() => remove(p.id)}
+                    />
+                    <AquariumTestStopButton
+                      active={isSameTestTarget(liveTest, 'profile', { profileType: 'dailyProfile', profileId: p.id })}
+                      onStart={() => testProgram(p.id)}
+                      onStop={stopAquariumTest}
+                      label={p.name}
                     />
                     <ExpandToggleButton expanded={isExpanded(p.id)} onClick={() => toggleRow(p)} />
                   </div>

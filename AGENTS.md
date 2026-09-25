@@ -5621,3 +5621,161 @@ the resulting highlight `<rect>`'s own `x`/`width` attributes:
 `172.29`/`172.29` against a `1206`px chart width - `1206 / 7 =
 172.29`, i.e. exactly unit `[1, 2)`, the "Mo"-labeled segment, not
 `[0, 1)` ("Su"). Committed in `nexus-edge-aquarium` only, not pushed.
+
+**Test/Stop playback epic (2026-09-21) - a shared "play this live for N
+seconds, then auto-revert" button wired into every profile-hierarchy
+tab, plus a formal 3-tier ramp-speed contract for the node's own CAN
+command.** Full request/analysis/implementation trail lives in
+`../AGENTS_TO_DO.md`; this entry is the durable reference for the
+resulting architecture.
+
+*Node command contract.* The main-channel CAN target frame
+(`plugins/nodes/aquarium-light-control/docs/wiring.md`'s own wiring
+spec) gained an optional 5th byte, "ramp tier": `0 = instant` (snap,
+used for RAW templates), `1 = fast` (200ms, accelerated Test
+playback), `2 = slow` (2000ms, the pre-existing default - regular
+Smooth templates keep their old behavior unchanged if the byte is
+omitted). Firmware (`firmware/src/config.h`/`main.cpp`/`can_bus.cpp`)
+implements all three tiers - NOT build/flash-verified, no hardware
+attached yet (same "waits for real hardware" status as the rest of
+this node's firmware). Devices on this project are all `backend:
+virtual` today, so nothing downstream actually depends on the real
+byte reaching real silicon yet; device-service's own CAN encoder was
+confirmed unable to emit the 5th byte at all (out of scope to fix -
+irrelevant until real hardware exists).
+
+*Two structurally different playback engines, not one.* The original
+request read as a single "Test/Stop" feature, but the two things it
+actually asks for need different mechanisms in `process.ts`:
+
+- **Spectrum Profiles Test** (`kind: 'liveSpectrum'`/`'template'`) - a
+  static spectrum, no time axis. This is just MANUAL mode's own
+  existing per-channel-spectrum computation, given a config-driven
+  entry point (`process.config.testRequest`) instead of MANUAL's
+  original physical-button-only trigger.
+- **Day Curves/Day Profiles/Control tab Test** (`kind: 'profile'`) - a
+  REAL time-based curve. This needed a genuinely new third mode
+  (distinct from both AUTO and MANUAL): `process.ts` walks a virtual
+  clock from `00:00` to `24:00` compressed into `durationMs` real
+  milliseconds, computing/writing each minute's already-resolved
+  per-channel Watts (fetched once via `/dmctw`, which resolves
+  WHATEVER hierarchy level `profileType`/`profileId` names - Day
+  Curve, Day Profile, or any of Week/Month/Year/Spectrum Profile -
+  down to the same per-minute table AUTO itself reads every tick).
+
+*Fast timer, separate from the orchestrator's own 1Hz tick.* The
+orchestrator's tick interval (`apps/orchestrator/src/tickInterval.ts`,
+core repo) is a hardcoded 1000ms - too coarse to show visible motion
+during a 2-30 second compressed Test. `process.ts` runs its own
+`setInterval` at 50ms (`RAMP_STEP_MS`, matching the firmware's own
+ramp-step granularity) scoped to the lifetime of a single active Test,
+started/stopped alongside it - independent of the shared platform
+tick, exactly the kind of purpose-built timer
+`tickInterval.ts`'s own header comment anticipated a plugin might
+someday need.
+
+*Single server-side Test state.* One `activeTest` Map entry per
+process (`kind`, real `templateId`/`profileType`/`profileId` - NOT
+just a display `label`, which for `kind: 'profile'` only ever encodes
+the TYPE, not which specific row), a `stopTimer` that reverts to AUTO
+when `durationMs` elapses, and (for `kind: 'profile'` only) a
+`fastTimer` driving the virtual clock. A new Test request always
+displaces whatever Test is currently running (single Test per
+process, matches `lightingMode`'s own existing single-state-per-
+process convention) - multi-tab/multi-user contention is explicitly
+NOT handled (single-operator system, confirmed with the user).
+Written via `process.config.testRequest = {id, action, kind, ...}`
+(private `POST .../test/start`/`.../test/stop` routes, `api.ts` - NOT
+core's generic `/config` PATCH, keeping this plugin's own concerns out
+of core), detected by `id` (`Date.now()`) changing, since a jsonb
+merge can't clear fields to signal "no new request."
+The "last handled id" is in-memory only, so on an orchestrator
+instance's first tick per process the `testRequest` already in config
+is adopted as handled, not executed - otherwise every orchestrator
+restart replayed the last persisted `start` (2026-09-25). A restart
+therefore just ends a running Test, same as every other in-memory Map
+in `process.ts`; a Start clicked exactly during the restart is lost.
+
+*`spectrumOverrideId`.* A bare `dailyCurve` leaf has no spectrum of
+its own (`dmctw.ts`'s `resolveDay` treats it as "flat", equal split
+across active channels) - Day Curves' own Test row needed a way to
+preview a chosen Spectrum Profile's spectrum paired with that curve's
+power shape. `computeDmctw`/`/dmctw` gained an optional
+`spectrumOverrideId`, applied only when the resolved leaf is flat;
+`overrideDistribute` sits alongside the pre-existing `flatDistribute`/
+`spectrumDistribute`/`constantDistribute`. Control tab's own Test
+deliberately does NOT offer this override - it previews exactly what
+live AUTO is already configured to output for the current Type/
+Template selection, flat fallback included, matching today's real
+behavior rather than adding a hypothetical one.
+
+*`triggerUrgentBroadcast`.* Live metrics normally only refresh on the
+periodic ~5s broadcast timer (`useLiveProcess.js`), which could let an
+entire short Test complete before the UI ever reflected it. A new core
+extension point (`apps/api/src/apiPlugins.ts`, nexus-edge repo) passes
+`triggerUrgentBroadcast(reason)` to every plugin `api.ts` alongside the
+pre-existing `pool` - same "receive dependencies as arguments" reasoning
+`pool` itself already uses, since `processStateEvents.ts` isn't
+resolvable from a plugin file living outside the core package. The
+Test start/stop routes call it ~1.2s after writing `testRequest` (not
+immediately - the orchestrator needs one tick to actually pick the
+request up and compute fresh metrics first).
+
+*UI.* One shared component, `AquariumTestStopButton.jsx` (green Play/
+red Stop, fixed width, optional text label) plus `aquariumTest.js`
+(`startAquariumTest`/`stopAquariumTest`/`isSameTestTarget`, and a
+re-export of the duration constants - `isSameTestTarget` compares real
+ids, not `label`, for the same reason `activeTest` does). The duration
+options and default (10s) live ONLY in the plugin's own
+`testPlayback.ts`, imported directly by both `process.ts` (server
+fallback when a start request has no `durationMs`) and `aquariumTest.js`
+(UI selectors) - one source of truth across both runtimes; plain data,
+no imports, so it loads unchanged under Node's type stripping and Vite. Wired into all four tabs: Day Curves
+and Day Profiles (list row + editor, editor duration select +
+button), Spectrum Profiles (list row = `kind: 'template'` against a
+saved row; editor's own button = `kind: 'liveSpectrum'` against the
+current UNSAVED draft, via `draftToPayload(draft)` - no Save required
+first), and Control tab (tests whatever Type/Template is currently
+active, at whichever of the 6 hierarchy levels).
+
+*Control tab layout.* Replaced with three `CCard` blocks (previously
+one dense row of cells) per a layout the user sketched directly:
+Active Template and Max Plant/Fast Testing stacked in a left column;
+a narrow GLOBAL sidebar card (Mode badge + big Plant/Total numbers) on
+the right, which drops below the left column on narrow screens for
+free via ordinary Bootstrap column wrap - no extra responsive CSS
+needed, since it's simply the second `CCol` in the row. The Template
+`<select>`'s own `<option>` text now reads `"${name},
+${maxTotalWh.toFixed(0)}Wh/day"`. The Mode badge gained a third color
+(`info`) for the new `"test"` metrics value, previously indistinguishable
+from `"auto"` (both fell into the same `!== 'manual'` bucket).
+
+*Known limitation, not fixed.* A real (non-`virtual`) light-control
+node would ramp every target change over its own fixed hardware
+duration regardless of which tier the software requests, until the
+firmware's new tier support above actually reaches real silicon -
+Test playback against real hardware would visibly stutter/blur
+between compressed-time steps today. Also noted: the accelerated Test
+clock can momentarily outrun the process's own power-mismatch
+watchdog (`powerErrorGraceSeconds`/`powerCheckIntervalSeconds`),
+tripping a one-tick, self-clearing "Error" row highlight on the
+Processes table during a Test's very first tick - `critical`/
+`warning` never actually persist `true`, nothing is corrupted, not
+investigated further (pre-existing watchdog mechanics, orthogonal to
+this epic). Also pre-existing, flagged but not touched:
+`commandLog.ts` (core) throws on audit-logging any STRING-valued
+device write (affects the existing `"AUTO"` label too, not just the
+new `"TEST"` one) - the actual device write always succeeds, only the
+audit-log side effect fails.
+
+Live-verified end to end on every tab (list-row and editor buttons
+where applicable): Play → real Watts change on the underlying virtual
+devices → button flips to Stop within ~2-3s (not up to 5s, thanks to
+`triggerUrgentBroadcast`) → Test completes on its own after
+`durationMs` → button reverts to Play → device output and
+`process.mode`/`metrics.test` return to normal AUTO. Committed across
+`nexus-edge` (`0517c99`, core's `apiPlugins.ts` extension point) and
+`nexus-edge-aquarium` (`401fe80` firmware+docs, `1b896bb` backend
+architecture, `ca46819` shared button+client, `9f70ba2` Day Curves,
+`62b0b5c` Day Profiles, `14a3bda` Spectrum Profiles, `58f7360` Control
+tab redesign).
