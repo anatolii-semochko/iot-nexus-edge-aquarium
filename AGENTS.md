@@ -5774,7 +5774,7 @@ devices → button flips to Stop within ~2-3s (not up to 5s, thanks to
 `triggerUrgentBroadcast`) → Test completes on its own after
 `durationMs` → button reverts to Play → device output and
 `process.mode`/`metrics.test` return to normal AUTO. Committed across
-`nexus-edge` (`0517c99`, core's `apiPlugins.ts` extension point) and
+`nexus-edge` (`f841f5e`, core's `apiPlugins.ts` extension point) and
 `nexus-edge-aquarium` (`401fe80` firmware+docs, `1b896bb` backend
 architecture, `ca46819` shared button+client, `9f70ba2` Day Curves,
 `62b0b5c` Day Profiles, `14a3bda` Spectrum Profiles, `58f7360` Control
