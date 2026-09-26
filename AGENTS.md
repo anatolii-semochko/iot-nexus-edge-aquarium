@@ -5779,3 +5779,23 @@ devices → button flips to Stop within ~2-3s (not up to 5s, thanks to
 architecture, `ca46819` shared button+client, `9f70ba2` Day Curves,
 `62b0b5c` Day Profiles, `14a3bda` Spectrum Profiles, `58f7360` Control
 tab redesign).
+
+## AI Analyzing Camera instance (2026-09-26)
+
+Node `ai-camera-01` - the Library's `ai-camera` node type (nexus-edge
+`devices/nodes/ai-camera`), MQTT, seeded `simulated = true` while the
+hardware is being built (`migrations/021_seed_ai_camera.sql`). Devices:
+`ai-camera-01-image-caster` / `-result-receiver` (physical, MQTT transport,
+nexus-edge AGENTS.md section 79) with `-sim` virtual twins
+(`extra-res/devices/ai-camera-devices.yaml`) that the Devices page's Media
+tab upload feeds. Process "AI Analyzer" (Library kind `ai-analyzer`,
+nexus-edge AGENTS.md section 82) with `imageDeviceId`/`resultDeviceId`
+pointing at them. `OPENAI_API_KEY` lives in this project's local `.env`
+(git-ignored) - the same key as ai-job-analyzer. Flip the node's Simulated
+switch off once the camera is on the network.
+
+Note: `plugins/example-threshold-monitor/` is an unrenamed copy of the
+Library template - since the Library's process kinds are loaded
+everywhere, this copy now overrides the Library one (warning at
+orchestrator startup). Harmless; delete the copy or rename its kind when
+convenient.

@@ -1,0 +1,62 @@
+# AI Analyzing Camera instance (AGENTS_TO_DO.md 2026-09-24/26) - node type
+# `ai-camera`, device types `image-caster`/`result-receiver` and the
+# `ai-analyzer` process kind are nexus-edge core's own Library (devices/);
+# this project owns the real instance: node `ai-camera-01`.
+#
+# Two registrations per device, same partial-physical-network convention
+# as control-node-devices.yaml: the physical one on the MQTT transport
+# (nexus AGENTS.md section 79) and a `-sim` virtual twin. The node row is
+# seeded `simulated = true` (migrations/021_seed_ai_camera.sql) - the
+# hardware is still being built, so the Devices page's Media tab upload
+# feeds the twin; flip the node's Simulated switch off once the camera is
+# on the network, no restart needed.
+deviceList:
+  - name: "ai-camera-01-image-caster"
+    profileName: "NexusEdge-ImageCaster"
+    description: "AI camera - frame sent on each shutter press (value = Media Store id)"
+    labels:
+      - "sensor"
+      - "media"
+    protocols:
+      backend:
+        mode: "physical"
+      transport:
+        type: "mqtt"
+        node: "ai-camera-01"
+        device: "image-caster"
+
+  - name: "ai-camera-01-image-caster-sim"
+    profileName: "NexusEdge-ImageCaster"
+    description: "AI camera image-caster's simulated twin (fed by UI uploads)"
+    labels:
+      - "sensor"
+      - "media"
+    protocols:
+      backend:
+        mode: "virtual"
+      virtual:
+        "initial.Image": ""
+
+  - name: "ai-camera-01-result-receiver"
+    profileName: "NexusEdge-ResultReceiver"
+    description: "AI camera - analysis result shown on its display (JSON string)"
+    labels:
+      - "indicator"
+    protocols:
+      backend:
+        mode: "physical"
+      transport:
+        type: "mqtt"
+        node: "ai-camera-01"
+        device: "result-receiver"
+
+  - name: "ai-camera-01-result-receiver-sim"
+    profileName: "NexusEdge-ResultReceiver"
+    description: "AI camera result-receiver's simulated twin"
+    labels:
+      - "indicator"
+    protocols:
+      backend:
+        mode: "virtual"
+      virtual:
+        "initial.Result": ""
