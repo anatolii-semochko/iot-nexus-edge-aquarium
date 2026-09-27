@@ -25,7 +25,6 @@ import {
 } from '@coreui/icons'
 import { api, request } from 'src/api/client'
 import { useProcessLiveState } from 'src/api/useLiveProcess'
-import { useNow } from 'src/hooks/useNow'
 import NumericStepper from 'src/views/devices/NumericStepper'
 import AquariumLightControlTemplatesTab from './AquariumLightControlTemplatesTab'
 import AquariumLightControlPowerCurvesTab from './AquariumLightControlPowerCurvesTab'
@@ -360,9 +359,13 @@ const ControlTab = ({ process }) => {
   // WS `process` domain).
   const [dmctw, setDmctw] = useState(null)
   const reloadDmctw = () => request('/dmctw').then(setDmctw).catch(() => setDmctw(null))
+  // Also refetched when the SERVER's date rolls over (live metrics'
+  // `serverDate`) - `/dmctw` resolves "today" on the server, so a panel
+  // left open past midnight would otherwise keep yesterday's day plan.
+  const serverDate = metrics.serverDate ?? null
   useEffect(() => {
     reloadDmctw()
-  }, [])
+  }, [serverDate])
 
   const commitProfile = async (nextType, nextId) => {
     setActiveType(nextType)
@@ -378,10 +381,12 @@ const ControlTab = ({ process }) => {
   }
 
   // Minute-of-day "now" marker (AquariumProfileChart's own `nowUnit`) -
-  // refreshed every minute, no finer resolution needed since `/dmctw`
-  // itself is a per-minute table.
-  const nowMs = useNow(60000)
-  const nowMinute = nowMs ? new Date(nowMs).getHours() * 60 + new Date(nowMs).getMinutes() : null
+  // the SERVER's minute from the latest tick (live metrics), the same
+  // one it picked `/dmctw`'s row with for the power shown above. The
+  // browser's own clock would drift from it by the timezone difference
+  // (found live 2026-09-26: browser CEST vs containers in UTC - the
+  // marker sat 2h off the plotted value of the power numbers).
+  const nowMinute = metrics.serverMinute ?? null
 
   const dayCells = useMemo(() => {
     if (!dmctw) return null
@@ -610,6 +615,9 @@ const ControlTab = ({ process }) => {
 
         <CCol xs="auto" className="flex-grow-1 d-flex align-items-center justify-content-center">
           <div className="d-flex gap-5">
+            <div style={{ fontSize: '3rem', fontWeight: 700 }} title="Server Time">
+              {nowMinute !== null ? minuteToHHMM(nowMinute) : '-'}
+            </div>
             {hasPlantChannels && (
               <div style={{ fontSize: '3rem', fontWeight: 700, color: 'rgb(46, 184, 92)' }} title="Plant Power">
                 {metrics.plantPowerW !== undefined ? `${metrics.plantPowerW.toFixed(1)}W` : '-'}

@@ -561,11 +561,18 @@ export default function registerAquariumLightControl(
     // Season hierarchy/WHDAY concept this warning is about, so it
     // always clears there rather than showing a stale AUTO-mode value.
     let profileWarning = false;
+    // Server-local "now" (container TZ = host TZ from .env) - published
+    // in live metrics below too, so the Control tab's time marker/HH:MM
+    // show exactly the minute this tick computed output for, never the
+    // browser's own clock or timezone.
+    const nowDate = new Date();
+    const minuteOfDay = nowDate.getHours() * 60 + nowDate.getMinutes();
+    const serverDate = [nowDate.getFullYear(), nowDate.getMonth() + 1, nowDate.getDate()]
+      .map((n) => String(n).padStart(2, "0"))
+      .join("-");
     if (mode === "auto" && !runningTest) {
       try {
         const dmctw = await apiClient.request<{ rows: { channelWatts: number[] }[]; warning?: boolean }>("/dmctw");
-        const nowDate = new Date();
-        const minuteOfDay = nowDate.getHours() * 60 + nowDate.getMinutes();
         dmctwRow = dmctw.rows[minuteOfDay];
         profileWarning = dmctw.warning ?? false;
       } catch (err) {
@@ -729,6 +736,8 @@ export default function registerAquariumLightControl(
       totalPowerW,
       plantPowerW,
       nonPlantPowerW,
+      serverMinute: minuteOfDay,
+      serverDate,
       // Test/Stop epic (AGENTS_TO_DO.md 2026-09-21) - lets every open
       // tab/window derive "is a test running, and is it running the
       // SAME target this particular row/button represents" purely from

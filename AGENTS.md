@@ -4226,11 +4226,14 @@ diagram" (2026-09-15).** Two asks in one message.
    component's own `width = containerWidth * zoom` convention (its top-
    of-file comment) already guarantees 1 viewBox unit = 1 real CSS
    pixel at every zoom level, so a literal `strokeWidth={3}` is always
-   exactly 3 real screen pixels. Fed from `useNow(60000)` (imported
-   from nexus-edge core, same hook `DevicesList.jsx`'s own "keep
-   ticking" reasoning already uses) converted to minute-of-day - a
-   1-minute refresh is plenty since `/dmctw` itself is only per-minute
-   resolution.
+   exactly 3 real screen pixels. Fed from the process's live metrics
+   `serverMinute` (2026-09-26 - was the browser's `useNow(60000)`,
+   which drifted from the plotted power by the browser/server timezone
+   difference; `process.ts` now publishes the exact minute it picked
+   the `/dmctw` row with, plus `serverDate`, which also triggers a
+   `/dmctw` refetch at the server's midnight). The same minute is shown
+   as `HH:MM` left of the power numbers ("Server Time"). Server "now"
+   depends on `.env` `TZ` - CORE AGENTS.md §84.
 
    Live-verified: with the actually-active profile (a constant
    `lightProfile`, WHDAY-scaled down to ~8.4W) the diagram correctly
