@@ -153,6 +153,11 @@ export interface DmctwResult {
    * Curve/Light Profile with no channel-aware Plant split, or a
    * profile that's never been saved since some upstream MPT change). */
   referenceCeiling: { common: number | null; plant: number | null };
+  /** Day periods (minutes) of today's resolved Day Profile - the Control
+   * tab chart's blue period dividers, same as the Day Profiles tab's own
+   * diagram (AGENTS_TO_DO.md 2026-09-27). Empty for a bare Day Curve /
+   * Light Profile leaf, which has no periods. */
+  periods: { start: number; end: number }[];
 }
 
 const WEEKDAYS = ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"] as const;
@@ -176,6 +181,7 @@ function zeroResult(numChannels: number): DmctwResult {
     chartCells: [{ minute: 0, totalW: 0, plantW: 0, channelWatts: new Array(numChannels).fill(0) }],
     chartCellUnits: 1440,
     referenceCeiling: { common: null, plant: null },
+    periods: [],
   };
 }
 
@@ -529,5 +535,7 @@ export async function computeDmctw(
   const { cells: chartCells, cellUnits: chartCellUnits } = chartCellsFor(resolved, mainChannels, whCoefficient, overrideProfile);
   const referenceCeiling = await referenceCeilingFor(pool, resolved);
 
-  return { rows, resolved: true, nativeTotalWh, whCoefficient, chartCells, chartCellUnits, referenceCeiling };
+  const periods = resolved.kind === "spectrum" ? resolved.periods.map((p) => ({ start: p.start, end: p.end })) : [];
+
+  return { rows, resolved: true, nativeTotalWh, whCoefficient, chartCells, chartCellUnits, referenceCeiling, periods };
 }

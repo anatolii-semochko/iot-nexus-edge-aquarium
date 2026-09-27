@@ -1,4 +1,5 @@
 import React, { useId } from 'react'
+import { TOTAL_POWER_COLOR, TOTAL_POWER_FILL_OPACITY } from './theme'
 
 const MINUTES_PER_DAY = 1440
 
@@ -190,8 +191,8 @@ const AquariumProgramPreview = ({ periods, curve, mainChannels, profilesById, ma
             `ProgramDiagram`'s own big diagram (AGENTS_TO_DO.md
             2026-09-10 - "додай заливку під кривою в малому прев'ю
             програми"). */}
-        <path d={fillPath} fill="#fff" fillOpacity={0.15} stroke="none" />
-        <path d={strokePath} fill="none" stroke="red" strokeWidth={1} />
+        <path d={fillPath} fill={TOTAL_POWER_COLOR} fillOpacity={TOTAL_POWER_FILL_OPACITY} stroke="none" />
+        <path d={strokePath} fill="none" stroke={TOTAL_POWER_COLOR} strokeWidth={1} />
       </g>
     </svg>
   )

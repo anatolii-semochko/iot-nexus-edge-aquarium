@@ -2,13 +2,12 @@ import React, { useEffect, useMemo, useState } from 'react'
 import {
   CAlert,
   CBadge,
+  CButton,
   CCard,
   CCardBody,
-  CCol,
   CFormSelect,
   CInputGroup,
   CInputGroupText,
-  CRow,
   CTab,
   CTabList,
   CTabs,
@@ -21,6 +20,7 @@ import {
   cilGrid,
   cilLightbulb,
   cilLoopCircular,
+  cilPowerStandby,
   cilSpeedometer,
 } from '@coreui/icons'
 import { api, request } from 'src/api/client'
@@ -34,6 +34,7 @@ import AquariumLightControlMonthProfilesTab from './AquariumLightControlMonthPro
 import AquariumLightControlYearProfilesTab from './AquariumLightControlYearProfilesTab'
 import AquariumProfileChart from './AquariumProfileChart'
 import AquariumTestStopButton from './AquariumTestStopButton'
+import { LightBulbLevelIcon, PlantLevelIcon, powerLevel } from './AquariumPowerLevelIcons'
 import {
   TEST_DURATION_OPTIONS_SEC,
   DEFAULT_TEST_DURATION_SEC,
@@ -42,6 +43,7 @@ import {
   isSameTestTarget,
   useTestVirtualMinute,
 } from './aquariumTest'
+import { TOTAL_POWER_COLOR } from './theme'
 
 // Labels renamed 2026-09-12 (Seasons/profile-hierarchy spec,
 // AGENTS_TO_DO.md) - these three become the bottom three levels of a
@@ -72,7 +74,50 @@ const TABS = [
 // Every value live-metrics `mode` can report (process.ts's own
 // `lightingMode` auto/manual, plus "test" while a Test is running) -
 // the Mode badge reserves the width of the widest one.
-const MODE_LABELS = ['auto', 'manual', 'test']
+const MODE_LABELS = ['auto', 'manual', 'test', 'off']
+
+// Fixed width regardless of the current mode (AGENTS_TO_DO.md
+// 2026-09-25): every possible label is stacked in the same grid cell and
+// only the current one is visible, so the badge is always as wide as the
+// widest label - no hardcoded width to drift from the font. Hidden
+// labels are also skipped by screen readers.
+const modeColor = (mode) =>
+  mode === 'manual' ? 'warning' : mode === 'test' ? 'info' : mode === 'off' ? 'secondary' : 'success'
+const modeLabels = (mode) =>
+  (MODE_LABELS.includes(mode) ? MODE_LABELS : [...MODE_LABELS, mode]).map((m) => (
+    <span key={m} style={{ gridArea: '1 / 1', visibility: m === mode ? 'visible' : 'hidden' }}>
+      {m.toUpperCase()}
+    </span>
+  ))
+// Control frame variant (AGENTS_TO_DO.md 2026-09-27) - plain bold text in
+// the mode's color instead of a badge, same fixed-width grid trick (the
+// cell is always as wide as the longest label, so nothing to its right
+// moves when the mode changes).
+const ModeText = ({ mode }) => (
+  <span
+    className="fw-bold"
+    style={{
+      display: 'inline-grid',
+      justifyItems: 'center',
+      fontSize: '1.3em',
+      letterSpacing: '-0.03em',
+      // The cell is as wide as MANUAL (the longest label); pull the next
+      // item closer so AUTO's leftover space plus the group gap stays small.
+      marginRight: '-1.25rem',
+      color: `var(--cui-${modeColor(mode)})`,
+    }}
+  >
+    {modeLabels(mode)}
+  </span>
+)
+
+// "Plant Power, 43%" - share of today's peak (the row's Max), the same
+// 100% the level icons use.
+const powerTitle = (name, value, max) =>
+  value !== undefined && max > 0 ? `${name}, ${Math.round((value / max) * 100)}%` : name
+
+const PLANT_COLOR = 'rgb(46, 184, 92)'
+const COMMON_COLOR = TOTAL_POWER_COLOR
 
 // The 6 profile-hierarchy levels (AGENTS_TO_DO.md 2026-09-12 Seasons/
 // profile-hierarchy spec) a Control tab "type" selector can pick from -
@@ -202,6 +247,8 @@ const ControlTab = ({ process }) => {
   const [activeType, setActiveType] = useState(process.config.activeProfileType ?? 'dailyProfile')
   const [activeId, setActiveId] = useState(process.config.activeProfileId ?? null)
   const [whDay, setWhDay] = useState(process.config.whDay ?? 0)
+  // Light power switch (AGENTS_TO_DO.md 2026-09-27) - Off/Auto; default on.
+  const [lightOn, setLightOn] = useState(process.config.lightOn !== false)
 
   // One-time default seed (existing installs have no `activeProfileId`
   // yet) - falls back to whichever Day Profile is already `is_active`,
@@ -380,6 +427,11 @@ const ControlTab = ({ process }) => {
     reloadDmctw()
   }
 
+  const commitLightOn = async (value) => {
+    setLightOn(value)
+    await api.setProcessConfig(process.id, { lightOn: value })
+  }
+
   // Minute-of-day "now" marker (AquariumProfileChart's own `nowUnit`) -
   // the SERVER's minute from the latest tick (live metrics), the same
   // one it picked `/dmctw`'s row with for the power shown above. The
@@ -462,176 +514,225 @@ const ControlTab = ({ process }) => {
           50% { box-shadow: 0 0 0 2px transparent; border-radius: 0.25rem; }
         }
         .aq-overbudget-blink { animation: aq-overbudget-blink 1s ease-in-out infinite; }
+
+        /* Control frame (AGENTS_TO_DO.md 2026-09-27): one 2px rounded
+           border around the control block + light band + power curves.
+           Border/background are variables - the user picks final colors. */
+        .aq-control-frame {
+          --aq-frame-border: #000000;
+          --aq-control-bg: linear-gradient(180deg, #2d323d 0%, #16181d 100%);
+          border: 2px solid var(--aq-frame-border);
+          border-radius: 7px;
+          overflow: hidden;
+        }
+        .aq-control-frame > .mb-1 { margin-bottom: 0 !important; }
+        .aq-control-block {
+          background: var(--aq-control-bg);
+          color: var(--cui-body-color);
+          display: flex;
+          flex-wrap: wrap;
+          align-items: center;
+          column-gap: 2.5rem;
+          row-gap: 1rem;
+          padding: 1rem 1.5rem;
+          font-size: 1.5rem;
+          line-height: 1.2;
+          /* Equal-width digits - changing live values (clock, power) don't
+             resize their cells and shift the centered row. */
+          font-variant-numeric: tabular-nums;
+        }
+        /* Two groups: controls (content width, hugging the left) and live
+           power (takes the rest, centered). Grow factors 1 vs 1000 give the
+           right group practically all spare width on a shared line, while
+           a group wrapped onto its own line still stretches to full width. */
+        .aq-control-left,
+        .aq-control-right {
+          display: flex;
+          flex-wrap: wrap;
+          align-items: center;
+          justify-content: center;
+          row-gap: 1rem;
+        }
+        .aq-control-left { flex: 1 1 auto; column-gap: 2rem; }
+        .aq-control-right { flex: 1000 1 auto; column-gap: 2.5rem; }
+        .aq-control-item { display: flex; align-items: center; gap: 0.5rem; white-space: nowrap; }
+        .aq-control-muted { color: var(--cui-secondary-color); }
+        .aq-control-stepper .btn,
+        .aq-control-stepper .form-control { font-size: 1.5rem; line-height: 1.2; padding: 0.25rem 0.75rem; }
+        .aq-control-stepper .form-control { flex: 0 0 6.5rem !important; text-align: center; }
+        .aq-control-power {
+          display: flex;
+          align-items: center;
+          gap: 0.3em;
+          font-size: 3rem;
+          font-weight: 700;
+          line-height: 1;
+          white-space: nowrap;
+        }
+        .aq-control-power-value { display: inline-block; min-width: 4ch; text-align: right; }
+        .aq-control-power-unit { font-size: 0.45em; font-weight: 400; margin-left: 0.08em; opacity: 0.85; }
+        @keyframes aq-colon-blink { 0%, 100% { opacity: 1; } 50% { opacity: 0; } }
+        .aq-colon-blink { animation: aq-colon-blink 1s step-end infinite; }
       `}</style>
-      {/* Three visual blocks (step 11, AGENTS_TO_DO.md 2026-09-21) instead
-          of the old single dense CRow of cells - GLOBAL (Mode + the two
-          big live numbers) as a narrow right-side card that moves BELOW
-          the left column on narrow screens purely from source order (it's
-          the second CCol in the CRow below, so Bootstrap's own column
-          wrap already does this for free, no extra breakpoint styling
-          needed); ACTIVE TEMPLATE (what AUTO is configured to play) and
-          MAX PLANT/FAST TESTING (live ceiling + Total/Day + this tab's
-          own Test/Stop) stacked in the left column. Layout agreed with
-          the user directly (ASCII sketch, AGENTS_TO_DO.md). */}
-      <CRow className="g-3">
-        {/* Left block sizes to its own content (`xs="auto"`); the right
-            block takes whatever width is left (`flex-grow-1`) and centers
-            the live power numbers in it both ways. Its own flex-basis stays
-            `auto` (its content width), so when the row can't fit both, it
-            wraps below the left block instead of squeezing - and then, as
-            a full-width line, still centers (AGENTS_TO_DO.md 2026-09-25). */}
-        <CCol xs="auto" className="d-flex flex-column gap-2">
-          <CRow className="g-3 align-items-end">
-            {/* Type + Template + Smooth as one joined input group
-                (AGENTS_TO_DO.md 2026-09-25). Smooth stays a read-only
-                label - an input-group-text tinted with the same
-                info/secondary colors its old badge used. The conflict
-                blink sits on the Template select itself (a wrapper div
-                would break the group's joined borders); `zIndex` lifts
-                its box-shadow above the neighbouring Smooth cell. */}
-            <CCol xs="auto">
-              <div className="text-body-secondary small">Active Template</div>
-              <CInputGroup size="sm" className="flex-nowrap">
-                <CFormSelect
-                  style={{ flex: '0 0 10rem' }}
-                  value={activeType}
-                  onChange={(e) => commitProfile(e.target.value, null)}
-                  aria-label="Template type"
-                >
-                  {PROFILE_TYPES.map(({ type, label }) => (
-                    <option key={type} value={type}>
-                      {label}
-                    </option>
-                  ))}
-                </CFormSelect>
-                <CFormSelect
-                  className={activeHasConflict ? 'aq-overbudget-blink' : undefined}
-                  style={{ flex: '0 0 16rem', zIndex: activeHasConflict ? 5 : undefined }}
-                  value={activeId ?? ''}
-                  onChange={(e) => commitProfile(activeType, e.target.value ? Number(e.target.value) : null)}
-                  aria-label="Template"
-                >
-                  <option value="">- none -</option>
-                  {(listForType(activeType) ?? []).map((t) => (
-                    <option key={t.id} value={t.id}>
-                      {t.max_total_wh != null ? `${t.name}, ${t.max_total_wh.toFixed(0)}Wh/day` : t.name}
-                    </option>
-                  ))}
-                </CFormSelect>
-                <CInputGroupText
-                  className={
-                    activeCalcMethod ? (activeCalcMethod === 'smooth' ? 'text-bg-info' : 'text-bg-secondary') : undefined
-                  }
-                  style={{ width: '4.5rem' }}
-                  title="Calculation method of the active template"
-                >
-                  {activeCalcMethod ? (activeCalcMethod === 'smooth' ? 'Smooth' : 'Raw') : '-'}
-                </CInputGroupText>
-              </CInputGroup>
-            </CCol>
-          </CRow>
+      {/* One row (AGENTS_TO_DO.md 2026-09-27): what AUTO plays + this tab's
+          own Test/Stop. Mode, Total/Day, Max, the clock and live power
+          moved into the control frame below the row. Type + Template +
+          Smooth stay one joined input group (AGENTS_TO_DO.md 2026-09-25):
+          Smooth is a read-only input-group-text tinted like its old badge;
+          the conflict blink sits on the Template select itself (a wrapper
+          div would break the joined borders), `zIndex` lifts its
+          box-shadow above the neighbouring Smooth cell. */}
+      <div className="d-flex flex-wrap align-items-center column-gap-4 row-gap-2">
+        <div className="d-flex align-items-center gap-2">
+          <span className="text-body-secondary small text-nowrap">Active Template:</span>
+          <CInputGroup size="sm" className="flex-nowrap">
+            {/* Off/Auto switch - Off silences AUTO only; Manual and Test
+                keep working in both states. */}
+            <CButton
+              color={lightOn ? 'success' : 'secondary'}
+              onClick={() => commitLightOn(!lightOn)}
+              title="Power On/Off"
+              aria-pressed={lightOn}
+            >
+              <CIcon icon={cilPowerStandby} />
+            </CButton>
+            <CFormSelect
+              style={{ flex: '0 0 10rem' }}
+              value={activeType}
+              onChange={(e) => commitProfile(e.target.value, null)}
+              aria-label="Template type"
+            >
+              {PROFILE_TYPES.map(({ type, label }) => (
+                <option key={type} value={type}>
+                  {label}
+                </option>
+              ))}
+            </CFormSelect>
+            <CFormSelect
+              className={activeHasConflict ? 'aq-overbudget-blink' : undefined}
+              style={{ flex: '0 0 16rem', zIndex: activeHasConflict ? 5 : undefined }}
+              value={activeId ?? ''}
+              onChange={(e) => commitProfile(activeType, e.target.value ? Number(e.target.value) : null)}
+              aria-label="Template"
+            >
+              <option value="">- none -</option>
+              {(listForType(activeType) ?? []).map((t) => (
+                <option key={t.id} value={t.id}>
+                  {t.max_total_wh != null ? `${t.name}, ${t.max_total_wh.toFixed(0)}Wh/day` : t.name}
+                </option>
+              ))}
+            </CFormSelect>
+            <CInputGroupText
+              className={
+                activeCalcMethod ? (activeCalcMethod === 'smooth' ? 'text-bg-info' : 'text-bg-secondary') : undefined
+              }
+              style={{ width: '4.5rem' }}
+              title="Calculation method of the active template"
+            >
+              {activeCalcMethod ? (activeCalcMethod === 'smooth' ? 'Smooth' : 'Raw') : '-'}
+            </CInputGroupText>
+          </CInputGroup>
+        </div>
+        <div className="d-flex align-items-center gap-2">
+          <span className="text-body-secondary small text-nowrap">Fast Test:</span>
+          <CInputGroup size="sm" className="flex-nowrap">
+            <CFormSelect
+              style={{ flex: '0 0 6rem' }}
+              value={testDurationSec}
+              onChange={(e) => setTestDurationSec(Number(e.target.value))}
+              aria-label="Test duration"
+            >
+              {TEST_DURATION_OPTIONS_SEC.map((s) => (
+                <option key={s} value={s}>
+                  {s} sec
+                </option>
+              ))}
+            </CFormSelect>
+            <AquariumTestStopButton
+              active={isTestingActive}
+              disabled={activeId === null}
+              onStart={testActiveProfile}
+              onStop={stopAquariumTest}
+            />
+          </CInputGroup>
+        </div>
+      </div>
 
-          <CRow className="g-3 align-items-end">
-            <CCol xs="auto">
-              <div className="text-body-secondary small">Mode</div>
-              {/* Fixed width regardless of the current mode
-                  (AGENTS_TO_DO.md 2026-09-25): every possible label is
-                  stacked in the same grid cell and only the current one
-                  is visible, so the badge is always as wide as the
-                  widest label - no hardcoded width to drift from the
-                  font. Hidden labels are also skipped by screen readers. */}
-              <CBadge
-                color={mode === 'manual' ? 'warning' : mode === 'test' ? 'info' : 'success'}
-                className="px-3 py-2 d-inline-grid"
-                style={{ fontSize: '1rem' }}
-              >
-                {(MODE_LABELS.includes(mode) ? MODE_LABELS : [...MODE_LABELS, mode]).map((m) => (
-                  <span key={m} style={{ gridArea: '1 / 1', visibility: m === mode ? 'visible' : 'hidden' }}>
-                    {m.toUpperCase()}
-                  </span>
-                ))}
-              </CBadge>
-            </CCol>
-
-
-            <CCol xs="auto">
-              <div className="text-body-secondary small">Target Watts/Day</div>
+      {/* Control frame (AGENTS_TO_DO.md 2026-09-27) - control block, light
+          band and power curves as one bordered unit. The block's own
+          `data-coreui-theme="dark"` keeps its CoreUI controls/text legible
+          on the dark background in either page theme. Only the live power
+          numbers are bold - everything else here is secondary. */}
+      <div className="aq-control-frame mt-3">
+        <div className="aq-control-block" data-coreui-theme="dark">
+          <div className="aq-control-left">
+            <ModeText mode={mode} />
+            <div className="aq-control-item" title="Target Watts/Day">
               <div className={overBudget ? 'aq-overbudget-blink d-inline-block' : undefined}>
-                <NumericStepper value={whDay} step={1} min={0} editable onCommit={commitWhDay} />
+                <div className="aq-control-stepper">
+                  <NumericStepper value={whDay} step={1} min={0} editable onCommit={commitWhDay} />
+                </div>
               </div>
-            </CCol>
-            {/* Max Plant and Max Common merged into one "Max Power" cell
-                (AGENTS_TO_DO.md 2026-09-25) - "plant/common W", or just
-                "common W" when no channel is marked Plant. Each number
-                keeps its own tooltip. */}
-            <CCol xs="auto">
-              <div className="text-body-secondary small">Max Power</div>
-              <div style={{ fontSize: '1.25rem' }}>
-                {liveMax ? (
-                  <>
-                    {hasPlantChannels && (
-                      <>
-                        <span title="Max Plant - peak Plant-channel power (W) today, after Total/Day scaling and hardware clamping">
-                          {liveMax.plant.toFixed(1)}
-                        </span>
-                        /
-                      </>
-                    )}
-                    <span title="Max Common - peak power (W) today across every enabled channel, after Total/Day scaling and hardware clamping">
-                      {liveMax.common.toFixed(1)}
-                    </span>
-                    W
-                  </>
-                ) : (
-                  '-'
-                )}
-              </div>
-            </CCol>
-            <CCol xs="auto">
-              <div className="text-body-secondary small">Fast Test</div>
-              <CInputGroup size="sm" className="flex-nowrap">
-                <CFormSelect
-                  style={{ flex: '0 0 6rem' }}
-                  value={testDurationSec}
-                  onChange={(e) => setTestDurationSec(Number(e.target.value))}
-                  aria-label="Test duration"
-                >
-                  {TEST_DURATION_OPTIONS_SEC.map((s) => (
-                    <option key={s} value={s}>
-                      {s} sec
-                    </option>
-                  ))}
-                </CFormSelect>
-                <AquariumTestStopButton
-                  active={isTestingActive}
-                  disabled={activeId === null}
-                  onStart={testActiveProfile}
-                  onStop={stopAquariumTest}
-                />
-              </CInputGroup>
-            </CCol>
-          </CRow>
-        </CCol>
-
-        <CCol xs="auto" className="flex-grow-1 d-flex align-items-center justify-content-center">
-          <div className="d-flex gap-5">
-            <div style={{ fontSize: '3rem', fontWeight: 700 }} title="Server Time">
-              {nowMinute !== null ? minuteToHHMM(nowMinute) : '-'}
+              <span className="aq-control-muted">Wh/D</span>
             </div>
-            {hasPlantChannels && (
-              <div style={{ fontSize: '3rem', fontWeight: 700, color: 'rgb(46, 184, 92)' }} title="Plant Power">
-                {metrics.plantPowerW !== undefined ? `${metrics.plantPowerW.toFixed(1)}W` : '-'}
-              </div>
-            )}
-            <div style={{ fontSize: '3rem', fontWeight: 700, color: '#cf0404' }} title="Light Power">
-              {metrics.totalPowerW !== undefined ? `${metrics.totalPowerW.toFixed(1)}W` : '-'}
+            <div
+              className="aq-control-item"
+              title="Max Power - peak power (W) today (Plant/Common), after Total/Day scaling and hardware clamping"
+            >
+              <span className="aq-control-muted">
+                Max{' '}
+                {liveMax
+                  ? `${hasPlantChannels ? `${liveMax.plant.toFixed(1)}/` : ''}${liveMax.common.toFixed(1)}W`
+                  : '-'}
+              </span>
+            </div>
+            <div className="aq-control-item aq-control-muted" title="Server Time">
+              {nowMinute !== null ? (
+                <span>
+                  {minuteToHHMM(nowMinute).slice(0, 2)}
+                  <span className="aq-colon-blink">:</span>
+                  {minuteToHHMM(nowMinute).slice(3)}
+                </span>
+              ) : (
+                '-'
+              )}
             </div>
           </div>
-        </CCol>
-      </CRow>
+          <div className="aq-control-right">
+            {hasPlantChannels && (
+              <div
+                className="aq-control-power"
+                style={{ color: PLANT_COLOR }}
+                title={powerTitle('Plant Power', metrics.plantPowerW, liveMax?.plant)}
+              >
+                <PlantLevelIcon
+                  level={powerLevel(metrics.plantPowerW, liveMax?.plant)}
+                  height="0.95em"
+                />
+                <span>
+                  <span className="aq-control-power-value">{metrics.plantPowerW !== undefined ? metrics.plantPowerW.toFixed(1) : '-'}</span>
+                  <span className="aq-control-power-unit">W</span>
+                </span>
+              </div>
+            )}
+            <div
+              className="aq-control-power"
+              style={{ color: COMMON_COLOR }}
+              title={powerTitle('Light Power', metrics.totalPowerW, liveMax?.common)}
+            >
+              <LightBulbLevelIcon
+                level={powerLevel(metrics.totalPowerW, liveMax?.common)}
+                height="0.95em"
+              />
+              <span>
+                <span className="aq-control-power-value">{metrics.totalPowerW !== undefined ? metrics.totalPowerW.toFixed(1) : '-'}</span>
+                <span className="aq-control-power-unit">W</span>
+              </span>
+            </div>
+          </div>
+        </div>
 
-      {chartCells && (
-        <div className="mt-4">
+        {chartCells && (
           <AquariumProfileChart
             totalUnits={1440}
             cellUnits={dmctw.chartCellUnits}
@@ -643,10 +744,12 @@ const ControlTab = ({ process }) => {
             formatUnitLabel={(m) => (m === 1440 ? '24:00' : minuteToHHMM(m))}
             majorUnits={[0, 360, 720, 1080, 1440]}
             minorCandidates={[15, 30, 60, 120]}
+            periods={dmctw.periods}
+            topSeam
             nowUnit={testVirtualMinute ?? nowMinute}
           />
-        </div>
-      )}
+        )}
+      </div>
 
       {overBudget && (
         // No `color="danger"` on purpose (AGENTS_TO_DO.md 2026-09-19 item

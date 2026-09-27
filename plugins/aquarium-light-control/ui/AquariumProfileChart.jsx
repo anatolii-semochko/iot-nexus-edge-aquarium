@@ -1,4 +1,5 @@
 import React, { useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
+import { NOW_LINE_COLOR, TOTAL_POWER_COLOR, TOTAL_POWER_FILL_OPACITY } from './theme'
 
 // One universal chart, replacing the three that grew independently
 // (CurveViewer/EqualizerEditor in AquariumLightControlPowerCurvesTab.jsx,
@@ -231,6 +232,10 @@ const AquariumProfileChart = ({
   onCellChange,
   onDragChange,
   nowUnit,
+  // Control tab (AGENTS_TO_DO.md 2026-09-27) - the same grey seam line as
+  // between band and curve, drawn along the chart's top edge where a
+  // caller stacks another block directly above it.
+  topSeam = false,
 }) => {
   const svgRef = useRef(null)
   const [dragUnit, setDragUnit] = useState(null)
@@ -390,6 +395,9 @@ const AquariumProfileChart = ({
         style={{ pointerEvents: 'none' }}
       />
     )
+  const seamLine = (y) => (
+    <line x1={0} y1={y} x2={width} y2={y} stroke="var(--cui-border-color, #444)" strokeWidth={pxPerUnit} strokeOpacity={0.3} />
+  )
   const nowLine = (blockHeight) =>
     nowUnit != null && (
       <line
@@ -397,7 +405,7 @@ const AquariumProfileChart = ({
         y1={0}
         x2={x(nowUnit)}
         y2={blockHeight}
-        stroke="#ffeb3b"
+        stroke={NOW_LINE_COLOR}
         strokeWidth={3}
         style={{ pointerEvents: 'none' }}
       />
@@ -470,6 +478,7 @@ const AquariumProfileChart = ({
           )}
           {hoverHighlight(BAND_HEIGHT)}
           {nowLine(BAND_HEIGHT)}
+          {topSeam && seamLine(0)}
           {/* The band/curve seam (2026-09-20 fix) - a real SVG line, same
               color/opacity as every other divider/axis line in the curve
               below it, not a CSS `border-bottom`. Two bugs from one cause:
@@ -486,7 +495,7 @@ const AquariumProfileChart = ({
               `AquariumPowerCurvePreview.jsx` already established for
               this exact bug class, kept even though nothing here should
               add a border going forward. */}
-          <line x1={0} y1={BAND_HEIGHT} x2={width} y2={BAND_HEIGHT} stroke="var(--cui-border-color, #444)" strokeWidth={pxPerUnit} strokeOpacity={0.3} />
+          {seamLine(BAND_HEIGHT)}
         </svg>
       )}
       <svg
@@ -562,8 +571,8 @@ const AquariumProfileChart = ({
                 <path d={plantPaths.strokePath} fill="none" stroke="#2eb85c" strokeWidth={2 * pxPerUnit} strokeOpacity={0.9} />
               </>
             )}
-            <path d={totalPaths.fillPath} fill="#fff" fillOpacity={0.15} stroke="none" />
-            <path d={totalPaths.strokePath} fill="none" stroke="red" strokeWidth={2 * pxPerUnit} strokeOpacity={0.85} />
+            <path d={totalPaths.fillPath} fill={TOTAL_POWER_COLOR} fillOpacity={TOTAL_POWER_FILL_OPACITY} stroke="none" />
+            <path d={totalPaths.strokePath} fill="none" stroke={TOTAL_POWER_COLOR} strokeWidth={2 * pxPerUnit} strokeOpacity={0.85} />
           </g>
         )}
 
@@ -586,6 +595,7 @@ const AquariumProfileChart = ({
           ))}
 
         {nowLine(plotHeight)}
+        {topSeam && !hasBand && seamLine(0)}
       </svg>
     </div>
   )

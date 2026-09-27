@@ -1,5 +1,5 @@
 import React from 'react'
-import { BORDER_GREY } from './theme'
+import { BORDER_GREY, TOTAL_POWER_COLOR, TOTAL_POWER_FILL_OPACITY } from './theme'
 
 const MINUTES_PER_DAY = 1440
 
@@ -127,8 +127,8 @@ const AquariumPowerCurvePreview = ({ curve, maxPower }) => {
             2026-09-10 - "ці стилі також... в стрічковому малому
             в'ювері"), matching CurveViewer's own black-background
             palette. */}
-        <path d={`${fillPath} L ${width},${height} L 0,${height} Z`} fill="#fff" fillOpacity={0.15} stroke="none" />
-        <path d={strokePath} fill="none" stroke="red" strokeWidth={1.5} strokeOpacity={0.85} />
+        <path d={`${fillPath} L ${width},${height} L 0,${height} Z`} fill={TOTAL_POWER_COLOR} fillOpacity={TOTAL_POWER_FILL_OPACITY} stroke="none" />
+        <path d={strokePath} fill="none" stroke={TOTAL_POWER_COLOR} strokeWidth={1.5} strokeOpacity={0.85} />
       </g>
     </svg>
   )

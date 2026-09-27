@@ -479,6 +479,13 @@ export default function registerAquariumLightControl(
 
     const activeTemplate = mode === "manual" && index > 0 ? activeList[index - 1] : undefined;
 
+    // Light power switch (Control tab, AGENTS_TO_DO.md 2026-09-27) -
+    // persisted `process.config.lightOn` (default on). Off only silences
+    // AUTO (no DMCTW output, reported as mode "off"); MANUAL and Test/Stop
+    // keep working either way, by the user's own spec.
+    const lightOn = process.config.lightOn !== false;
+    const autoOff = mode === "auto" && !lightOn;
+
     // --- 4.6. Test/Stop playback (AGENTS_TO_DO.md 2026-09-21) - a
     // one-shot command arriving via `process.config.testRequest` (see
     // this file's own top-of-closure comment on `activeTest` for why
@@ -570,7 +577,7 @@ export default function registerAquariumLightControl(
     const serverDate = [nowDate.getFullYear(), nowDate.getMonth() + 1, nowDate.getDate()]
       .map((n) => String(n).padStart(2, "0"))
       .join("-");
-    if (mode === "auto" && !runningTest) {
+    if (mode === "auto" && !autoOff && !runningTest) {
       try {
         const dmctw = await apiClient.request<{ rows: { channelWatts: number[] }[]; warning?: boolean }>("/dmctw");
         dmctwRow = dmctw.rows[minuteOfDay];
@@ -709,7 +716,7 @@ export default function registerAquariumLightControl(
     // written every tick regardless, for the Devices UI's own sake and
     // for whenever the display does go physical. ------------------------
     if (displayDeviceId !== undefined) {
-      const modeLabel = runningTest ? "TEST" : mode === "auto" ? "AUTO" : "MANUAL";
+      const modeLabel = runningTest ? "TEST" : autoOff ? "OFF" : mode === "auto" ? "AUTO" : "MANUAL";
       const templateLabel = runningTest ? runningTest.label : (activeTemplate?.name ?? (mode === "manual" ? "OFF" : "-"));
       let line1 = `${modeLabel} ${templateLabel}`;
       let line2 = `${totalPowerW.toFixed(1)}W (P:${plantPowerW.toFixed(1)} N:${nonPlantPowerW.toFixed(1)})`;
@@ -731,7 +738,7 @@ export default function registerAquariumLightControl(
     // just a differently-shaped payload (arbitrary JSON, no schema on
     // the API side - see routes/processes.ts's own /metrics route). ---
     await apiClient.setMetrics(process.id, {
-      mode: runningTest ? "test" : mode,
+      mode: runningTest ? "test" : autoOff ? "off" : mode,
       templateName: runningTest ? runningTest.label : (activeTemplate?.name ?? null),
       totalPowerW,
       plantPowerW,

@@ -4235,6 +4235,70 @@ diagram" (2026-09-15).** Two asks in one message.
    as `HH:MM` left of the power numbers ("Server Time"). Server "now"
    depends on `.env` `TZ` - CORE AGENTS.md §84.
 
+   **Control frame (2026-09-27).** Above the chart: one `.aq-control-
+   frame` (2px border, 5px radius, `overflow: hidden`) wrapping a new
+   control block + the chart's band + curve as one unit (the chart's own
+   `mb-1` is zeroed inside it). Border/background are CSS variables
+   (`--aq-frame-border`, `--aq-control-bg`) in the panel's `<style>`,
+   left for the user to tune. The block is `data-coreui-theme="dark"` so
+   CoreUI controls stay legible on it in either page theme. Two flex
+   groups (2026-09-27): `.aq-control-left` (content width, hugs the left
+   padding) and `.aq-control-right` (the rest, live power centered);
+   grow factors 1 vs 1000 give the right group all spare width on a
+   shared line, and when it wraps below on a narrow page both groups
+   stretch to full width, contents centered. Content: `ModeBadge`, enlarged `NumericStepper` (CSS
+   override via `.aq-control-stepper`, no CORE change) + "Wh/D", "Max
+   plant/commonW", server clock with a blinking colon (regular weight),
+   then the only bold values - plant/common power with a small "W" and
+   dynamic 10-step icons (`AquariumPowerLevelIcons.jsx`: bulb filling
+   with yellow, rays at full; sprout ring filling green bottom-to-top
+   over a grey base). Level = `powerLevel(value, ceiling)`, ceiling =
+   today's live peak shown in the same row (`liveMax.plant`/`.common`,
+   "Max plant/commonW") - 100% = the most this day's plan actually
+   reaches (user's choice, 2026-09-27); any non-zero power shows at
+   least one step. Mode here is `ModeText` (bold text in the mode's
+   color), not the badge; "Max ..." value uses the same muted label
+   color as "Wh/D"/"Max" (so does the clock). Frame border set by the
+   user: `2px solid #000000`, radius 7px. No sideways jitter in the
+   centered row: `ModeText` is an inline-grid of all labels (width = the
+   longest), the block uses `tabular-nums`, and each power number has
+   `min-width: 4ch` (right-aligned) - otherwise 9.2 -> 12.5 W changed the
+   row width and, being centered, shifted every item. Above the frame is now a single
+   row, "Active Template: <Type+Template+Smooth group>  Fast Test:
+   <duration+Test/Stop group>" (inline labels) - the old Mode/Total-Day/
+   Max/clock/power cells were removed from it, their only home is the
+   frame. `ModeText` is left-aligned in its fixed-width cell (width = MANUAL,
+   the longest of AUTO/MANUAL/TEST/OFF) with tighter letter-spacing and
+   `marginRight: -1.25rem`, so AUTO has no empty space on its left and
+   little on its right.
+
+   **Light power switch (2026-09-27).** A power-icon button, first in
+   the Active Template input group (title "Power On/Off"; green = on,
+   grey = off), toggles persisted
+   `process.config.lightOn` (absent = on). Off silences AUTO only:
+   `process.ts` skips the `/dmctw` fetch, all AUTO targets are 0, mode is
+   reported as `"off"` (metrics + panel display line "OFF"). MANUAL (panel
+   Button 2) and Test/Stop work in both states. Verified live: lightOn
+   false -> mode "off", 0W; removed -> "auto", 55.8W. Power numbers' tooltips
+   carry the share of today's peak: "Plant Power, 43%" / "Light Power,
+   75%" (`powerTitle`, same 100% as the icons).
+
+   **Period dividers (2026-09-27).** `/dmctw` now also returns
+   `periods` (`{start,end}` minutes) of today's resolved Day Profile
+   (empty for a bare Day Curve / Light Profile leaf); the Control tab
+   passes them to `AquariumProfileChart`'s `periods`, which draws the
+   same blue boundary lines as the Day Profiles tab.
+
+   **Colors swapped globally (2026-09-27).** `ui/theme.js`:
+   `TOTAL_POWER_COLOR` (sun yellow `#ffeb3b` - total power curve, the
+   fill under it at `TOTAL_POWER_FILL_OPACITY`, and the Control tab's
+   Light Power value), `NOW_LINE_COLOR` (red - the now / accelerated-test
+   marker). Used by `AquariumProfileChart` and both row previews
+   (`AquariumPowerCurvePreview`, `AquariumProgramPreview`) - change them
+   there, not per component. `AquariumProfileChart`'s `topSeam` prop
+   draws the band/curve seam line also along its top edge (Control tab:
+   separates the control block from the band).
+
    Live-verified: with the actually-active profile (a constant
    `lightProfile`, WHDAY-scaled down to ~8.4W) the diagram correctly
    showed a flat near-baseline line - genuinely correct, not a bug,
