@@ -25,8 +25,20 @@ export const STROKE_THIN = 3
 
 // Fixed-color extras.
 export const LIGHTNING_COLOR = '#f9b115'
+export const BUBBLE_COLOR = '#2563c9' // O2/CO2 bubbles while supplied
 export const ZONE_COLORS = { red: '#e55353', yellow: '#f9b115', green: '#2eb85c' }
 export const INK = '#2b2f36' // gauge rim, needle, text
+
+// Elements whose own drawing is solid black (CO2 cylinder, 2026-10-01):
+// black both active and inactive (the bubbles show it is running), light
+// grey not added, red on error.
+export const SOLID_BLACK = '#1f2328'
+export const solidColor = (state, base = SOLID_BLACK) =>
+  state === 'absent' ? STATE_COLORS.absent : state === 'error' ? STATE_COLORS.error : base
+
+// O2 line - dark blue (the usual O2 color), as visible on the light-blue
+// water as the black CO2 line.
+export const O2_LINE_COLOR = '#1a3a8f'
 
 // Props for a contour of the given color.
 export const line = (color, extra = {}) => ({

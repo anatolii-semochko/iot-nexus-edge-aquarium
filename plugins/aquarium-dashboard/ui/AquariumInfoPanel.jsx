@@ -1,6 +1,7 @@
 import React, { useId } from 'react'
 import SimpleRoundGauge from './SimpleRoundGauge'
 import {
+  AIR_COMPRESSOR_OUTLET,
   AirPump,
   Bottle,
   Bubbles,
@@ -15,7 +16,7 @@ import {
   Tap,
   Weather,
 } from './panelIcons'
-import { STATE_COLORS, line } from './panelTheme'
+import { O2_LINE_COLOR, STATE_COLORS, line, solidColor } from './panelTheme'
 
 // Aquarium info panel (AGENTS_TO_DO.md 2026-09-29) - one scalable SVG
 // scene: the tank with its water, and every device/sensor drawn in place.
@@ -48,6 +49,9 @@ const GAUGES = [
   ['filterDays', 1330, 330, 60],
 ]
 
+// Compressor position; the air line's horizontal run goes from its brass
+// outlet to the bubble column at x 590 (32 units since 2026-10-01).
+const AIR_PUMP_X = 606
 const TAP_X = 1250
 const TAP_Y = 45
 
@@ -62,8 +66,8 @@ const AquariumInfoPanel = ({ elements }) => {
   return (
     <svg viewBox={`0 0 ${W} ${H}`} style={{ width: '100%', height: 'auto', display: 'block', fontFamily: 'inherit' }}>
       <style>{`
-        .aq-flip { transform-box: fill-box; transform-origin: center; animation: aq-flip 2s steps(1, end) infinite; }
-        .aq-flip-axis { animation: aq-flip 2s steps(1, end) infinite; }
+        .aq-flip { transform-box: fill-box; transform-origin: center; animation: aq-flip 0.8s steps(1, end) infinite; }
+        .aq-flip-axis { animation: aq-flip 0.8s steps(1, end) infinite; }
         @keyframes aq-flip { 0% { transform: scaleX(1); } 50% { transform: scaleX(-1); } 100% { transform: scaleX(1); } }
       `}</style>
       <defs>
@@ -99,8 +103,8 @@ const AquariumInfoPanel = ({ elements }) => {
       />
 
       {/* Gas lines and bubbles (under the gauges) */}
-      <path d="M640 850 H590 V762" {...tube('airPump')} />
-      <path d="M896 855 H865 V762" {...tube('co2')} />
+      <path d={`M${AIR_PUMP_X + AIR_COMPRESSOR_OUTLET.x} 850 H590 V762`} {...line(solidColor(st('airPump'), O2_LINE_COLOR))} />
+      <path d="M892 855 H865 V762" {...line(solidColor(st('co2')))} />
       <Bubbles cx={590} bottom={750} top={SURFACE + 20} state={st('airPump')} />
       <Bubbles cx={865} bottom={750} top={SURFACE + 20} state={st('co2')} variant={1} />
 
@@ -126,7 +130,7 @@ const AquariumInfoPanel = ({ elements }) => {
       <Heater x={95} y={785} state={st('heater')} />
       <Pump x={215} y={800} state={st('pump')} />
       <CanisterFilter x={440} y={790} state={st('strainer')} />
-      <AirPump x={640} y={810} state={st('airPump')} />
+      <AirPump x={AIR_PUMP_X} y={850 - AIR_COMPRESSOR_OUTLET.y} state={st('airPump')} />
       <Co2Cylinder x={890} y={805} state={st('co2')} />
 
       {BOTTLES.map((id, i) => {

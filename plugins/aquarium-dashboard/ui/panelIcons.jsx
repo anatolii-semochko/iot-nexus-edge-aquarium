@@ -1,7 +1,9 @@
 import React, { useId } from 'react'
-import { INK, LIGHTNING_COLOR, STATE_COLORS, STROKE_THIN, ZONE_COLORS, line } from './panelTheme'
+import { BUBBLE_COLOR, INK, LIGHTNING_COLOR, STATE_COLORS, STROKE_THIN, ZONE_COLORS, line, solidColor } from './panelTheme'
 import tapBodyUrl from './tap-body.png?inline'
 import tapWaterUrl from './tap-water.png?inline'
+import co2BodyUrl from './co2-body.png?inline'
+import co2LabelUrl from './co2-label.png?inline'
 import { zoneAt } from 'src/components/indicators/PrecisionRoundGauge'
 
 // Aquarium info panel elements (AGENTS_TO_DO.md 2026-09-29) - own vector
@@ -11,7 +13,7 @@ import { zoneAt } from 'src/components/indicators/PrecisionRoundGauge'
 
 const colorOf = (state) => STATE_COLORS[state] ?? STATE_COLORS.absent
 
-// Mirrors its content horizontally once a second (see the `.aq-flip*`
+// Mirrors its content horizontally every 0.4 s (see the `.aq-flip*`
 // rules in AquariumInfoPanel.jsx) - around its own bounding-box center,
 // or around the vertical line x = `axisX` (local units) when given - the
 // tap's stream is not centered in its image.
@@ -88,7 +90,7 @@ export const Lamp = ({ x, y, state, powerW, maxW }) => {
 // Refill tap - the user's own tap.png split in two layers
 // (tap-body.png: white mask of the tap, painted in the state color with
 // its highlights kept as lighter areas; tap-water.png: the stream in its
-// own blues). Water only while refilling, mirrored once a second.
+// own blues). Water only while refilling, mirrored every 0.4 s.
 // Local size = the image's 198 x 170; the splash sits at the bottom edge.
 export const TAP_SIZE = { w: 198, h: 170 }
 // Measured on the images: the stream's vertical axis, and the inlet on
@@ -185,32 +187,72 @@ export const CanisterFilter = ({ x, y, state }) => {
   )
 }
 
+// Aquarium air compressor - flat, partly simplified illustration after
+// the user's images/air-compressor.png (2026-10-01): finned aluminium
+// block, black motor, handle, silver dome with a brass outlet; mirrored (outlet on the left, towards the bubble column),
+// stickers left out. Natural colors active and inactive (the bubbles show
+// it is running), the same shape in light greys when not added, in reds
+// on error. Local size ~186 x 104; the brass outlet's tip is at (16, 59).
+const COMPRESSOR_PALETTES = {
+  natural: { dark: '#26292d', metal: '#c4c9cf', metalDark: '#7d858e', metalLight: '#e8ebee', brass: '#c9a14a' },
+  absent: { dark: '#c3cad3', metal: '#e9edf1', metalDark: '#cfd5dc', metalLight: '#f6f8fa', brass: '#d9dee4' },
+  error: { dark: '#c43c3c', metal: '#f4c4c4', metalDark: '#e55353', metalLight: '#fbe3e3', brass: '#ec9a9a' },
+}
+export const AIR_COMPRESSOR_OUTLET = { x: 16, y: 59 }
 export const AirPump = ({ x, y, state }) => {
-  const c = colorOf(state)
+  const p = COMPRESSOR_PALETTES[state === 'absent' ? 'absent' : state === 'error' ? 'error' : 'natural']
   return (
     <g transform={`translate(${x} ${y})`}>
       <title>Air pump (O2)</title>
-      <rect x={0} y={0} width={180} height={80} rx={14} {...line(c)} />
-      <text x={90} y={53} textAnchor="middle" fontSize={32} fontWeight={700} fill={c}>
-        Air O<tspan fontSize={20} dy={6}>2</tspan>
-      </text>
-      <rect x={20} y={80} width={26} height={12} rx={3} {...line(c)} />
-      <rect x={134} y={80} width={26} height={12} rx={3} {...line(c)} />
+      <g transform="translate(10 0)">
+        {/* handle */}
+        <path d="M60 24 V9 Q60 6 63 6 H127 Q130 6 130 9 V24" fill="none" stroke={p.dark} strokeWidth={6} strokeLinejoin="round" />
+        {/* feet */}
+        <rect x={50} y={90} width={22} height={13} rx={3} fill={p.dark} />
+        <rect x={118} y={90} width={22} height={13} rx={3} fill={p.dark} />
+        {/* outlet: brass fitting, silver nozzle, dome */}
+        <rect x={6} y={52} width={6} height={14} rx={1.5} fill={p.brass} />
+        <rect x={11} y={53} width={13} height={12} rx={2} fill={p.metalLight} />
+        <path d="M46 30 C30 34 22 44 22 59 C22 74 30 84 46 88 Z" fill={p.metal} />
+        <path d="M40 36 C30 41 27 49 27 59 C27 69 30 77 40 82" fill="none" stroke={p.metalDark} strokeWidth={2} />
+        {/* finned block */}
+        <rect x={44} y={20} width={102} height={8} rx={2} fill={p.metalDark} />
+        <rect x={44} y={26} width={102} height={66} rx={4} fill={p.metal} />
+        <rect x={44} y={26} width={102} height={6} rx={3} fill={p.metalLight} />
+        {[52, 66, 112, 126].map((fx) => (
+          <rect key={fx} x={fx} y={34} width={7} height={54} rx={2} fill={p.metalDark} />
+        ))}
+        <rect x={80} y={34} width={26} height={54} rx={3} fill={p.metalLight} />
+        <rect x={88} y={44} width={10} height={24} rx={2} fill={p.metalDark} />
+        {/* motor */}
+        <rect x={144} y={32} width={6} height={58} fill={p.metalDark} />
+        <rect x={148} y={28} width={44} height={66} rx={14} fill={p.dark} />
+        <rect x={155} y={36} width={6} height={50} rx={3} fill="#fff" opacity={0.14} />
+        <rect x={163} y={90} width={14} height={11} rx={3} fill={p.dark} />
+      </g>
     </g>
   )
 }
 
+// CO2 cylinder - the user's own images/co2.png, cropped and split like
+// the tap: co2-body.png (white mask of the black cylinder + lettering,
+// painted with `solidColor(state)`) over co2-label.png (the white label
+// patch, kept white). Local size: height 100, width by the image aspect;
+// the valve outlet sits on the left edge at mid height.
+const CO2_IMAGE = { w: 886, h: 342 }
+export const CO2_SIZE = { w: (100 * CO2_IMAGE.w) / CO2_IMAGE.h, h: 100 }
 export const Co2Cylinder = ({ x, y, state }) => {
-  const c = colorOf(state)
+  const maskId = useId()
   return (
     <g transform={`translate(${x} ${y})`}>
       <title>CO2</title>
-      <rect x={40} y={5} width={215} height={90} rx={45} {...line(c)} />
-      <rect x={24} y={35} width={16} height={30} rx={3} {...line(c)} />
-      <rect x={6} y={28} width={18} height={44} rx={4} {...line(c)} />
-      <text x={152} y={66} textAnchor="middle" fontSize={44} fontWeight={700} fill={c}>
-        CO<tspan fontSize={26} dy={8}>2</tspan>
-      </text>
+      <defs>
+        <mask id={maskId} maskUnits="userSpaceOnUse" x={0} y={0} width={CO2_SIZE.w} height={CO2_SIZE.h}>
+          <image href={co2BodyUrl} width={CO2_SIZE.w} height={CO2_SIZE.h} />
+        </mask>
+      </defs>
+      <image href={co2LabelUrl} width={CO2_SIZE.w} height={CO2_SIZE.h} />
+      <rect width={CO2_SIZE.w} height={CO2_SIZE.h} fill={solidColor(state)} mask={`url(#${maskId})`} />
     </g>
   )
 }
@@ -274,24 +316,32 @@ const bubbleLayout = (seed, count) => {
     s = (s * 16807) % 2147483647
     return s / 2147483647
   }
-  return Array.from({ length: count }, (_, i) => {
+  const bubbles = Array.from({ length: count }, (_, i) => {
     const t = i / count // 0 = bottom, 1 = surface
     return { t, dx: (rnd() - 0.5) * (30 + 60 * t), r: 3 + rnd() * (4 + 9 * t) }
   })
+  // The lowest bubble leaves the tube itself: small, centered, 1.5 units
+  // off to the side opposite the next one (it used to appear far to the
+  // side).
+  bubbles[0].dx = bubbles[1].dx >= 0 ? -1.5 : 1.5
+  bubbles[0].r = 2.5
+  return bubbles
 }
 const BUBBLES_A = bubbleLayout(7, 34)
 const BUBBLES_B = bubbleLayout(19, 34)
 
-// Gas bubbles rising from `bottom` to `top` around `cx`; hidden when the
-// supply is off, mirrored once a second while it runs.
+// Gas bubbles rising from `bottom` to `top` around `cx` (the tube's
+// outlet); only while the supply is active - none when off, not added or
+// in error (a faulty compressor/cylinder delivers no gas) -, mirrored
+// around the tube's axis. Blue, 2 px lines.
 export const Bubbles = ({ cx, bottom, top, state, variant = 0 }) => {
-  if (state !== 'active' && state !== 'error') return null
-  const c = colorOf(state)
+  if (state !== 'active') return null
+  const c = BUBBLE_COLOR
   const layout = variant ? BUBBLES_B : BUBBLES_A
   return (
-    <Flip on>
+    <Flip on axisX={cx}>
       {layout.map((b, i) => (
-        <circle key={i} cx={cx + b.dx} cy={bottom - b.t * (bottom - top)} r={b.r} {...line(c, { strokeWidth: STROKE_THIN })} />
+        <circle key={i} cx={cx + b.dx} cy={bottom - b.t * (bottom - top)} r={b.r} {...line(c, { strokeWidth: 2 })} />
       ))}
     </Flip>
   )

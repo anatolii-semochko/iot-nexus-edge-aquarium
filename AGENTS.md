@@ -5890,14 +5890,35 @@ and the "Element states" table under the panel edits them in memory
   own axis x = 76 - `Flip axisX`, not the image center, or it jumps
   sideways); imported `?inline`. The refill pipe filter -> tap is a
   solid stroke as thick as the tap inlet (20 units, measured), in the
-  tap's state color, rounded bends. Every element takes a `state`:
+  tap's state color, rounded bends.
+  The CO2 cylinder is likewise the user's `images/co2.png` (2026-10-01),
+  cropped to 886x342 and split into `co2-body.png` (mask of the black
+  cylinder + lettering) and `co2-label.png` (the white label patch, kept
+  white; the outside background found by flood fill from the image
+  border, grown 2 px so the rim has no white fringe). It and its gas
+  line use `solidColor(state)` (`panelTheme.js`): black for both active
+  and inactive (the bubbles show it is running), light grey not added,
+  red on error.
+  The air compressor (2026-10-01) is a flat, partly simplified vector
+  illustration after the user's `images/air-compressor.png` (a low-res
+  product photo with stickers - redrawn, not traced): finned aluminium
+  block, black motor, handle, silver dome with brass outlet (no hose
+  stub), mirrored so the outlet faces the bubble column. Same scheme as
+  the cylinder: natural colors active/inactive, the same shape in light
+  greys when not added, in reds on error (`COMPRESSOR_PALETTES`); its
+  air line runs up to the brass outlet in `solidColor(state,
+  O2_LINE_COLOR)` - dark blue `#1a3a8f` (the usual O2 color, as visible
+  on the water as the black CO2 line), grey not added, red on error. Every element takes a `state`:
   `absent` light grey (not added / not configured), `inactive` dark
   grey, `active` green, `error` red (`STATE_COLORS`). Specials: cloud
   always shown, green + rain drops when raining; lightning a separate
   single-color layer shown only when `thunder`; lamp fill bar = power /
   `limits.max`; tap water a separate layer (grey outline off, blue and
-  mirrored once a second on - `.aq-flip`); O2/CO2 bubbles hidden when
-  off, mirrored once a second when supplied; fertilizer bottles fill by
+  mirrored every 0.4 s on - `.aq-flip-axis`); O2/CO2 bubbles hidden when
+  off, not added or in error (no gas delivered), while supplied blue
+  (`BUBBLE_COLOR`, 2 px lines),
+  mirrored every 0.4 s around the tube's axis, the lowest bubble
+  centered on the outlet; fertilizer bottles fill by
   level; a bottle is only present or not (`bottle` flag) - when present
   its contour and fill take the level's zone color, the dosing pump
   above it carries the on/off/error state; heater drawn as a wall
