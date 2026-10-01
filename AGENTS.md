@@ -5866,3 +5866,53 @@ Library template - since the Library's process kinds are loaded
 everywhere, this copy now overrides the Library one (warning at
 orchestrator startup). Harmless; delete the copy or rename its kind when
 convenient.
+
+## Aquarium info panel (Dashboard) - temporary template
+
+Added 2026-09-29 (AGENTS_TO_DO.md). `plugins/aquarium-dashboard/ui/`
+(UI-only plugin) registers the Dashboard page through nexus-edge's
+`dashboardRegistry` (core AGENTS.md section 85). Design first - wiring to
+real devices/processes comes later; values come from `demoElements.js`
+and the "Element states" table under the panel edits them in memory
+(nothing saved).
+
+- `AquariumInfoPanel.jsx` - one scalable SVG scene (1600x1000 units):
+  tank, water gradient + wavy surface, every element drawn in place.
+- `panelIcons.jsx` - own vector drawings (not traced from the reference
+  images - several of those are watermarked stock), one line style:
+  `panelTheme.line()` = same stroke width for every equipment contour
+  (`STROKE` 4.5; the lamp, bottles and bubbles use `STROKE_THIN` 3;
+  `vector-effect: non-scaling-stroke`). Exception: the refill tap is the
+  user's own `images/tap.png`, split into `tap-body.png` (white mask of
+  the tap above the nozzle, painted in the state color through an SVG
+  `<mask>` so its highlights stay lighter) and `tap-water.png` (stream
+  in its own blues, shown only when active, mirrored around the stream's
+  own axis x = 76 - `Flip axisX`, not the image center, or it jumps
+  sideways); imported `?inline`. The refill pipe filter -> tap is a
+  solid stroke as thick as the tap inlet (20 units, measured), in the
+  tap's state color, rounded bends. Every element takes a `state`:
+  `absent` light grey (not added / not configured), `inactive` dark
+  grey, `active` green, `error` red (`STATE_COLORS`). Specials: cloud
+  always shown, green + rain drops when raining; lightning a separate
+  single-color layer shown only when `thunder`; lamp fill bar = power /
+  `limits.max`; tap water a separate layer (grey outline off, blue and
+  mirrored once a second on - `.aq-flip`); O2/CO2 bubbles hidden when
+  off, mirrored once a second when supplied; fertilizer bottles fill by
+  level; a bottle is only present or not (`bottle` flag) - when present
+  its contour and fill take the level's zone color, the dosing pump
+  above it carries the on/off/error state; heater drawn as a wall
+  boiler (no pipes - they read as legs); the bio-filter (clogging gauge)
+  as an external canister filter.
+- Gauges: every gauge is `SimpleRoundGauge.jsx` (this plugin, 2026-10-01):
+  bold zone segments (band 0.52-0.88 r) following the limits - one per
+  zone run between min / errLow / warnLow / warnHigh / errHigh / max
+  (unset limits drop out, same-color neighbours merge), each as long as
+  its value range (2026-10-01; gaps trimmed at most 15 % per side so a
+  narrow zone stays visible) - over a sector wider than 180 degrees (`EXTRA_DEG` = 14.3
+  below the horizontal on each side, 208.6 in total; the needle uses the
+  same sweep and reaches two thirds into the band), big bold value, name
+  under it sized to its length. `limits { min, max, errLow, warnLow,
+  warnHigh, errHigh }` (nulls allowed); rim turns yellow/red and the
+  value red in that zone; muted grey when inactive/absent. The earlier
+  detailed gauge (40 fine ticks) is the core's `PrecisionRoundGauge`
+  (core AGENTS.md section 86), kept for later; `zoneAt` comes from it.

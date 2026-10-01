@@ -1,0 +1,147 @@
+import React, { useId } from 'react'
+import SimpleRoundGauge from './SimpleRoundGauge'
+import {
+  AirPump,
+  Bottle,
+  Bubbles,
+  CanisterFilter,
+  Co2Cylinder,
+  DosingPump,
+  Filter,
+  Heater,
+  Lamp,
+  Pump,
+  TAP_INLET,
+  Tap,
+  Weather,
+} from './panelIcons'
+import { STATE_COLORS, line } from './panelTheme'
+
+// Aquarium info panel (AGENTS_TO_DO.md 2026-09-29) - one scalable SVG
+// scene: the tank with its water, and every device/sensor drawn in place.
+// Scene units: 1600 x 1000. `elements` - array from demoElements.js (or,
+// later, the same shape built from real devices/processes).
+
+const W = 1600
+const H = 1000
+const SURFACE = 215
+const TANK = { left: 40, right: 1560, bottom: 950 }
+
+// Gentle wave along the water surface.
+const surfacePath = (() => {
+  let d = `M${TANK.left} ${SURFACE} q20 -6 40 0`
+  for (let px = TANK.left + 40; px < TANK.right; px += 40) d += ' t40 0'
+  return d
+})()
+
+// [id, x, y, r] - all SimpleRoundGauge (2026-10-01); the detailed
+// PrecisionRoundGauge stays in the core's visual elements library for
+// later (core AGENTS.md section 86).
+const GAUGES = [
+  ['temp', 190, 380, 92],
+  ['salt', 450, 380, 92],
+  ['o2', 720, 380, 92],
+  ['ph', 1010, 380, 92],
+  ['flow', 315, 665, 64],
+  ['clogging', 495, 665, 64],
+  ['co2Days', 1020, 665, 64],
+  ['filterDays', 1330, 330, 60],
+]
+
+const TAP_X = 1250
+const TAP_Y = 45
+
+const BOTTLES = ['bottle1', 'bottle2', 'bottle3', 'bottle4', 'bottle5']
+
+const AquariumInfoPanel = ({ elements }) => {
+  const gradId = useId()
+  const el = Object.fromEntries(elements.map((e) => [e.id, e]))
+  const st = (id) => el[id]?.state ?? 'absent'
+  const tube = (id) => line(STATE_COLORS[st(id)])
+
+  return (
+    <svg viewBox={`0 0 ${W} ${H}`} style={{ width: '100%', height: 'auto', display: 'block', fontFamily: 'inherit' }}>
+      <style>{`
+        .aq-flip { transform-box: fill-box; transform-origin: center; animation: aq-flip 2s steps(1, end) infinite; }
+        .aq-flip-axis { animation: aq-flip 2s steps(1, end) infinite; }
+        @keyframes aq-flip { 0% { transform: scaleX(1); } 50% { transform: scaleX(-1); } 100% { transform: scaleX(1); } }
+      `}</style>
+      <defs>
+        <linearGradient id={gradId} x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0" stopColor="#e6f3fc" />
+          <stop offset="1" stopColor="#b7daf1" />
+        </linearGradient>
+      </defs>
+
+      {/* Water + glass */}
+      <rect x={TANK.left} y={SURFACE} width={TANK.right - TANK.left} height={TANK.bottom - SURFACE} fill={`url(#${gradId})`} />
+      <path d={surfacePath} fill="none" stroke="#8ec5ea" strokeWidth={2} />
+      <path
+        d={`M${TANK.left} 30 V${TANK.bottom} H${TANK.right} V30`}
+        fill="none"
+        stroke="#4a90d9"
+        strokeWidth={10}
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+
+      {/* Above the water */}
+      <Weather x={110} y={55} state={st('weather')} thunder={el.weather?.thunder} />
+      <Lamp x={560} y={70} state={st('lamp')} powerW={el.lamp?.value} maxW={el.lamp?.limits?.max} />
+      <Tap x={TAP_X} y={TAP_Y} state={st('tap')} />
+      {/* Refill line: filter -> tap, as thick as the tap's own inlet and
+          painted like the tap (solid, scales with the scene), rounded bends. */}
+      <path
+        d={`M${TAP_X + TAP_INLET.x - 4} ${TAP_Y + TAP_INLET.y} H1460 A30 30 0 0 1 1490 ${TAP_Y + TAP_INLET.y + 30} V405 A30 30 0 0 1 1460 435 H1418`}
+        fill="none"
+        stroke={STATE_COLORS[st('tap')]}
+        strokeWidth={TAP_INLET.height}
+      />
+
+      {/* Gas lines and bubbles (under the gauges) */}
+      <path d="M640 850 H590 V762" {...tube('airPump')} />
+      <path d="M896 855 H865 V762" {...tube('co2')} />
+      <Bubbles cx={590} bottom={750} top={SURFACE + 20} state={st('airPump')} />
+      <Bubbles cx={865} bottom={750} top={SURFACE + 20} state={st('co2')} variant={1} />
+
+      {GAUGES.map(([id, x, y, r]) =>
+        el[id] ? (
+          <SimpleRoundGauge
+            key={id}
+            x={x}
+            y={y}
+            r={r}
+            value={el[id].value}
+            limits={el[id].limits}
+            label={el[id].label}
+            unit={el[id].unit}
+            decimals={el[id].decimals}
+            state={el[id].state}
+          />
+        ) : null,
+      )}
+
+      {/* Equipment */}
+      <Filter x={1240} y={420} state={st('filter')} />
+      <Heater x={95} y={785} state={st('heater')} />
+      <Pump x={215} y={800} state={st('pump')} />
+      <CanisterFilter x={440} y={790} state={st('strainer')} />
+      <AirPump x={640} y={810} state={st('airPump')} />
+      <Co2Cylinder x={890} y={805} state={st('co2')} />
+
+      {BOTTLES.map((id, i) => {
+        const bx = 1200 + i * 70
+        return el[id] ? (
+          <g key={id}>
+            <title>{el[id].name}</title>
+            <DosingPump x={bx + 1} y={695} state={st(id)} />
+            <path d={`M${bx + 23} 739 V780`} {...tube(id)} />
+            <Bottle x={bx - 6} y={780} present={el[id].bottle !== false} level={el[id].value} limits={el[id].limits} />
+          </g>
+        ) : null
+      })}
+    </svg>
+  )
+}
+
+export default AquariumInfoPanel
