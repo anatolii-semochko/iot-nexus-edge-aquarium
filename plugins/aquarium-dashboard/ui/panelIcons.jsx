@@ -1,9 +1,9 @@
 import React, { useId } from 'react'
-import { BUBBLE_COLOR, INK, LIGHTNING_COLOR, STATE_COLORS, STROKE_THIN, ZONE_COLORS, line, solidColor } from './panelTheme'
+import { BUBBLE_COLOR, INK, STATE_COLORS, STROKE_THIN, ZONE_COLORS, line } from './panelTheme'
 import tapBodyUrl from './tap-body.png?inline'
 import tapWaterUrl from './tap-water.png?inline'
-import co2BodyUrl from './co2-body.png?inline'
-import co2LabelUrl from './co2-label.png?inline'
+import co2Url from './co2-cylinder.png?inline'
+import cloudUrl from './weather-cloud.png?inline'
 import { zoneAt } from 'src/components/indicators/PrecisionRoundGauge'
 
 // Aquarium info panel elements (AGENTS_TO_DO.md 2026-09-29) - own vector
@@ -28,39 +28,125 @@ const Flip = ({ on, axisX, children }) => {
   )
 }
 
+// Recolors a raster element by state (SVG filter): 'grey' (desaturated),
+// 'absent' (pale grey), 'error' (red-tinted). Put it in <defs> and apply
+// `filter={url(#id)}` only when a look is set - natural colors otherwise.
+const StateLook = ({ id, look }) => (
+  <filter id={id} colorInterpolationFilters="sRGB">
+    <feColorMatrix type="saturate" values="0" result="grey" />
+    {look === 'absent' && (
+      <feComponentTransfer>
+        <feFuncR type="linear" slope={0.3} intercept={0.68} />
+        <feFuncG type="linear" slope={0.3} intercept={0.7} />
+        <feFuncB type="linear" slope={0.3} intercept={0.73} />
+      </feComponentTransfer>
+    )}
+    {look === 'error' && (
+      <>
+        <feComponentTransfer in="grey" result="light">
+          <feFuncR type="linear" slope={0.55} intercept={0.45} />
+          <feFuncG type="linear" slope={0.55} intercept={0.45} />
+          <feFuncB type="linear" slope={0.55} intercept={0.45} />
+        </feComponentTransfer>
+        <feFlood floodColor="#e55353" result="red" />
+        <feBlend in="light" in2="red" mode="multiply" result="tinted" />
+        <feComposite in="tinted" in2="SourceAlpha" operator="in" />
+      </>
+    )}
+  </filter>
+)
+
+// Weather (2026-10-03): the cloud is the user's images/cloud-thunder.jpg
+// (background, drops and bolt removed - weather-cloud.png), stretched
+// ~15 % wider; rain drops and the bolt are drawn here, placed under the
+// cloud like in images/rain-thunder.png (the bolt's top tucked under the
+// cloud; the two rows of drops swap places every 0.5 s while it rains,
+// the bolt lies on top of them). Cloud colors: natural while raining (state active), grey when
+// not (inactive), pale grey when not added, red-tinted on error. Drops
+// only while raining; the bolt only in thunder mode. Local size 300 x 170
+// (the bolt's tip at y 170).
+const CLOUD = { w: 300, h: 115 } // 1271 x 559 source, stretched 1.15 in width
+// Two even rows of drops, step 40, offset half a step from each other.
+// While it rains the rows swap places every 0.5 s (`.aq-rain-a/-b` in
+// AquariumInfoPanel.jsx move them by RAIN_ROW_GAP), so at each level the
+// drops alternate between two positions - all slanted the same way, unlike
+// a mirror flip, which reversed the slant and read as changing wind.
+const RAIN_ROW_GAP = 23
+// Top row at 118: the drops sit vertically centered between the cloud's
+// lower edge and the water surface (2026-10-03; were 10 lower).
+const RAIN_TOP = 118
+const RAIN_ROWS = [
+  { y: RAIN_TOP, xs: [40, 80, 120, 160, 200, 240, 280], className: 'aq-rain-a' },
+  { y: RAIN_TOP + RAIN_ROW_GAP, xs: [20, 60, 100, 140, 180, 220, 260], className: 'aq-rain-b' },
+]
+const Drop = ({ x, y }) => (
+  <g transform={`translate(${x} ${y}) rotate(18)`}>
+    <path d="M0 -11 C-3 -5 -7 0 -7 4 A7 7 0 0 0 7 4 C7 0 3 -5 0 -11 Z" fill="#1f9ad6" />
+    <path d="M-3 3 A4 4 0 0 0 1 7" fill="none" stroke="#9fdcf7" strokeWidth={1.6} strokeLinecap="round" />
+  </g>
+)
 export const Weather = ({ x, y, state, thunder }) => {
-  const c = colorOf(state)
-  const raining = state === 'active' || state === 'error'
+  const filterId = useId()
+  const raining = state === 'active'
+  const look = state === 'absent' ? 'absent' : state === 'error' ? 'error' : raining ? null : 'grey'
   return (
     <g transform={`translate(${x} ${y})`}>
       <title>Weather</title>
-      <path d="M50 110 A32 32 0 0 1 44 47 A50 50 0 0 1 135 25 A40 40 0 0 1 205 50 A30 30 0 0 1 222 110 Z" {...line(c)} />
+      <defs>
+        <StateLook id={filterId} look={look} />
+      </defs>
       {raining &&
-        [80, 118, 156, 194].map((dx) => (
-          <path
-            key={dx}
-            d={`M${dx} 124 C${dx - 7} 134 ${dx - 7} 143 ${dx} 143 C${dx + 7} 143 ${dx + 7} 134 ${dx} 124 Z`}
-            {...line(c, { fill: c })}
-          />
+        RAIN_ROWS.map((row) => (
+          <g key={row.y} className={row.className}>
+            {row.xs.map((dx) => (
+              <Drop key={dx} x={dx} y={row.y} />
+            ))}
+          </g>
         ))}
       {thunder && (
-        <polygon
-          points="133,30 103,82 126,82 109,130 163,66 138,66 157,30"
-          {...line(LIGHTNING_COLOR, { fill: LIGHTNING_COLOR })}
-        />
+        <g>
+          <polygon points="138,96 172,96 158,122 180,122 128,170 145,134 124,134" fill="#f5a623" />
+          <polygon points="138,96 155,96 141,122 160,122 128,170 145,134 124,134" fill="#f8e45c" />
+        </g>
       )}
+      <image
+        href={cloudUrl}
+        width={CLOUD.w}
+        height={CLOUD.h}
+        preserveAspectRatio="none"
+        filter={look ? `url(#${filterId})` : undefined}
+      />
     </g>
   )
 }
 
-// T8 tube; the fill bar shows power as a share of `maxW`.
+// T8 tube drawn naturally (2026-10-02): glass tube with a contrasting
+// light-blue glass outline, aluminium end caps,
+// copper pins. The green fill bar inside shows power as a share of `maxW`
+// (today's maximum); the text gives both "W" and that share in %. Natural
+// look active and inactive, light greys when not added, reds on error.
+const LAMP_PALETTES = {
+  natural: { glass: '#eaf4fa', glassEdge: '#6dbdf9', alu: '#c4c9cf', aluDark: '#8d949c', aluLight: '#eceef1', copper: '#c87533', ray: '#f6c445' },
+  absent: { glass: '#f3f6f8', glassEdge: '#d5dbe1', alu: '#e3e7ec', aluDark: '#cfd5dc', aluLight: '#f6f8fa', copper: '#d5dbe1', ray: '#dde2e7' },
+  error: { glass: '#fbe6e6', glassEdge: '#e58e8e', alu: '#f0b3b3', aluDark: '#d65a5a', aluLight: '#fbe3e3', copper: '#c43c3c', ray: '#e58e8e' },
+}
+const LampEnd = ({ x, flip, p }) => (
+  <g transform={flip ? `translate(${x} 0) scale(-1 1)` : `translate(${x} 0)`}>
+    <rect x={-14} y={33} width={15} height={5} rx={2} fill={p.copper} />
+    <rect x={-14} y={46} width={15} height={5} rx={2} fill={p.copper} />
+    <rect x={0} y={24} width={24} height={36} rx={4} fill={p.alu} />
+    <rect x={0} y={24} width={24} height={7} rx={3} fill={p.aluLight} />
+    <rect x={7} y={24} width={3} height={36} fill={p.aluDark} opacity={0.6} />
+    <rect x={15} y={24} width={3} height={36} fill={p.aluDark} opacity={0.6} />
+  </g>
+)
 export const Lamp = ({ x, y, state, powerW, maxW }) => {
-  const c = colorOf(state)
-  const thin = (color) => line(color, { strokeWidth: STROKE_THIN })
+  const p = LAMP_PALETTES[state === 'absent' ? 'absent' : state === 'error' ? 'error' : 'natural']
   const clipId = useId()
   const on = state === 'active' || state === 'error'
-  const pct = on && maxW > 0 ? Math.min(1, Math.max(0, (powerW ?? 0) / maxW)) : 0
+  const share = on && maxW > 0 ? Math.min(1, Math.max(0, (powerW ?? 0) / maxW)) : 0
   const fill = state === 'error' ? ZONE_COLORS.red : STATE_COLORS.active
+  const label = on ? `${(powerW ?? 0).toFixed(1)}W${maxW > 0 ? `  ${Math.round(share * 100)}%` : ''}` : 'OFF'
   return (
     <g transform={`translate(${x} ${y})`}>
       <title>Light</title>
@@ -69,19 +155,28 @@ export const Lamp = ({ x, y, state, powerW, maxW }) => {
           <rect x={40} y={20} width={400} height={44} rx={22} />
         </clipPath>
       </defs>
-      {pct > 0 && <rect x={40} y={20} width={400 * pct} height={44} fill={fill} opacity={0.85} clipPath={`url(#${clipId})`} />}
-      <rect x={40} y={20} width={400} height={44} rx={22} {...thin(c)} />
-      <rect x={20} y={27} width={20} height={30} rx={4} {...thin(c)} />
-      <rect x={440} y={27} width={20} height={30} rx={4} {...thin(c)} />
-      <path d="M8 35 H20 M8 49 H20 M460 35 H472 M460 49 H472" {...thin(c)} />
+      <LampEnd x={18} p={p} />
+      <LampEnd x={462} flip p={p} />
+      <rect x={40} y={20} width={400} height={44} rx={22} fill={p.glass} opacity={0.9} />
+      {share > 0 && <rect x={40} y={20} width={400 * share} height={44} fill={fill} opacity={0.85} clipPath={`url(#${clipId})`} />}
+      <rect x={40} y={20} width={400} height={44} rx={22} fill="none" stroke={p.glassEdge} strokeWidth={2.5} />
       {state !== 'absent' && (
-        <text x={240} y={50} textAnchor="middle" fontSize={20} fontWeight={700} fill={INK}>
-          {on ? `${(powerW ?? 0).toFixed(1)}W` : 'OFF'}
+        // Values as large as the 44-unit tube allows; OFF stays small.
+        <text
+          x={240}
+          y={on ? 54 : 50}
+          textAnchor="middle"
+          fontSize={on ? 34 : 20}
+          fontWeight={700}
+          fill={INK}
+          style={{ whiteSpace: 'pre', fontVariantNumeric: 'tabular-nums' }}
+        >
+          {label}
         </text>
       )}
       {on &&
         [-3, -2, -1, 0, 1, 2, 3].map((i) => (
-          <line key={i} x1={240 + i * 52} y1={84} x2={240 + i * 72} y2={126} {...thin(c)} />
+          <line key={i} x1={240 + i * 52} y1={84} x2={240 + i * 72} y2={126} {...line(p.ray, { strokeWidth: STROKE_THIN })} />
         ))}
     </g>
   )
@@ -136,61 +231,10 @@ export const Filter = ({ x, y, state }) => {
   )
 }
 
-// Wall boiler shape (after heater.png): domed top and bottom, a dial,
-// a short collar below - no pipes, they read as legs.
-export const Heater = ({ x, y, state }) => {
-  const c = colorOf(state)
-  return (
-    <g transform={`translate(${x} ${y})`}>
-      <title>Heater</title>
-      <path d="M8 26 Q8 6 46 6 Q84 6 84 26 V116 Q84 134 46 134 Q8 134 8 116 Z" {...line(c)} />
-      <path d="M8 34 Q46 44 84 34 M8 110 Q46 120 84 110" {...line(c)} />
-      <circle cx={46} cy={70} r={17} {...line(c)} />
-      <circle cx={46} cy={70} r={10} {...line(c)} />
-      <path d="M46 70 L52 64" {...line(c)} />
-      <path d="M30 134 V142 H62 V134" {...line(c)} />
-    </g>
-  )
-}
-
-// Circulation pump: volute + motor.
-export const Pump = ({ x, y, state }) => {
-  const c = colorOf(state)
-  return (
-    <g transform={`translate(${x} ${y})`}>
-      <title>Pump</title>
-      <circle cx={50} cy={76} r={30} {...line(c)} />
-      <circle cx={50} cy={76} r={10} {...line(c)} />
-      <path d="M42 47 V8 M58 47 V8 M36 8 H64 M20 68 H4 M20 84 H4 M4 68 V84" {...line(c)} />
-      <rect x={80} y={62} width={10} height={28} rx={2} {...line(c)} />
-      <rect x={90} y={40} width={92} height={70} rx={10} {...line(c)} />
-      <path d="M106 58 H166 M106 75 H166 M106 92 H166" {...line(c)} />
-    </g>
-  )
-}
-
-// External canister bio-filter: pump head with in/out hose connectors,
-// side latches, a body with stacked media baskets.
-export const CanisterFilter = ({ x, y, state }) => {
-  const c = colorOf(state)
-  return (
-    <g transform={`translate(${x} ${y})`}>
-      <title>Bio-filter</title>
-      <path d="M36 12 V-6 M28 -6 H44 M76 12 V-6 M68 -6 H84" {...line(c)} />
-      <path d="M20 26 Q20 12 56 12 Q92 12 92 26" {...line(c)} />
-      <rect x={10} y={26} width={92} height={20} rx={6} {...line(c)} />
-      <rect x={14} y={46} width={84} height={86} rx={8} {...line(c)} />
-      <path d="M14 75 H98 M14 104 H98" {...line(c)} />
-      <rect x={0} y={40} width={10} height={22} rx={3} {...line(c)} />
-      <rect x={102} y={40} width={10} height={22} rx={3} {...line(c)} />
-    </g>
-  )
-}
-
 // Aquarium air compressor - flat, partly simplified illustration after
 // the user's images/air-compressor.png (2026-10-01): finned aluminium
-// block, black motor, handle, silver dome with a brass outlet; mirrored (outlet on the left, towards the bubble column),
-// stickers left out. Natural colors active and inactive (the bubbles show
+// block, black motor, handle, silver dome with a brass outlet; mirrored
+// (outlet on the left, towards the bubble column), stickers left out. Natural colors active and inactive (the bubbles show
 // it is running), the same shape in light greys when not added, in reds
 // on error. Local size ~186 x 104; the brass outlet's tip is at (16, 59).
 const COMPRESSOR_PALETTES = {
@@ -234,25 +278,24 @@ export const AirPump = ({ x, y, state }) => {
   )
 }
 
-// CO2 cylinder - the user's own images/co2.png, cropped and split like
-// the tap: co2-body.png (white mask of the black cylinder + lettering,
-// painted with `solidColor(state)`) over co2-label.png (the white label
-// patch, kept white). Local size: height 100, width by the image aspect;
+// CO2 cylinder - the user's own images/co2.png (2026-10-03 version: dark
+// grey body, black outline, white lettering), background removed and
+// cropped (co2-cylinder.png, 417 x 142). Natural colors active and
+// inactive (the bubbles show it is running), pale grey when not added,
+// red-tinted on error. Local size: height 100, width by the image aspect;
 // the valve outlet sits on the left edge at mid height.
-const CO2_IMAGE = { w: 886, h: 342 }
+const CO2_IMAGE = { w: 417, h: 142 }
 export const CO2_SIZE = { w: (100 * CO2_IMAGE.w) / CO2_IMAGE.h, h: 100 }
 export const Co2Cylinder = ({ x, y, state }) => {
-  const maskId = useId()
+  const filterId = useId()
+  const look = state === 'absent' ? 'absent' : state === 'error' ? 'error' : null
   return (
     <g transform={`translate(${x} ${y})`}>
       <title>CO2</title>
       <defs>
-        <mask id={maskId} maskUnits="userSpaceOnUse" x={0} y={0} width={CO2_SIZE.w} height={CO2_SIZE.h}>
-          <image href={co2BodyUrl} width={CO2_SIZE.w} height={CO2_SIZE.h} />
-        </mask>
+        <StateLook id={filterId} look={look} />
       </defs>
-      <image href={co2LabelUrl} width={CO2_SIZE.w} height={CO2_SIZE.h} />
-      <rect width={CO2_SIZE.w} height={CO2_SIZE.h} fill={solidColor(state)} mask={`url(#${maskId})`} />
+      <image href={co2Url} width={CO2_SIZE.w} height={CO2_SIZE.h} filter={look ? `url(#${filterId})` : undefined} />
     </g>
   )
 }
@@ -333,16 +376,23 @@ const BUBBLES_B = bubbleLayout(19, 34)
 // Gas bubbles rising from `bottom` to `top` around `cx` (the tube's
 // outlet); only while the supply is active - none when off, not added or
 // in error (a faulty compressor/cylinder delivers no gas) -, mirrored
-// around the tube's axis. Blue, 2 px lines.
+// around the tube's axis. Natural look: soft silvery-blue 1.33 px outline,
+// faint white fill, a highlight on the larger ones.
 export const Bubbles = ({ cx, bottom, top, state, variant = 0 }) => {
   if (state !== 'active') return null
   const c = BUBBLE_COLOR
   const layout = variant ? BUBBLES_B : BUBBLES_A
   return (
     <Flip on axisX={cx}>
-      {layout.map((b, i) => (
-        <circle key={i} cx={cx + b.dx} cy={bottom - b.t * (bottom - top)} r={b.r} {...line(c, { strokeWidth: 2 })} />
-      ))}
+      {layout.map((b, i) => {
+        const cy = bottom - b.t * (bottom - top)
+        return (
+          <g key={i}>
+            <circle cx={cx + b.dx} cy={cy} r={b.r} fill="#fff" fillOpacity={0.25} stroke={c} strokeWidth={1.33} vectorEffect="non-scaling-stroke" />
+            {b.r > 4 && <circle cx={cx + b.dx - b.r * 0.38} cy={cy - b.r * 0.38} r={b.r * 0.22} fill="#fff" opacity={0.9} />}
+          </g>
+        )
+      })}
     </Flip>
   )
 }

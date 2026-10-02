@@ -71,7 +71,9 @@ const SimpleRoundGauge = ({ x, y, r, value, limits, label, unit, decimals = 1, s
   const zone = hasValue ? zoneAt(value, limits) : 'green'
   const muted = state === 'absent' || state === 'inactive' ? STATE_COLORS[state] : null
   const isError = state === 'error' || (state === 'active' && zone === 'red')
-  const rimColor = isError ? ZONE_COLORS.red : state === 'active' && zone === 'yellow' ? ZONE_COLORS.yellow : muted ?? INK
+  // Rim shows the reading's zone: green in range, yellow / red out of it
+  // (2026-10-03 - was black in range); muted grey when inactive / absent.
+  const rimColor = isError ? ZONE_COLORS.red : muted ?? ZONE_COLORS[zone]
   const textColor = isError ? ZONE_COLORS.red : muted ?? INK
 
   const band = r * BAND_MID

@@ -34,6 +34,7 @@ export const DEMO_ELEMENTS = [
   { id: 'strainer', kind: 'device', name: 'Bio-filter', state: 'active' },
   { id: 'airPump', kind: 'device', name: 'Air pump (O2)', state: 'active' },
   { id: 'co2', kind: 'device', name: 'CO2 supply', state: 'active' },
+  { id: 'uv', kind: 'device', name: 'UV sterilizer', state: 'active' },
 
   ...[
     ['bottle1', 'Fertilizer 1', 'active', 72, true],

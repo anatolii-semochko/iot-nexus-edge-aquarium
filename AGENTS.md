@@ -5882,7 +5882,21 @@ and the "Element states" table under the panel edits them in memory
   images - several of those are watermarked stock), one line style:
   `panelTheme.line()` = same stroke width for every equipment contour
   (`STROKE` 4.5; the lamp, bottles and bubbles use `STROKE_THIN` 3;
-  `vector-effect: non-scaling-stroke`). Exception: the refill tap is the
+  `vector-effect: non-scaling-stroke`). Weather (2026-10-03): the cloud is
+  the user's `images/cloud-thunder.jpg` cut out (`weather-cloud.png`:
+  background flood-filled from the border, the bolt's yellow and the drop
+  pieces removed, largest piece kept, every color lightened 18 % towards
+  white), stretched 1.15 in width; drops and
+  a two-tone bolt are drawn as vectors under it like `rain-thunder.png`
+  (bolt top tucked under the cloud). Cloud natural while raining, grey
+  when not, pale grey not added, red-tinted on error (SVG filters);
+  drops (two even rows of 7, offset half a step from each other, swapping
+  places every 0.5 s - `.aq-rain-a/-b`, vertical moves only, so all
+  drops keep the same slant; a mirror flip was tried and read as wind
+  changing direction) only while raining, the bolt on top of them; bolt only in thunder mode; the
+  cloud is centered on the lamp's level and the bolt's tip dips into the
+  water. Exception: the
+  refill tap is the
   user's own `images/tap.png`, split into `tap-body.png` (white mask of
   the tap above the nozzle, painted in the state color through an SVG
   `<mask>` so its highlights stay lighter) and `tap-water.png` (stream
@@ -5891,14 +5905,14 @@ and the "Element states" table under the panel edits them in memory
   sideways); imported `?inline`. The refill pipe filter -> tap is a
   solid stroke as thick as the tap inlet (20 units, measured), in the
   tap's state color, rounded bends.
-  The CO2 cylinder is likewise the user's `images/co2.png` (2026-10-01),
-  cropped to 886x342 and split into `co2-body.png` (mask of the black
-  cylinder + lettering) and `co2-label.png` (the white label patch, kept
-  white; the outside background found by flood fill from the image
-  border, grown 2 px so the rim has no white fringe). It and its gas
-  line use `solidColor(state)` (`panelTheme.js`): black for both active
-  and inactive (the bubbles show it is running), light grey not added,
-  red on error.
+  The CO2 cylinder is the user's `images/co2.png` (2026-10-03 version:
+  dark grey body, black outline, white lettering), background removed by
+  flood fill from the border and cropped (`co2-cylinder.png`); natural
+  colors active and inactive (the bubbles show it is running), pale grey
+  when not added, red-tinted on error - the same `StateLook` SVG filter
+  the weather cloud uses. Its gas line uses `solidColor(state)`
+  (`panelTheme.js`): black active/inactive, light grey not added, red
+  on error.
   The air compressor (2026-10-01) is a flat, partly simplified vector
   illustration after the user's `images/air-compressor.png` (a low-res
   product photo with stickers - redrawn, not traced): finned aluminium
@@ -5909,14 +5923,38 @@ and the "Element states" table under the panel edits them in memory
   air line runs up to the brass outlet in `solidColor(state,
   O2_LINE_COLOR)` - dark blue `#1a3a8f` (the usual O2 color, as visible
   on the water as the black CO2 line), grey not added, red on error. Every element takes a `state`:
+- `panelEquipment.jsx` (2026-10-02) - more flat illustrations in the
+  compressor's style, after the user's reference images (redrawn, not
+  traced); natural colors active/inactive, light greys not added, reds
+  on error: `BioFilter` (lid + three equal media sections: bio rings,
+  uniform larger pellets in two staggered rows, blue sponge - textures
+  drawn as deterministic dots and small shapes), `WaterPump` (housing in `housingColor` = the flow
+  gauge's current zone color, set by the panel, drawn as a horizontal
+  cylinder - vertical light/shadow gradient + a domed right end like a
+  tank's - so the stator reads as round; a horizontal ribbed inlet pipe
+  like the outlet on top (`INLET`, proportions measured from the user's
+  own version images/water-pump-new.png; replaced the earlier cone);
+  the whole pump red on error), `SpiralHeater` (grey coil when idle;
+  while active glowing orange with a wide blurred heat halo and one
+  small wavy ray per side), `UvSterilizer`
+  (upright, 44 x 200; usually passive, so while active it must catch the
+  eye: strong cyan glow equal on both sides, flickering hard - instant
+  bright/dim switch, no fade, 0.25 s cycle - `.aq-flicker`; placed between the compressor and the O2 gauge until
+  the final layout). The old contour Heater / Pump /
+  CanisterFilter were removed.
   `absent` light grey (not added / not configured), `inactive` dark
   grey, `active` green, `error` red (`STATE_COLORS`). Specials: cloud
   always shown, green + rain drops when raining; lightning a separate
   single-color layer shown only when `thunder`; lamp fill bar = power /
-  `limits.max`; tap water a separate layer (grey outline off, blue and
+  `limits.max` = today's maximum, text "W  %" (2026-10-02: drawn
+  naturally - glass tube with a contrasting light-blue glass outline
+  (`#6dbdf9`, 2.5) and no highlight, aluminium end caps, copper
+  pins; warm-yellow rays; value text 34 - as large as the tube allows,
+  OFF stays 20); tap water a separate layer (grey outline off, blue and
   mirrored every 0.4 s on - `.aq-flip-axis`); O2/CO2 bubbles hidden when
-  off, not added or in error (no gas delivered), while supplied blue
-  (`BUBBLE_COLOR`, 2 px lines),
+  off, not added or in error (no gas delivered), while supplied drawn
+  naturally (`BUBBLE_COLOR` silvery blue 1.33 px outline, faint white
+  fill, a highlight on the larger ones),
   mirrored every 0.4 s around the tube's axis, the lowest bubble
   centered on the outlet; fertilizer bottles fill by
   level; a bottle is only present or not (`bottle` flag) - when present
@@ -5933,7 +5971,8 @@ and the "Element states" table under the panel edits them in memory
   below the horizontal on each side, 208.6 in total; the needle uses the
   same sweep and reaches two thirds into the band), big bold value, name
   under it sized to its length. `limits { min, max, errLow, warnLow,
-  warnHigh, errHigh }` (nulls allowed); rim turns yellow/red and the
-  value red in that zone; muted grey when inactive/absent. The earlier
+  warnHigh, errHigh }` (nulls allowed); the rim shows the reading's zone -
+  green in range, yellow / red out of it (2026-10-03, was black in range) -
+  and the value turns red in the red zone; muted grey when inactive/absent. The earlier
   detailed gauge (40 fine ticks) is the core's `PrecisionRoundGauge`
   (core AGENTS.md section 86), kept for later; `zoneAt` comes from it.

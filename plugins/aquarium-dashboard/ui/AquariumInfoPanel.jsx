@@ -1,22 +1,21 @@
 import React, { useId } from 'react'
 import SimpleRoundGauge from './SimpleRoundGauge'
+import { zoneAt } from 'src/components/indicators/PrecisionRoundGauge'
+import { BioFilter, SpiralHeater, UvSterilizer, WaterPump } from './panelEquipment'
 import {
   AIR_COMPRESSOR_OUTLET,
   AirPump,
   Bottle,
   Bubbles,
-  CanisterFilter,
   Co2Cylinder,
   DosingPump,
   Filter,
-  Heater,
   Lamp,
-  Pump,
   TAP_INLET,
   Tap,
   Weather,
 } from './panelIcons'
-import { O2_LINE_COLOR, STATE_COLORS, line, solidColor } from './panelTheme'
+import { O2_LINE_COLOR, STATE_COLORS, ZONE_COLORS, line, solidColor } from './panelTheme'
 
 // Aquarium info panel (AGENTS_TO_DO.md 2026-09-29) - one scalable SVG
 // scene: the tank with its water, and every device/sensor drawn in place.
@@ -62,12 +61,23 @@ const AquariumInfoPanel = ({ elements }) => {
   const el = Object.fromEntries(elements.map((e) => [e.id, e]))
   const st = (id) => el[id]?.state ?? 'absent'
   const tube = (id) => line(STATE_COLORS[st(id)])
+  // Pump housing follows the flow gauge's current zone (green / yellow /
+  // red); the reference image's red when there is no flow reading.
+  const flow = el.flow
+  const pumpHousing =
+    flow && flow.state !== 'absent' && flow.value != null ? ZONE_COLORS[zoneAt(flow.value, flow.limits)] : '#d7263d'
 
   return (
     <svg viewBox={`0 0 ${W} ${H}`} style={{ width: '100%', height: 'auto', display: 'block', fontFamily: 'inherit' }}>
       <style>{`
         .aq-flip { transform-box: fill-box; transform-origin: center; animation: aq-flip 0.8s steps(1, end) infinite; }
         .aq-flip-axis { animation: aq-flip 0.8s steps(1, end) infinite; }
+        .aq-rain-a { animation: aq-rain-a 1s steps(1, end) infinite; }
+        .aq-rain-b { animation: aq-rain-b 1s steps(1, end) infinite; }
+        @keyframes aq-rain-a { 0% { transform: translateY(0); } 50% { transform: translateY(23px); } 100% { transform: translateY(0); } }
+        @keyframes aq-rain-b { 0% { transform: translateY(0); } 50% { transform: translateY(-23px); } 100% { transform: translateY(0); } }
+        .aq-flicker { animation: aq-flicker 0.25s steps(1, end) infinite; }
+        @keyframes aq-flicker { 0% { opacity: 1; } 50% { opacity: 0.3; } 100% { opacity: 1; } }
         @keyframes aq-flip { 0% { transform: scaleX(1); } 50% { transform: scaleX(-1); } 100% { transform: scaleX(1); } }
       `}</style>
       <defs>
@@ -84,13 +94,15 @@ const AquariumInfoPanel = ({ elements }) => {
         d={`M${TANK.left} 30 V${TANK.bottom} H${TANK.right} V30`}
         fill="none"
         stroke="#4a90d9"
-        strokeWidth={10}
+        strokeWidth={16}
         strokeLinecap="round"
         strokeLinejoin="round"
       />
 
       {/* Above the water */}
-      <Weather x={110} y={55} state={st('weather')} thunder={el.weather?.thunder} />
+      {/* Cloud centered on the lamp's level (y ~112); the bolt's tip (local
+          y 170) dips ~10 below the surface. */}
+      <Weather x={95} y={55} state={st('weather')} thunder={el.weather?.thunder} />
       <Lamp x={560} y={70} state={st('lamp')} powerW={el.lamp?.value} maxW={el.lamp?.limits?.max} />
       <Tap x={TAP_X} y={TAP_Y} state={st('tap')} />
       {/* Refill line: filter -> tap, as thick as the tap's own inlet and
@@ -127,9 +139,12 @@ const AquariumInfoPanel = ({ elements }) => {
 
       {/* Equipment */}
       <Filter x={1240} y={420} state={st('filter')} />
-      <Heater x={95} y={785} state={st('heater')} />
-      <Pump x={215} y={800} state={st('pump')} />
-      <CanisterFilter x={440} y={790} state={st('strainer')} />
+      <SpiralHeater x={105} y={780} state={st('heater')} />
+      <WaterPump x={210} y={812} state={st('pump')} housingColor={pumpHousing} />
+      <BioFilter x={438} y={806} state={st('strainer')} />
+      {/* Temporary spot between the compressor and the O2 gauge, until the
+          final layout. */}
+      <UvSterilizer x={700} y={515} state={st('uv')} />
       <AirPump x={AIR_PUMP_X} y={850 - AIR_COMPRESSOR_OUTLET.y} state={st('airPump')} />
       <Co2Cylinder x={890} y={805} state={st('co2')} />
 

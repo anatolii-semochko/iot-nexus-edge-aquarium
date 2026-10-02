@@ -1,0 +1,299 @@
+import React, { useId } from 'react'
+
+// Equipment drawn in the air compressor's style (AGENTS_TO_DO.md
+// 2026-10-02): flat, partly simplified illustrations after the user's
+// reference images (images/bio-filter.png, water-pump.png, spiral
+// heater.png, uv-lamp.png + uv-lamp-glow.png) - redrawn, not traced.
+// Natural colors when active or inactive, the same shapes in light greys
+// when not added, in reds on error. Each takes scene `x`/`y` of its own
+// top-left corner.
+
+const variantOf = (state) => (state === 'absent' ? 'absent' : state === 'error' ? 'error' : 'natural')
+
+// Deterministic pseudo-random sequence (same drawing every render).
+const sequence = (seed) => {
+  let s = seed
+  return () => {
+    s = (s * 16807) % 2147483647
+    return s / 2147483647
+  }
+}
+
+const blurFilter = (id, std) => (
+  <filter id={id} x="-60%" y="-60%" width="220%" height="220%">
+    <feGaussianBlur stdDeviation={std} />
+  </filter>
+)
+
+// --- Bio-filter ------------------------------------------------------------
+// External canister filter after bio-filter.png, lower than the original:
+// lid on top, three equal media sections - bio rings (top), uniform pellets
+// (middle), blue sponge (bottom). Local size 120 x 128.
+
+const BIO_PALETTES = {
+  natural: {
+    lid: '#8d949c', lidLight: '#c3c8ce', lidDark: '#5f666e', frame: '#7d858e',
+    ringBg: '#f3ecdd', ring: '#e2d1ae', ringEdge: '#bfa978', ringHole: '#a99263',
+    stoneBg: '#6f6862', pellet: '#9b9187', pelletEdge: '#5e5852', pelletShine: '#c9c1b6',
+    sponge: '#2f7fe6', spongeDot: '#8fc0ff',
+  },
+  absent: {
+    lid: '#d5dbe1', lidLight: '#eef1f4', lidDark: '#c3cad3', frame: '#cfd5dc',
+    ringBg: '#f6f8fa', ring: '#e9edf1', ringEdge: '#d5dbe1', ringHole: '#cfd5dc',
+    stoneBg: '#d5dbe1', pellet: '#e3e7ec', pelletEdge: '#c9d0d8', pelletShine: '#f3f5f7',
+    sponge: '#dfe4e9', spongeDot: '#eef1f4',
+  },
+  error: {
+    lid: '#e57373', lidLight: '#f6c2c2', lidDark: '#c43c3c', frame: '#d65a5a',
+    ringBg: '#fbe6e6', ring: '#f4c4c4', ringEdge: '#e58e8e', ringHole: '#d97373',
+    stoneBg: '#c95454', pellet: '#e58e8e', pelletEdge: '#b84444', pelletShine: '#f6caca',
+    sponge: '#e55353', spongeDot: '#f8c8c8',
+  },
+}
+
+const SECTION = { x: 14, w: 92, h: 25, tops: [45, 72, 99] } // rings, stones, sponge
+
+const BIO_RINGS = (() => {
+  const out = []
+  for (let row = 0; row < 3; row++) {
+    for (let col = 0; col < 9; col++) {
+      out.push({ x: SECTION.x + 6 + col * 10 + (row % 2 ? 5 : 0), y: SECTION.tops[0] + 5 + row * 7.5 })
+    }
+  }
+  return out.filter((p) => p.x < SECTION.x + SECTION.w - 3)
+})()
+// Middle layer (2026-10-02): uniform larger pellets in two staggered rows
+// instead of random basalt stones.
+const BIO_PELLETS = (() => {
+  const out = []
+  for (let row = 0; row < 2; row++) {
+    for (let col = 0; col < 9; col++) {
+      const x = SECTION.x + 6 + col * 11 + (row ? 5.5 : 0)
+      if (x < SECTION.x + SECTION.w - 2) out.push({ x, y: SECTION.tops[1] + 7 + row * 11 })
+    }
+  }
+  return out
+})()
+const SPONGE_DOTS = (() => {
+  const rnd = sequence(7)
+  return Array.from({ length: 70 }, () => ({
+    x: SECTION.x + 2 + rnd() * (SECTION.w - 4),
+    y: SECTION.tops[2] + 2 + rnd() * (SECTION.h - 4),
+  }))
+})()
+
+export const BioFilter = ({ x, y, state }) => {
+  const p = BIO_PALETTES[variantOf(state)]
+  const clipId = useId()
+  return (
+    <g transform={`translate(${x} ${y})`}>
+      <title>Bio-filter</title>
+      <defs>
+        <clipPath id={clipId}>
+          <rect x={SECTION.x} y={SECTION.tops[0]} width={SECTION.w} height={SECTION.tops[2] + SECTION.h - SECTION.tops[0]} />
+        </clipPath>
+      </defs>
+      {/* lid */}
+      <path d="M8 32 Q8 9 32 7 H88 Q112 9 112 32 Z" fill={p.lid} />
+      <path d="M22 14 Q24 11 34 10 H86 Q96 11 98 14 Z" fill={p.lidLight} />
+      <rect x={2} y={30} width={116} height={11} rx={3} fill={p.lidDark} />
+      {/* frame + media */}
+      <rect x={8} y={40} width={104} height={86} rx={3} fill={p.frame} />
+      <g clipPath={`url(#${clipId})`}>
+        <rect x={SECTION.x} y={SECTION.tops[0]} width={SECTION.w} height={SECTION.h} fill={p.ringBg} />
+        {BIO_RINGS.map((r, i) => (
+          <g key={i}>
+            <circle cx={r.x} cy={r.y} r={3.6} fill={p.ring} stroke={p.ringEdge} strokeWidth={0.8} />
+            <circle cx={r.x} cy={r.y} r={1.3} fill={p.ringHole} />
+          </g>
+        ))}
+        <rect x={SECTION.x} y={SECTION.tops[1]} width={SECTION.w} height={SECTION.h} fill={p.stoneBg} />
+        {BIO_PELLETS.map((b, i) => (
+          <g key={i}>
+            <circle cx={b.x} cy={b.y} r={5.4} fill={p.pellet} stroke={p.pelletEdge} strokeWidth={0.8} />
+            <circle cx={b.x - 1.8} cy={b.y - 1.8} r={1.5} fill={p.pelletShine} />
+          </g>
+        ))}
+        <rect x={SECTION.x} y={SECTION.tops[2]} width={SECTION.w} height={SECTION.h} fill={p.sponge} />
+        {SPONGE_DOTS.map((d, i) => (
+          <circle key={i} cx={d.x} cy={d.y} r={0.9} fill={p.spongeDot} />
+        ))}
+      </g>
+      <rect x={4} y={122} width={112} height={6} rx={2} fill={p.lidDark} />
+    </g>
+  )
+}
+
+// --- Water pump --------------------------------------------------------------
+// After water-pump.png (inlet as in the user's water-pump-new.png): black
+// ribbed inlet and outlet pipes, housing in
+// `housingColor` (the flow gauge's current zone color - set by the
+// panel), handle, base. Error: the whole pump red. Local size 190 x 120.
+
+const PUMP_PALETTES = {
+  natural: { dark: '#24272b', darkLight: '#4a4f56', shine: '#ffffff' },
+  absent: { dark: '#c3cad3', darkLight: '#dde2e7', shine: '#ffffff', housing: '#e3e7ec' },
+  error: { dark: '#b23a3a', darkLight: '#d46a6a', shine: '#ffffff', housing: '#e55353' },
+}
+
+// Inlet pipe and its two ribs (proportions measured from the user's
+// images/water-pump-new.png, ~1.95 px per unit).
+const INLET = { x: 0, y: 60, w: 40, h: 24, ribs: [10, 23.5], ribTop: 55, ribH: 34 }
+// Cylinder body with a domed right end (like a gas cylinder / tank).
+const HOUSING_PATH = 'M84 30 H166 C182 30 190 48 190 71 C190 94 182 112 166 112 H84 Z'
+
+export const WaterPump = ({ x, y, state, housingColor }) => {
+  const v = variantOf(state)
+  const p = PUMP_PALETTES[v]
+  const housing = v === 'natural' ? housingColor : p.housing
+  const shadeId = useId()
+  return (
+    <g transform={`translate(${x} ${y})`}>
+      <title>Pump</title>
+      {/* base */}
+      <rect x={58} y={110} width={132} height={9} rx={3} fill={p.dark} />
+      {/* outlet pipe with ribs */}
+      <rect x={47} y={4} width={22} height={40} rx={3} fill={p.dark} />
+      <rect x={43} y={12} width={30} height={6} rx={2} fill={p.dark} />
+      <rect x={43} y={24} width={30} height={6} rx={2} fill={p.dark} />
+      <rect x={51} y={4} width={4} height={36} rx={2} fill={p.darkLight} />
+      {/* pump chamber */}
+      <rect x={38} y={36} width={46} height={72} rx={12} fill={p.dark} />
+      {/* inlet - a horizontal ribbed pipe, like the outlet on top (the
+          user's version, images/water-pump-new.png, 2026-10-03) */}
+      <rect x={INLET.x} y={INLET.y} width={INLET.w} height={INLET.h} rx={6} fill={p.dark} />
+      {INLET.ribs.map((rx) => (
+        <rect key={rx} x={rx} y={INLET.ribTop} width={5} height={INLET.ribH} rx={2} fill={p.dark} />
+      ))}
+      {/* stator housing - a horizontal cylinder: vertical light-to-shadow
+          shading over the housing color, a domed end like a tank's */}
+      <defs>
+        <linearGradient id={shadeId} x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0" stopColor="#fff" stopOpacity={0.15} />
+          <stop offset="0.22" stopColor="#fff" stopOpacity={0.45} />
+          <stop offset="0.45" stopColor="#fff" stopOpacity={0} />
+          <stop offset="0.8" stopColor="#000" stopOpacity={0.12} />
+          <stop offset="1" stopColor="#000" stopOpacity={0.35} />
+        </linearGradient>
+      </defs>
+      <path d={HOUSING_PATH} fill={housing} />
+      <path d={HOUSING_PATH} fill={`url(#${shadeId})`} />
+      <path d="M128 30 A6 41 0 0 1 128 112" fill="none" stroke="#000" strokeOpacity={0.15} strokeWidth={2} />
+      <rect x={78} y={30} width={10} height={82} rx={3} fill={p.dark} />
+      {/* handle */}
+      <path d="M102 31 V15 Q102 9 108 9 H162 Q168 9 168 15 V31" fill="none" stroke={p.dark} strokeWidth={7} strokeLinejoin="round" />
+    </g>
+  )
+}
+
+// --- Spiral heater -----------------------------------------------------------
+// After spiral heater.png: plug head with cable, two rods, a coil. Grey
+// coil when not heating; glowing (orange/yellow with a soft heat halo)
+// while active. Local size 72 x 150.
+
+const HEATER_PALETTES = {
+  idle: { head: '#eceff2', headShade: '#c9ced4', dot: '#8d949c', cable: '#24272b', coil: '#9aa0a6', coilBack: '#7b828a' },
+  hot: { head: '#eceff2', headShade: '#c9ced4', dot: '#8d949c', cable: '#24272b', coil: '#ffb02e', coilBack: '#e0531a' },
+  absent: { head: '#f3f5f7', headShade: '#dde2e7', dot: '#cfd5dc', cable: '#c3cad3', coil: '#d5dbe1', coilBack: '#c3cad3' },
+  error: { head: '#fbe3e3', headShade: '#f0b3b3', dot: '#d96b6b', cable: '#b23a3a', coil: '#e55353', coilBack: '#b23a3a' },
+}
+const COILS = [96, 109, 122, 135]
+const COIL = { cx: 36, rx: 28, ry: 6.5 }
+
+export const SpiralHeater = ({ x, y, state }) => {
+  const key = state === 'absent' ? 'absent' : state === 'error' ? 'error' : state === 'active' ? 'hot' : 'idle'
+  const p = HEATER_PALETTES[key]
+  const glowId = useId()
+  const left = COIL.cx - COIL.rx
+  const right = COIL.cx + COIL.rx
+  const coilArc = (cy, front) => `M${left} ${cy} A${COIL.rx} ${COIL.ry} 0 0 ${front ? 0 : 1} ${right} ${cy}`
+  return (
+    <g transform={`translate(${x} ${y})`}>
+      <title>Heater</title>
+      <defs>{blurFilter(glowId, 9)}</defs>
+      {key === 'hot' && (
+        <g>
+          {/* heat radiation: a wide soft halo plus one small wavy ray per side */}
+          <ellipse cx={COIL.cx} cy={114} rx={62} ry={50} fill="#ff8a1f" opacity={0.4} filter={`url(#${glowId})`} />
+          <ellipse cx={COIL.cx} cy={116} rx={40} ry={30} fill="#ffb02e" opacity={0.45} filter={`url(#${glowId})`} />
+          <path
+            d="M-8 104 q-5 5 0 10 t0 10 M80 104 q5 5 0 10 t0 10"
+            fill="none"
+            stroke="#ff8a1f"
+            strokeWidth={2.5}
+            strokeLinecap="round"
+            opacity={0.7}
+          />
+        </g>
+      )}
+      {/* cable + head */}
+      <path d="M36 0 V12" stroke={p.cable} strokeWidth={6} strokeLinecap="round" />
+      <path d="M20 12 H52 L49 46 Q48 50 44 50 H28 Q24 50 23 46 Z" fill={p.head} />
+      <path d="M44 12 H52 L49 46 Q48 50 44 50 Z" fill={p.headShade} />
+      {[20, 27, 34].map((dy) => (
+        <circle key={dy} cx={36} cy={dy} r={1.6} fill={p.dot} />
+      ))}
+      {/* rods */}
+      <path d={`M30 50 V${COILS[0]} M42 50 V${COILS[0] - 4}`} stroke={p.coil} strokeWidth={5} strokeLinecap="round" />
+      {/* coil: back halves darker, front halves on top */}
+      {COILS.map((cy) => (
+        <path key={`b${cy}`} d={coilArc(cy, false)} fill="none" stroke={p.coilBack} strokeWidth={4.5} strokeLinecap="round" />
+      ))}
+      {COILS.map((cy) => (
+        <path key={`f${cy}`} d={coilArc(cy, true)} fill="none" stroke={p.coil} strokeWidth={5.5} strokeLinecap="round" />
+      ))}
+      {key === 'hot' &&
+        COILS.map((cy) => (
+          <path key={`h${cy}`} d={coilArc(cy, true)} fill="none" stroke="#fff3b0" strokeWidth={1.6} strokeLinecap="round" opacity={0.9} />
+        ))}
+    </g>
+  )
+}
+
+// --- UV sterilizer ------------------------------------------------------------
+// After uv-lamp.png, standing upright: black caps, silver collar marked UV,
+// quartz sleeve with a U-shaped lamp. A critical, usually passive element
+// (short runs against bio-blooms), so while active it must catch the eye:
+// a strong cyan glow, equal on both sides, flickering hard (instant
+// bright/dim switch, 0.25 s cycle - `.aq-flicker` in AquariumInfoPanel.jsx).
+// Local size 44 x 200 (plus the glow); cable stub on top.
+
+const UV_PALETTES = {
+  natural: { dark: '#24272b', metal: '#c4c9cf', metalDark: '#7d858e', text: '#24272b', glass: '#e4edf2', lampOff: '#b7c4cd', lampOn: '#f2fdff' },
+  absent: { dark: '#c3cad3', metal: '#e9edf1', metalDark: '#cfd5dc', text: '#c3cad3', glass: '#f3f6f8', lampOff: '#dde2e7', lampOn: '#dde2e7' },
+  error: { dark: '#b23a3a', metal: '#f4c4c4', metalDark: '#e55353', text: '#b23a3a', glass: '#fbe6e6', lampOff: '#e58e8e', lampOn: '#e58e8e' },
+}
+
+export const UvSterilizer = ({ x, y, state }) => {
+  const v = variantOf(state)
+  const p = UV_PALETTES[v]
+  const glowId = useId()
+  const haloId = useId()
+  const on = state === 'active'
+  const lamp = on ? p.lampOn : p.lampOff
+  return (
+    <g transform={`translate(${x} ${y})`}>
+      <title>UV sterilizer</title>
+      <defs>
+        {blurFilter(glowId, 5)}
+        {blurFilter(haloId, 14)}
+      </defs>
+      {on && (
+        <g className="aq-flicker">
+          <ellipse cx={22} cy={122} rx={66} ry={92} fill="#4fd8ff" opacity={0.42} filter={`url(#${haloId})`} />
+          <rect x={4} y={56} width={36} height={132} rx={18} fill="#38d0ff" opacity={0.8} filter={`url(#${glowId})`} />
+        </g>
+      )}
+      <rect x={18} y={-10} width={8} height={12} rx={2} fill={p.dark} />
+      <rect x={4} y={0} width={36} height={32} rx={6} fill={p.dark} />
+      <rect x={6} y={30} width={32} height={32} fill={p.metal} />
+      <rect x={6} y={30} width={7} height={32} fill="#fff" opacity={0.35} />
+      <text x={22} y={51} textAnchor="middle" fontSize={12} fontWeight={800} fill={p.text}>
+        UV
+      </text>
+      <rect x={9} y={60} width={26} height={124} rx={13} fill={p.glass} opacity={on ? 0.55 : 0.9} stroke={p.metalDark} strokeWidth={1} />
+      <path d="M16 63 V170 A6 6 0 0 0 28 170 V63" fill="none" stroke={lamp} strokeWidth={4.5} strokeLinecap="round" />
+      <rect x={6} y={180} width={32} height={20} rx={5} fill={p.dark} />
+    </g>
+  )
+}
