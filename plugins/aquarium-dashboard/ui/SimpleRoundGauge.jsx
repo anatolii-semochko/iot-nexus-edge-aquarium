@@ -17,6 +17,9 @@ import { INK, STATE_COLORS, ZONE_COLORS } from './panelTheme'
 // limits: { min, max, errLow, warnLow, warnHigh, errHigh } (nulls allowed)
 
 const GAP_DEG = 4
+const SEAM_DEG = 0.4
+// Rim colors - darker shades of the zone colors (2026-10-04).
+const RIM_COLORS = { green: '#1f8a45', yellow: '#d4940a', red: '#c23838' }
 // Radii as fractions of r: the zone band spans 0.52-0.88; the needle
 // reaches 0.73 (+ its 0.03 round cap = 0.76: two thirds into the band),
 // its tail is 0.1 long.
@@ -73,21 +76,24 @@ const SimpleRoundGauge = ({ x, y, r, value, limits, label, unit, decimals = 1, s
   const isError = state === 'error' || (state === 'active' && zone === 'red')
   // Rim shows the reading's zone: green in range, yellow / red out of it
   // (2026-10-03 - was black in range); muted grey when inactive / absent.
-  const rimColor = isError ? ZONE_COLORS.red : muted ?? ZONE_COLORS[zone]
+  const rimColor = isError ? RIM_COLORS.red : muted ?? RIM_COLORS[zone]
+  // Out of range: a light tint of the zone's color over the face, so it
+  // stands out at a glance (2026-10-04).
+  const alarm = !muted && (isError || zone !== 'green') ? (isError ? 'red' : zone) : null
   const textColor = isError ? ZONE_COLORS.red : muted ?? INK
 
   const band = r * BAND_MID
   const degAt = (v) => START_DEG + frac(v) * SWEEP_DEG
   const runs = zoneRuns(limits)
   const segments = runs.map((run, i) => {
-    // Half a gap trimmed at every segment end (the outer ends too, so the
-    // sector keeps the extent EXTRA_DEG was tuned for) - but at most 15 %
-    // of the segment per side, so a narrow zone stays a visible block
-    // instead of being eaten by the gaps. Lengths stay true to the values.
+    // One continuous arc (2026-10-04): segments meet without gaps (each
+    // overlaps the previous by SEAM_DEG so no anti-aliased hairline shows);
+    // only the arc's two outer ends are trimmed by half a gap, keeping the
+    // extent EXTRA_DEG was tuned for. Lengths stay true to the values.
     const width = degAt(run.to) - degAt(run.from)
     const trim = Math.min(GAP_DEG / 2, width * 0.15)
-    const from = degAt(run.from) + trim
-    const to = degAt(run.to) - trim
+    const from = degAt(run.from) + (i === 0 ? trim : -SEAM_DEG)
+    const to = degAt(run.to) - (i === runs.length - 1 ? trim : 0)
     if (to - from < 1) return null // zone too narrow to draw
     return (
       <path
@@ -113,6 +119,7 @@ const SimpleRoundGauge = ({ x, y, r, value, limits, label, unit, decimals = 1, s
   return (
     <g transform={`translate(${x} ${y})`}>
       <circle r={r} fill="#fff" stroke={rimColor} strokeWidth={r * 0.1} />
+      {alarm && <circle r={r * 0.95} fill={ZONE_COLORS[alarm]} opacity={0.12} />}
       {segments}
       {hasValue && (
         <g>

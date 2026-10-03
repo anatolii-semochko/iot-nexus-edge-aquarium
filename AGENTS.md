@@ -5926,7 +5926,8 @@ and the "Element states" table under the panel edits them in memory
 - `panelEquipment.jsx` (2026-10-02) - more flat illustrations in the
   compressor's style, after the user's reference images (redrawn, not
   traced); natural colors active/inactive, light greys not added, reds
-  on error: `BioFilter` (lid + three equal media sections: bio rings,
+  on error: `BioFilter` (dark asphalt-grey housing, lid + three equal
+  media sections: bio rings,
   uniform larger pellets in two staggered rows, blue sponge - textures
   drawn as deterministic dots and small shapes), `WaterPump` (housing in `housingColor` = the flow
   gauge's current zone color, set by the panel, drawn as a horizontal
@@ -5939,7 +5940,8 @@ and the "Element states" table under the panel edits them in memory
   small wavy ray per side), `UvSterilizer`
   (upright, 44 x 200; usually passive, so while active it must catch the
   eye: strong cyan glow equal on both sides, flickering hard - instant
-  bright/dim switch, no fade, 0.25 s cycle - `.aq-flicker`; placed between the compressor and the O2 gauge until
+  bright/dim switch, no fade, 0.25 s cycle - `.aq-flicker`; a red power
+  LED in the top cap, lit while active, dark otherwise; placed between the compressor and the O2 gauge until
   the final layout). The old contour Heater / Pump /
   CanisterFilter were removed.
   `absent` light grey (not added / not configured), `inactive` dark
@@ -5948,7 +5950,8 @@ and the "Element states" table under the panel edits them in memory
   single-color layer shown only when `thunder`; lamp fill bar = power /
   `limits.max` = today's maximum, text "W  %" (2026-10-02: drawn
   naturally - glass tube with a contrasting light-blue glass outline
-  (`#6dbdf9`, 2.5) and no highlight, aluminium end caps, copper
+  (`#6dbdf9`, 2.5) and only a soft vertical sheen for volume (white 35 %
+  fading out by mid-tube, 6 % shade at the bottom - no sharp highlight band), aluminium end caps, copper
   pins; warm-yellow rays; value text 34 - as large as the tube allows,
   OFF stays 20); tap water a separate layer (grey outline off, blue and
   mirrored every 0.4 s on - `.aq-flip-axis`); O2/CO2 bubbles hidden when
@@ -5966,13 +5969,15 @@ and the "Element states" table under the panel edits them in memory
   bold zone segments (band 0.52-0.88 r) following the limits - one per
   zone run between min / errLow / warnLow / warnHigh / errHigh / max
   (unset limits drop out, same-color neighbours merge), each as long as
-  its value range (2026-10-01; gaps trimmed at most 15 % per side so a
-  narrow zone stays visible) - over a sector wider than 180 degrees (`EXTRA_DEG` = 14.3
+  its value range, drawn as one continuous arc (2026-10-04: no gaps
+  between zones, a 0.4-degree overlap hides seams) - over a sector wider
+  than 180 degrees (`EXTRA_DEG` = 14.3
   below the horizontal on each side, 208.6 in total; the needle uses the
   same sweep and reaches two thirds into the band), big bold value, name
   under it sized to its length. `limits { min, max, errLow, warnLow,
-  warnHigh, errHigh }` (nulls allowed); the rim shows the reading's zone -
-  green in range, yellow / red out of it (2026-10-03, was black in range) -
-  and the value turns red in the red zone; muted grey when inactive/absent. The earlier
+  warnHigh, errHigh }` (nulls allowed); the rim shows the reading's zone in
+  darker shades (`RIM_COLORS`) - green in range, yellow / red out of it -,
+  out of range the face also gets a light 12 % tint of that color, and the
+  value turns red in the red zone; muted grey when inactive/absent. The earlier
   detailed gauge (40 fine ticks) is the core's `PrecisionRoundGauge`
   (core AGENTS.md section 86), kept for later; `zoneAt` comes from it.

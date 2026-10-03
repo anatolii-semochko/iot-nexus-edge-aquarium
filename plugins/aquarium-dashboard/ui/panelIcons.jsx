@@ -143,6 +143,7 @@ const LampEnd = ({ x, flip, p }) => (
 export const Lamp = ({ x, y, state, powerW, maxW }) => {
   const p = LAMP_PALETTES[state === 'absent' ? 'absent' : state === 'error' ? 'error' : 'natural']
   const clipId = useId()
+  const sheenId = useId()
   const on = state === 'active' || state === 'error'
   const share = on && maxW > 0 ? Math.min(1, Math.max(0, (powerW ?? 0) / maxW)) : 0
   const fill = state === 'error' ? ZONE_COLORS.red : STATE_COLORS.active
@@ -154,11 +155,21 @@ export const Lamp = ({ x, y, state, powerW, maxW }) => {
         <clipPath id={clipId}>
           <rect x={40} y={20} width={400} height={44} rx={22} />
         </clipPath>
+        {/* Soft round-glass volume (2026-10-04): a faint white glow fading
+            out by mid-tube and a barely-there shade at the bottom - no
+            sharp highlight band, the value text must stay easy to read. */}
+        <linearGradient id={sheenId} x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0" stopColor="#fff" stopOpacity={0.35} />
+          <stop offset="0.45" stopColor="#fff" stopOpacity={0} />
+          <stop offset="0.75" stopColor="#000" stopOpacity={0} />
+          <stop offset="1" stopColor="#000" stopOpacity={0.06} />
+        </linearGradient>
       </defs>
       <LampEnd x={18} p={p} />
       <LampEnd x={462} flip p={p} />
       <rect x={40} y={20} width={400} height={44} rx={22} fill={p.glass} opacity={0.9} />
       {share > 0 && <rect x={40} y={20} width={400 * share} height={44} fill={fill} opacity={0.85} clipPath={`url(#${clipId})`} />}
+      <rect x={40} y={20} width={400} height={44} rx={22} fill={`url(#${sheenId})`} />
       <rect x={40} y={20} width={400} height={44} rx={22} fill="none" stroke={p.glassEdge} strokeWidth={2.5} />
       {state !== 'absent' && (
         // Values as large as the 44-unit tube allows; OFF stays small.

@@ -32,7 +32,8 @@ const blurFilter = (id, std) => (
 
 const BIO_PALETTES = {
   natural: {
-    lid: '#8d949c', lidLight: '#c3c8ce', lidDark: '#5f666e', frame: '#7d858e',
+    // dark asphalt housing (2026-10-04) - canister filters usually are
+    lid: '#3d4247', lidLight: '#5c6268', lidDark: '#2a2e32', frame: '#34393e',
     ringBg: '#f3ecdd', ring: '#e2d1ae', ringEdge: '#bfa978', ringHole: '#a99263',
     stoneBg: '#6f6862', pellet: '#9b9187', pelletEdge: '#5e5852', pelletShine: '#c9c1b6',
     sponge: '#2f7fe6', spongeDot: '#8fc0ff',
@@ -256,12 +257,13 @@ export const SpiralHeater = ({ x, y, state }) => {
 // (short runs against bio-blooms), so while active it must catch the eye:
 // a strong cyan glow, equal on both sides, flickering hard (instant
 // bright/dim switch, 0.25 s cycle - `.aq-flicker` in AquariumInfoPanel.jsx).
-// Local size 44 x 200 (plus the glow); cable stub on top.
+// Local size 44 x 200 (plus the glow); cable stub on top, a red power LED
+// in the top cap (lit while active).
 
 const UV_PALETTES = {
-  natural: { dark: '#24272b', metal: '#c4c9cf', metalDark: '#7d858e', text: '#24272b', glass: '#e4edf2', lampOff: '#b7c4cd', lampOn: '#f2fdff' },
-  absent: { dark: '#c3cad3', metal: '#e9edf1', metalDark: '#cfd5dc', text: '#c3cad3', glass: '#f3f6f8', lampOff: '#dde2e7', lampOn: '#dde2e7' },
-  error: { dark: '#b23a3a', metal: '#f4c4c4', metalDark: '#e55353', text: '#b23a3a', glass: '#fbe6e6', lampOff: '#e58e8e', lampOn: '#e58e8e' },
+  natural: { dark: '#24272b', metal: '#c4c9cf', metalDark: '#7d858e', text: '#24272b', glass: '#e4edf2', lampOff: '#b7c4cd', lampOn: '#f2fdff', ledOff: '#5a2424' },
+  absent: { dark: '#c3cad3', metal: '#e9edf1', metalDark: '#cfd5dc', text: '#c3cad3', glass: '#f3f6f8', lampOff: '#dde2e7', lampOn: '#dde2e7', ledOff: '#dde2e7' },
+  error: { dark: '#b23a3a', metal: '#f4c4c4', metalDark: '#e55353', text: '#b23a3a', glass: '#fbe6e6', lampOff: '#e58e8e', lampOn: '#e58e8e', ledOff: '#7a2424' },
 }
 
 export const UvSterilizer = ({ x, y, state }) => {
@@ -269,6 +271,7 @@ export const UvSterilizer = ({ x, y, state }) => {
   const p = UV_PALETTES[v]
   const glowId = useId()
   const haloId = useId()
+  const ledGlowId = useId()
   const on = state === 'active'
   const lamp = on ? p.lampOn : p.lampOff
   return (
@@ -277,6 +280,7 @@ export const UvSterilizer = ({ x, y, state }) => {
       <defs>
         {blurFilter(glowId, 5)}
         {blurFilter(haloId, 14)}
+        {blurFilter(ledGlowId, 2.5)}
       </defs>
       {on && (
         <g className="aq-flicker">
@@ -286,6 +290,10 @@ export const UvSterilizer = ({ x, y, state }) => {
       )}
       <rect x={18} y={-10} width={8} height={12} rx={2} fill={p.dark} />
       <rect x={4} y={0} width={36} height={32} rx={6} fill={p.dark} />
+      {/* power LED (2026-10-04): red while the lamp is active, dark otherwise */}
+      {on && <circle cx={22} cy={16} r={7} fill="#ff2a2a" opacity={0.7} filter={`url(#${ledGlowId})`} />}
+      <circle cx={22} cy={16} r={4} fill={on ? '#ff3b30' : p.ledOff} />
+      {on && <circle cx={20.6} cy={14.6} r={1.2} fill="#ffd0cc" />}
       <rect x={6} y={30} width={32} height={32} fill={p.metal} />
       <rect x={6} y={30} width={7} height={32} fill="#fff" opacity={0.35} />
       <text x={22} y={51} textAnchor="middle" fontSize={12} fontWeight={800} fill={p.text}>
