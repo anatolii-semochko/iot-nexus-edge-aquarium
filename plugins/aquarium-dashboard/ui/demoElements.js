@@ -4,8 +4,8 @@
 //
 // kind: 'gauge' (round scale), 'device' (contour only), 'lamp' (value =
 // power W, limits.max = full scale), 'weather' (+ thunder flag),
-// 'bottle' (value = level %; `bottle` = the bottle is present - bottles
-// have no other state; the row's state is its dosing pump's).
+// 'bottle' (value = level %, plus fertilizer / volumeL / capColor - see the
+// fertilizer channels below).
 
 export const DEMO_ELEMENTS = [
   { id: 'temp', kind: 'gauge', name: 'Temperature', label: 'Temp', unit: '°C', decimals: 1, state: 'active', value: 26.4,
@@ -36,14 +36,24 @@ export const DEMO_ELEMENTS = [
   { id: 'co2', kind: 'device', name: 'CO2 supply', state: 'active' },
   { id: 'uv', kind: 'device', name: 'UV sterilizer', state: 'active' },
 
+  // Fertilizer channels (2026-10-04): a dosing pump and a bottle each, two
+  // separate elements with their own states. Bottle: value = level %,
+  // `fertilizer` = short name on the label (N, P, K = potassium / kalium,
+  // Fe, Micro = trace elements - the usual separate dosing channels),
+  // `volumeL`, `capColor` = the channel's cap/spout color, `daysLeft` =
+  // estimated days until empty (computed from real dosing later).
   ...[
-    ['bottle1', 'Fertilizer 1', 'active', 72, true],
-    ['bottle2', 'Fertilizer 2', 'inactive', 81, true],
-    ['bottle3', 'Fertilizer 3', 'active', 34, true],
-    ['bottle4', 'Fertilizer 4', 'error', 12, true],
-    ['bottle5', 'Fertilizer 5', 'absent', 0, false],
-  ].map(([id, name, state, value, bottle]) => ({
-    id, kind: 'bottle', name: `${name} (pump)`, unit: '%', state, value, bottle,
-    limits: { min: 0, max: 100, errLow: 20, warnLow: 50, warnHigh: null, errHigh: null },
-  })),
+    ['1', 'N', '#2f7fe6', 1.27, 72, 57, 'active', 'active'],
+    ['2', 'P', '#f39c12', 1.27, 81, 96, 'inactive', 'error'],
+    ['3', 'K', '#8e44ad', 0.75, 34, 21, 'active', 'active'],
+    ['4', 'Fe', '#a0522d', 0.5, 12, 4, 'error', 'active'],
+    ['5', 'Micro', '#16a085', 0.5, 55, 30, 'absent', 'absent'],
+  ].flatMap(([n, fertilizer, capColor, volumeL, value, daysLeft, pumpState, bottleState]) => [
+    { id: `pump${n}`, kind: 'device', name: `Dosing pump ${n} (${fertilizer})`, state: pumpState },
+    {
+      id: `bottle${n}`, kind: 'bottle', name: `Fertilizer bottle ${n}`, unit: '%', state: bottleState, value,
+      fertilizer, volumeL, capColor, daysLeft,
+      limits: { min: 0, max: 100, errLow: 20, warnLow: 50, warnHigh: null, errHigh: null },
+    },
+  ]),
 ]

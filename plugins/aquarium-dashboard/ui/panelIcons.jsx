@@ -4,7 +4,6 @@ import tapBodyUrl from './tap-body.png?inline'
 import tapWaterUrl from './tap-water.png?inline'
 import co2Url from './co2-cylinder.png?inline'
 import cloudUrl from './weather-cloud.png?inline'
-import { zoneAt } from 'src/components/indicators/PrecisionRoundGauge'
 
 // Aquarium info panel elements (AGENTS_TO_DO.md 2026-09-29) - own vector
 // drawings in one line style (`line()`: same stroke width everywhere),
@@ -199,10 +198,12 @@ export const Lamp = ({ x, y, state, powerW, maxW }) => {
 // own blues). Water only while refilling, mirrored every 0.4 s.
 // Local size = the image's 198 x 170; the splash sits at the bottom edge.
 export const TAP_SIZE = { w: 198, h: 170 }
-// Measured on the images: the stream's vertical axis, and the inlet on
-// the right (rows 49-68, ends at x 195) the refill pipe joins.
+// Measured on the images: the stream's vertical axis, and the inlet tail
+// (rows 49-68). The tail is cut at x 172, where its straight part starts,
+// and the refill pipe continues from exactly there at the same height and
+// thickness, in the same solid state color - no visible joint.
 const TAP_STREAM_AXIS = 76
-export const TAP_INLET = { x: 195, y: 58.5, height: 20 }
+export const TAP_INLET = { x: 172, y: 59, height: 20 }
 export const Tap = ({ x, y, state }) => {
   const c = colorOf(state)
   const maskId = useId()
@@ -220,24 +221,6 @@ export const Tap = ({ x, y, state }) => {
           <image href={tapWaterUrl} width={TAP_SIZE.w} height={TAP_SIZE.h} />
         </Flip>
       )}
-    </g>
-  )
-}
-
-// Three-stage canister filter.
-export const Filter = ({ x, y, state }) => {
-  const c = colorOf(state)
-  return (
-    <g transform={`translate(${x} ${y})`}>
-      <title>Filter</title>
-      <rect x={0} y={0} width={180} height={30} rx={8} {...line(c)} />
-      {[12, 68, 124].map((tx) => (
-        <g key={tx}>
-          <rect x={tx + 8} y={30} width={28} height={10} rx={2} {...line(c)} />
-          <rect x={tx} y={40} width={44} height={145} rx={22} {...line(c)} />
-          <path d={`M${tx + 14} 108 H${tx + 30} M${tx + 14} 122 H${tx + 30}`} {...line(c)} />
-        </g>
-      ))}
     </g>
   )
 }
@@ -307,58 +290,6 @@ export const Co2Cylinder = ({ x, y, state }) => {
         <StateLook id={filterId} look={look} />
       </defs>
       <image href={co2Url} width={CO2_SIZE.w} height={CO2_SIZE.h} filter={look ? `url(#${filterId})` : undefined} />
-    </g>
-  )
-}
-
-// Peristaltic dosing pump - the tube loops over a rotor whose rollers
-// press it.
-export const DosingPump = ({ x, y, state }) => {
-  const c = colorOf(state)
-  return (
-    <g transform={`translate(${x} ${y})`}>
-      <rect x={0} y={0} width={44} height={44} rx={9} {...line(c)} />
-      <path d="M9 44 V25 A13 13 0 0 1 35 25 V44" {...line(c)} />
-      <circle cx={22} cy={25} r={5} {...line(c)} />
-      {[-90, 30, 150].map((a) => (
-        <circle
-          key={a}
-          cx={22 + 9 * Math.cos((a * Math.PI) / 180)}
-          cy={25 + 9 * Math.sin((a * Math.PI) / 180)}
-          r={2.5}
-          fill={c}
-        />
-      ))}
-    </g>
-  )
-}
-
-const BOTTLE_WIDTH = 58
-const BOTTLE_PATH = 'M22 8 V20 Q3 30 3 46 V150 Q3 160 13 160 H45 Q55 160 55 150 V46 Q55 30 36 20 V8 Z'
-const BOTTLE_TOP = 30
-const BOTTLE_BOTTOM = 160
-
-// Fertilizer bottle - only present or not; when present both the
-// contour and the fill take the level's zone color (limits: warnLow /
-// errLow in %). Its dosing pump carries the on/off/error state.
-export const Bottle = ({ x, y, present, level, limits }) => {
-  const clipId = useId()
-  const lv = Math.min(100, Math.max(0, level ?? 0))
-  const top = BOTTLE_BOTTOM - ((BOTTLE_BOTTOM - BOTTLE_TOP) * lv) / 100
-  const c = present ? ZONE_COLORS[zoneAt(lv, limits)] : STATE_COLORS.absent
-  const thin = line(c, { strokeWidth: STROKE_THIN })
-  return (
-    <g transform={`translate(${x} ${y})`}>
-      <defs>
-        <clipPath id={clipId}>
-          <path d={BOTTLE_PATH} />
-        </clipPath>
-      </defs>
-      {present && lv > 0 && (
-        <rect x={0} y={top} width={BOTTLE_WIDTH} height={BOTTLE_BOTTOM - top} fill={c} opacity={0.75} clipPath={`url(#${clipId})`} />
-      )}
-      <rect x={20} y={0} width={18} height={9} rx={2} {...thin} />
-      <path d={BOTTLE_PATH} {...thin} />
     </g>
   )
 }

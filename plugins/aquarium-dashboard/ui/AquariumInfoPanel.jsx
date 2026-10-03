@@ -1,15 +1,12 @@
 import React, { useId } from 'react'
 import SimpleRoundGauge from './SimpleRoundGauge'
 import { zoneAt } from 'src/components/indicators/PrecisionRoundGauge'
-import { BioFilter, SpiralHeater, UvSterilizer, WaterPump } from './panelEquipment'
+import { BioFilter, DosingPump, FertilizerBottle, SpiralHeater, UvSterilizer, WaterFilter, WaterPump } from './panelEquipment'
 import {
   AIR_COMPRESSOR_OUTLET,
   AirPump,
-  Bottle,
   Bubbles,
   Co2Cylinder,
-  DosingPump,
-  Filter,
   Lamp,
   TAP_INLET,
   Tap,
@@ -54,13 +51,12 @@ const AIR_PUMP_X = 606
 const TAP_X = 1250
 const TAP_Y = 45
 
-const BOTTLES = ['bottle1', 'bottle2', 'bottle3', 'bottle4', 'bottle5']
+const CHANNELS = ['1', '2', '3', '4', '5']
 
 const AquariumInfoPanel = ({ elements }) => {
   const gradId = useId()
   const el = Object.fromEntries(elements.map((e) => [e.id, e]))
   const st = (id) => el[id]?.state ?? 'absent'
-  const tube = (id) => line(STATE_COLORS[st(id)])
   // Pump housing follows the flow gauge's current zone (green / yellow /
   // red); the reference image's red when there is no flow reading.
   const flow = el.flow
@@ -76,6 +72,8 @@ const AquariumInfoPanel = ({ elements }) => {
         .aq-rain-b { animation: aq-rain-b 1s steps(1, end) infinite; }
         @keyframes aq-rain-a { 0% { transform: translateY(0); } 50% { transform: translateY(23px); } 100% { transform: translateY(0); } }
         @keyframes aq-rain-b { 0% { transform: translateY(0); } 50% { transform: translateY(-23px); } 100% { transform: translateY(0); } }
+        .aq-spin { animation: aq-spin 1.6s linear infinite; }
+        @keyframes aq-spin { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
         .aq-flicker { animation: aq-flicker 0.25s steps(1, end) infinite; }
         @keyframes aq-flicker { 0% { opacity: 1; } 50% { opacity: 0.3; } 100% { opacity: 1; } }
         @keyframes aq-flip { 0% { transform: scaleX(1); } 50% { transform: scaleX(-1); } 100% { transform: scaleX(1); } }
@@ -108,7 +106,7 @@ const AquariumInfoPanel = ({ elements }) => {
       {/* Refill line: filter -> tap, as thick as the tap's own inlet and
           painted like the tap (solid, scales with the scene), rounded bends. */}
       <path
-        d={`M${TAP_X + TAP_INLET.x - 4} ${TAP_Y + TAP_INLET.y} H1460 A30 30 0 0 1 1490 ${TAP_Y + TAP_INLET.y + 30} V405 A30 30 0 0 1 1460 435 H1418`}
+        d={`M${TAP_X + TAP_INLET.x} ${TAP_Y + TAP_INLET.y} H1460 A30 30 0 0 1 1490 ${TAP_Y + TAP_INLET.y + 30} V405 A30 30 0 0 1 1460 435 H1418`}
         fill="none"
         stroke={STATE_COLORS[st('tap')]}
         strokeWidth={TAP_INLET.height}
@@ -138,7 +136,7 @@ const AquariumInfoPanel = ({ elements }) => {
       )}
 
       {/* Equipment */}
-      <Filter x={1240} y={420} state={st('filter')} />
+      <WaterFilter x={1250} y={415} state={st('filter')} />
       <SpiralHeater x={105} y={780} state={st('heater')} />
       <WaterPump x={210} y={812} state={st('pump')} housingColor={pumpHousing} />
       <BioFilter x={438} y={806} state={st('strainer')} />
@@ -148,16 +146,37 @@ const AquariumInfoPanel = ({ elements }) => {
       <AirPump x={AIR_PUMP_X} y={850 - AIR_COMPRESSOR_OUTLET.y} state={st('airPump')} />
       <Co2Cylinder x={890} y={805} state={st('co2')} />
 
-      {BOTTLES.map((id, i) => {
-        const bx = 1200 + i * 70
-        return el[id] ? (
-          <g key={id}>
-            <title>{el[id].name}</title>
-            <DosingPump x={bx + 1} y={695} state={st(id)} />
-            <path d={`M${bx + 23} 739 V780`} {...tube(id)} />
-            <Bottle x={bx - 6} y={780} present={el[id].bottle !== false} level={el[id].value} limits={el[id].limits} />
+      {/* Fertilizer channels: dosing pump above its bottle, 70 apart. */}
+      {CHANNELS.map((n, i) => {
+        const cx = 1194 + i * 70 // bottle 66 wide, the 60-wide pump centered over it
+        const pump = el[`pump${n}`]
+        const bottle = el[`bottle${n}`]
+        return (
+          <g key={n}>
+            {pump && (
+              <g>
+                <title>{pump.name}</title>
+                <DosingPump x={cx + 3} y={698} state={pump.state} />
+              </g>
+            )}
+            {bottle && (
+              <g>
+                <title>{bottle.name}</title>
+                <FertilizerBottle
+                  x={cx}
+                  y={778}
+                  state={bottle.state}
+                  level={bottle.value}
+                  limits={bottle.limits}
+                  capColor={bottle.capColor}
+                  fertilizer={bottle.fertilizer}
+                  volumeL={bottle.volumeL}
+                  daysLeft={bottle.daysLeft}
+                />
+              </g>
+            )}
           </g>
-        ) : null
+        )
       })}
     </svg>
   )

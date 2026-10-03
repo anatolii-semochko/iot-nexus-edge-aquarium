@@ -1,4 +1,5 @@
 import React, { useId } from 'react'
+import { zoneAt } from 'src/components/indicators/PrecisionRoundGauge'
 
 // Equipment drawn in the air compressor's style (AGENTS_TO_DO.md
 // 2026-10-02): flat, partly simplified illustrations after the user's
@@ -302,6 +303,246 @@ export const UvSterilizer = ({ x, y, state }) => {
       <rect x={9} y={60} width={26} height={124} rx={13} fill={p.glass} opacity={on ? 0.55 : 0.9} stroke={p.metalDark} strokeWidth={1} />
       <path d="M16 63 V170 A6 6 0 0 0 28 170 V63" fill="none" stroke={lamp} strokeWidth={4.5} strokeLinecap="round" />
       <rect x={6} y={180} width={32} height={20} rx={5} fill={p.dark} />
+    </g>
+  )
+}
+
+// --- Fertilizer channel: dosing pump + bottle ---------------------------------
+// After the user's mockup images/plant-bottle-pump.png (2026-10-04): two
+// separate elements per channel, each with its own state and errors.
+// All pumps and bottles look alike - only the bottle's cap and spout take
+// the channel's configured `capColor`. Local width 60 for both.
+
+// Peristaltic dosing pump: black head with mounting ears and screws, clear
+// round cover, white three-lobed rotor, two clear tubes up. While active
+// the rotor turns green and spins (`.aq-spin` in AquariumInfoPanel.jsx).
+// Local size 60 x 72.
+const DOSER_PALETTES = {
+  natural: { dark: '#24272b', screw: '#8d949c', cover: '#e8f1f6', coverEdge: '#aac0cc', tube: '#dfeef5', tubeEdge: '#4f6b7b', rotor: '#ffffff', rotorEdge: '#5b6b76' },
+  absent: { dark: '#c3cad3', screw: '#dde2e7', cover: '#f3f6f8', coverEdge: '#dde2e7', tube: '#f3f6f8', tubeEdge: '#dde2e7', rotor: '#f6f8fa', rotorEdge: '#dde2e7' },
+  error: { dark: '#b23a3a', screw: '#e58e8e', cover: '#fbe6e6', coverEdge: '#e58e8e', tube: '#fbe6e6', tubeEdge: '#e58e8e', rotor: '#ffffff', rotorEdge: '#e58e8e' },
+}
+const ROTOR = { cx: 30, cy: 45 }
+
+export const DosingPump = ({ x, y, state }) => {
+  const p = DOSER_PALETTES[variantOf(state)]
+  const on = state === 'active'
+  const rotor = on ? '#2eb85c' : p.rotor
+  const rotorEdge = on ? '#1f8a45' : p.rotorEdge
+  return (
+    <g transform={`translate(${x} ${y})`}>
+      {[14, 40].map((tx) => (
+        <rect key={tx} x={tx} y={0} width={6} height={24} rx={2} fill={p.tube} stroke={p.tubeEdge} strokeWidth={1.5} />
+      ))}
+      {[22, 56].map((ey) => (
+        <g key={ey}>
+          <rect x={0} y={ey} width={60} height={12} rx={6} fill={p.dark} />
+          <circle cx={5} cy={ey + 6} r={2.5} fill={p.screw} />
+          <circle cx={55} cy={ey + 6} r={2.5} fill={p.screw} />
+        </g>
+      ))}
+      <rect x={6} y={18} width={48} height={54} rx={10} fill={p.dark} />
+      <circle cx={ROTOR.cx} cy={ROTOR.cy} r={20} fill={p.cover} stroke={p.coverEdge} strokeWidth={2} />
+      <g transform={`translate(${ROTOR.cx} ${ROTOR.cy})`}>
+        <g className={on ? 'aq-spin' : undefined}>
+          {[-90, 30, 150].map((a) => (
+            <circle
+              key={a}
+              cx={7.5 * Math.cos((a * Math.PI) / 180)}
+              cy={7.5 * Math.sin((a * Math.PI) / 180)}
+              r={7}
+              fill={rotor}
+              stroke={rotorEdge}
+              strokeWidth={1}
+            />
+          ))}
+          <circle r={4.5} fill={rotor} stroke={rotorEdge} strokeWidth={1} />
+        </g>
+      </g>
+    </g>
+  )
+}
+
+// Fertilizer bottle: spout and cap band in `capColor`, grey rings, black
+// outline; inside, the fill height = level (0-100 %) colored by its zone
+// (limits: warnLow / errLow); the fertilizer's short name and the volume
+// in liters on the label. Light greys when not added, all reds on
+// error; under the volume the estimated days until empty (`daysLeft`).
+// Local size 66 x 160 (2026-10-04: widened from 60).
+const BOTTLE_W = 66
+const BOTTLE_BODY = 'M15 37 V40 Q4 46 4 60 V150 Q4 160 14 160 H52 Q62 160 62 150 V60 Q62 46 51 40 V37 Z'
+const BOTTLE_FILL_TOP = 46
+const BOTTLE_FILL_BOTTOM = 160
+const FILL_COLORS = { green: '#2eb85c', yellow: '#f9b115', red: '#e55353' }
+
+export const FertilizerBottle = ({ x, y, state, level, limits, capColor, fertilizer, volumeL, daysLeft }) => {
+  const clipId = useId()
+  const absent = state === 'absent'
+  // Error (2026-10-04): the whole bottle in reds like the other elements -
+  // not just the outline, which was too easy to miss.
+  const error = state === 'error'
+  const outline = absent ? '#c3cad3' : error ? '#c43c3c' : '#24272b'
+  const ring = absent ? '#dde2e7' : error ? '#e07a7a' : '#7d858e'
+  const cap = absent ? '#e3e7ec' : error ? '#e55353' : capColor
+  const bodyBg = absent ? '#f6f8fa' : error ? '#f8d3d3' : '#f3f8fb'
+  const lv = Math.min(100, Math.max(0, level ?? 0))
+  const top = BOTTLE_FILL_BOTTOM - ((BOTTLE_FILL_BOTTOM - BOTTLE_FILL_TOP) * lv) / 100
+  const levelColor = error ? '#d64545' : FILL_COLORS[zoneAt(lv, limits)]
+  const text = absent ? '#c3cad3' : error ? '#7a1f1f' : '#24272b'
+  const name = fertilizer ?? ''
+  const nameSize = Math.min(20, 46 / Math.max(1, name.length * 0.6))
+  return (
+    <g transform={`translate(${x} ${y})`}>
+      <defs>
+        <clipPath id={clipId}>
+          <path d={BOTTLE_BODY} />
+        </clipPath>
+      </defs>
+      <rect x={28} y={0} width={10} height={14} rx={2} fill={cap} stroke={outline} strokeWidth={1.5} />
+      <rect x={19} y={12} width={28} height={8} rx={3} fill={ring} stroke={outline} strokeWidth={1.5} />
+      <rect x={13} y={19} width={40} height={14} rx={4} fill={cap} stroke={outline} strokeWidth={1.5} />
+      <rect x={15} y={32} width={36} height={5} fill={ring} stroke={outline} strokeWidth={1.5} />
+      <path d={BOTTLE_BODY} fill={bodyBg} />
+      {!absent && lv > 0 && (
+        <rect x={0} y={top} width={BOTTLE_W} height={BOTTLE_FILL_BOTTOM - top} fill={levelColor} opacity={0.8} clipPath={`url(#${clipId})`} />
+      )}
+      <path d={BOTTLE_BODY} fill="none" stroke={outline} strokeWidth={2.5} strokeLinejoin="round" />
+      <text x={BOTTLE_W / 2} y={94} textAnchor="middle" fontSize={nameSize} fontWeight={800} fill={text}>
+        {name}
+      </text>
+      {volumeL != null && (
+        <text x={BOTTLE_W / 2} y={114} textAnchor="middle" fontSize={14} fontWeight={700} fill={text}>
+          {`${Number(volumeL).toFixed(2)}L`}
+        </text>
+      )}
+      {/* estimated time until the bottle runs empty */}
+      {daysLeft != null && (
+        <text x={BOTTLE_W / 2} y={133} textAnchor="middle" fontSize={14} fontWeight={700} fill={text}>
+          {`${Math.round(daysLeft)}d`}
+        </text>
+      )}
+    </g>
+  )
+}
+
+// --- Three-stage water filter -----------------------------------------------
+// The whole shape after the user's images/water-filter-2.png (2026-10-04,
+// cut-out version; its chrome faucet and stickers left out), scaled ~0.385
+// and simplified: one wide white head - a top bar with dark fittings at
+// both ends in front of a back plate - three dome caps with a small skirt,
+// and straight housings with slightly rounded bottoms. The housings are
+// see-through, showing the cartridges (after images/cartrige.png):
+// 1 mechanical - white with a blue net, orange end seals; 2 softening -
+// white pleated, two dark crimson end seals of the same shape; 3 carbon -
+// dark grey mesh. Local size ~212 x 183; the refill line enters the back
+// plate's right side around y 20.
+const WATER_FILTER_PALETTES = {
+  natural: {
+    head: '#f1f4f7', headEdge: '#8a929a', fitting: '#4a4f56', glass: '#dcebf3', glassEdge: '#6b8494',
+    netBg: '#f4f8fc', net: '#3f86d6', netCap: '#e0702c',
+    pleatBg: '#f7f7f7', pleat: '#cfd3d8', pleatCap: '#9e1b3a',
+    carbon: '#5a5f64', mesh: '#82888e',
+  },
+  absent: {
+    head: '#f6f8fa', headEdge: '#dde2e7', fitting: '#dde2e7', glass: '#f3f6f8', glassEdge: '#dde2e7',
+    netBg: '#f3f6f8', net: '#e3e7ec', netCap: '#e3e7ec',
+    pleatBg: '#f3f6f8', pleat: '#e3e7ec', pleatCap: '#e3e7ec',
+    carbon: '#e3e7ec', mesh: '#eef1f4',
+  },
+  error: {
+    head: '#fbe6e6', headEdge: '#e58e8e', fitting: '#c43c3c', glass: '#fbe6e6', glassEdge: '#e55353',
+    netBg: '#fbeaea', net: '#e07a7a', netCap: '#d65a5a',
+    pleatBg: '#fbeaea', pleat: '#eab0b0', pleatCap: '#a83232',
+    carbon: '#b84444', mesh: '#d46a6a',
+  },
+}
+// Outline weight - bolder, in line with the rest of the panel (2026-10-04).
+const FILTER_STROKE = 3
+const FILTER_CENTERS = [38, 106, 174] // housing centers, evenly spaced
+const HOUSING_HALF = 26 // housings 52 wide
+const HOUSING_TOP = 50
+const HOUSING_BOTTOM = 183
+const housingPath = (c) =>
+  `M${c - HOUSING_HALF} ${HOUSING_TOP} V${HOUSING_BOTTOM - 9} Q${c - HOUSING_HALF} ${HOUSING_BOTTOM} ${c - HOUSING_HALF + 9} ${HOUSING_BOTTOM} ` +
+  `H${c + HOUSING_HALF - 9} Q${c + HOUSING_HALF} ${HOUSING_BOTTOM} ${c + HOUSING_HALF} ${HOUSING_BOTTOM - 9} V${HOUSING_TOP} Z`
+const capPath = (c) => `M${c - 30} 43 V31 Q${c - 30} 10 ${c - 9} 10 H${c + 9} Q${c + 30} 10 ${c + 30} 31 V43 Z`
+// Cartridge: 34 wide, its two end seals 36 wide.
+const CART = { half: 17, top: 58, bottom: 176, seal: 8 }
+
+export const WaterFilter = ({ x, y, state }) => {
+  const p = WATER_FILTER_PALETTES[variantOf(state)]
+  const netId = useId()
+  const pleatsId = useId()
+  const meshId = useId()
+  const clipBase = useId()
+  const seals = (c, color) => (
+    <>
+      <rect x={c - CART.half - 1} y={CART.top - 2} width={2 * CART.half + 2} height={CART.seal} rx={3} fill={color} />
+      <rect x={c - CART.half - 1} y={CART.bottom - CART.seal + 2} width={2 * CART.half + 2} height={CART.seal} rx={3} fill={color} />
+    </>
+  )
+  return (
+    <g transform={`translate(${x} ${y})`}>
+      <title>Filter</title>
+      <defs>
+        <pattern id={netId} width={6} height={6} patternUnits="userSpaceOnUse">
+          <path d="M0 0 L6 6 M6 0 L0 6" stroke={p.net} strokeWidth={1.1} />
+        </pattern>
+        <pattern id={pleatsId} width={4} height={10} patternUnits="userSpaceOnUse">
+          <rect x={0} y={0} width={1.4} height={10} fill={p.pleat} />
+        </pattern>
+        <pattern id={meshId} width={7} height={7} patternUnits="userSpaceOnUse">
+          <path d="M0 3.5 L3.5 0 L7 3.5 L3.5 7 Z" fill="none" stroke={p.mesh} strokeWidth={1} />
+        </pattern>
+        {FILTER_CENTERS.map((c, i) => (
+          <clipPath key={c} id={`${clipBase}-${i}`}>
+            <path d={housingPath(c)} />
+          </clipPath>
+        ))}
+      </defs>
+      {/* back plate */}
+      <rect x={2} y={4} width={208} height={46} rx={10} fill={p.head} stroke={p.headEdge} strokeWidth={FILTER_STROKE} />
+      {FILTER_CENTERS.map((c, i) => {
+        const w = 2 * CART.half
+        const cx = c - CART.half
+        const h = CART.bottom - CART.top
+        return (
+          <g key={c}>
+            <path d={housingPath(c)} fill={p.glass} opacity={0.5} />
+            <g clipPath={`url(#${clipBase}-${i})`}>
+              {i === 0 && (
+                <>
+                  <rect x={cx} y={CART.top} width={w} height={h} rx={3} fill={p.netBg} />
+                  <rect x={cx} y={CART.top} width={w} height={h} fill={`url(#${netId})`} />
+                  {seals(c, p.netCap)}
+                </>
+              )}
+              {i === 1 && (
+                <>
+                  <rect x={cx} y={CART.top} width={w} height={h} rx={3} fill={p.pleatBg} />
+                  <rect x={cx} y={CART.top} width={w} height={h} fill={`url(#${pleatsId})`} />
+                  {seals(c, p.pleatCap)}
+                </>
+              )}
+              {i === 2 && (
+                <>
+                  <rect x={cx} y={CART.top} width={w} height={h} rx={3} fill={p.carbon} />
+                  <rect x={cx} y={CART.top} width={w} height={h} fill={`url(#${meshId})`} />
+                </>
+              )}
+            </g>
+            <path d={housingPath(c)} fill="none" stroke={p.glassEdge} strokeWidth={FILTER_STROKE} />
+            <path d={`M${c - HOUSING_HALF + 6} ${HOUSING_TOP + 6} V${HOUSING_BOTTOM - 12}`} stroke="#fff" strokeWidth={3.5} strokeLinecap="round" opacity={0.6} />
+            {/* dome cap + skirt */}
+            <path d={capPath(c)} fill={p.head} stroke={p.headEdge} strokeWidth={FILTER_STROKE} />
+            <rect x={c - 32} y={41} width={64} height={9} rx={3} fill={p.head} stroke={p.headEdge} strokeWidth={FILTER_STROKE} />
+          </g>
+        )
+      })}
+      {/* top bar with dark fittings at both ends */}
+      <rect x={0} y={1} width={212} height={9} rx={4.5} fill={p.head} stroke={p.headEdge} strokeWidth={FILTER_STROKE} />
+      <rect x={-4} y={0} width={7} height={11} rx={2} fill={p.fitting} />
+      <rect x={209} y={0} width={7} height={11} rx={2} fill={p.fitting} />
     </g>
   )
 }

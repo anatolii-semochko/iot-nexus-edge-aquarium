@@ -105,11 +105,41 @@ const AquariumDashboard = () => {
                       <div className="d-flex align-items-center gap-2">
                         {HAS_VALUE.has(e.kind) && <NumberCell value={e.value} onChange={(v) => patch(e.id, { value: v })} />}
                         {e.kind === 'bottle' && (
-                          <CFormCheck
-                            label="Bottle"
-                            checked={e.bottle !== false}
-                            onChange={(ev) => patch(e.id, { bottle: ev.target.checked })}
-                          />
+                          <>
+                            <CFormInput
+                              size="sm"
+                              style={{ width: '4.5rem' }}
+                              value={e.fertilizer ?? ''}
+                              title="Fertilizer short name"
+                              onChange={(ev) => patch(e.id, { fertilizer: ev.target.value })}
+                            />
+                            <CFormInput
+                              size="sm"
+                              type="number"
+                              step="0.01"
+                              style={{ width: '5rem' }}
+                              value={e.volumeL ?? ''}
+                              title="Volume, L"
+                              onChange={(ev) => patch(e.id, { volumeL: num(ev.target.value) })}
+                            />
+                            <CFormInput
+                              size="sm"
+                              type="number"
+                              step="1"
+                              style={{ width: '4.5rem' }}
+                              value={e.daysLeft ?? ''}
+                              title="Days until empty"
+                              onChange={(ev) => patch(e.id, { daysLeft: num(ev.target.value) })}
+                            />
+                            <CFormInput
+                              size="sm"
+                              type="color"
+                              style={{ width: '2.5rem', padding: '0.15rem' }}
+                              value={e.capColor ?? '#f39c12'}
+                              title="Cap / spout color"
+                              onChange={(ev) => patch(e.id, { capColor: ev.target.value })}
+                            />
+                          </>
                         )}
                       </div>
                       {e.kind === 'weather' && (
