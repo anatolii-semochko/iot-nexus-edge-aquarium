@@ -139,14 +139,26 @@ const LampEnd = ({ x, flip, p }) => (
     <rect x={15} y={24} width={3} height={36} fill={p.aluDark} opacity={0.6} />
   </g>
 )
-export const Lamp = ({ x, y, state, powerW, maxW }) => {
+// Proportions from the user's REFACTORING.png (2026-10-04): the tube and
+// caps are drawn at local size and scaled by LAMP_SCALE (the mockup made
+// them larger and a bit taller); the text and the rays are laid out in
+// unscaled units relative to the lamp's origin, so they never stretch.
+export const LAMP_SCALE = { x: 1.3765, y: 1.432 }
+const LAMP_RAYS = { center: 330, top: 109, bottom: 141, topStep: 65, bottomStep: 90.6 }
+export const Lamp = ({ x, y, state, powerW, maxW, whDay }) => {
   const p = LAMP_PALETTES[state === 'absent' ? 'absent' : state === 'error' ? 'error' : 'natural']
   const clipId = useId()
   const sheenId = useId()
   const on = state === 'active' || state === 'error'
   const share = on && maxW > 0 ? Math.min(1, Math.max(0, (powerW ?? 0) / maxW)) : 0
   const fill = state === 'error' ? ZONE_COLORS.red : STATE_COLORS.active
-  const label = on ? `${(powerW ?? 0).toFixed(1)}W${maxW > 0 ? `  ${Math.round(share * 100)}%` : ''}` : 'OFF'
+  const label = on
+    ? [`${(powerW ?? 0).toFixed(1)}W`, maxW > 0 ? `${Math.round(share * 100)}%` : null, whDay != null ? `${Math.round(whDay)}Wh/D` : null]
+        .filter(Boolean)
+        .join('  ')
+    : 'OFF'
+  const { x: sx, y: sy } = LAMP_SCALE
+  const tubeMidY = 42 * sy
   return (
     <g transform={`translate(${x} ${y})`}>
       <title>Light</title>
@@ -164,19 +176,21 @@ export const Lamp = ({ x, y, state, powerW, maxW }) => {
           <stop offset="1" stopColor="#000" stopOpacity={0.06} />
         </linearGradient>
       </defs>
-      <LampEnd x={18} p={p} />
-      <LampEnd x={462} flip p={p} />
-      <rect x={40} y={20} width={400} height={44} rx={22} fill={p.glass} opacity={0.9} />
-      {share > 0 && <rect x={40} y={20} width={400 * share} height={44} fill={fill} opacity={0.85} clipPath={`url(#${clipId})`} />}
-      <rect x={40} y={20} width={400} height={44} rx={22} fill={`url(#${sheenId})`} />
-      <rect x={40} y={20} width={400} height={44} rx={22} fill="none" stroke={p.glassEdge} strokeWidth={2.5} />
+      <g transform={`scale(${sx} ${sy})`}>
+        <LampEnd x={18} p={p} />
+        <LampEnd x={462} flip p={p} />
+        <rect x={40} y={20} width={400} height={44} rx={22} fill={p.glass} opacity={0.9} />
+        {share > 0 && <rect x={40} y={20} width={400 * share} height={44} fill={fill} opacity={0.85} clipPath={`url(#${clipId})`} />}
+        <rect x={40} y={20} width={400} height={44} rx={22} fill={`url(#${sheenId})`} />
+        <rect x={40} y={20} width={400} height={44} rx={22} fill="none" stroke={p.glassEdge} strokeWidth={2.5} vectorEffect="non-scaling-stroke" />
+      </g>
       {state !== 'absent' && (
-        // Values as large as the 44-unit tube allows; OFF stays small.
+        // Values as large as the tube allows; OFF stays small.
         <text
-          x={240}
-          y={on ? 54 : 50}
+          x={240 * sx}
+          y={tubeMidY + (on ? 14 : 7)}
           textAnchor="middle"
-          fontSize={on ? 34 : 20}
+          fontSize={on ? 40 : 20}
           fontWeight={700}
           fill={INK}
           style={{ whiteSpace: 'pre', fontVariantNumeric: 'tabular-nums' }}
@@ -186,7 +200,14 @@ export const Lamp = ({ x, y, state, powerW, maxW }) => {
       )}
       {on &&
         [-3, -2, -1, 0, 1, 2, 3].map((i) => (
-          <line key={i} x1={240 + i * 52} y1={84} x2={240 + i * 72} y2={126} {...line(p.ray, { strokeWidth: STROKE_THIN })} />
+          <line
+            key={i}
+            x1={LAMP_RAYS.center + i * LAMP_RAYS.topStep}
+            y1={LAMP_RAYS.top}
+            x2={LAMP_RAYS.center + i * LAMP_RAYS.bottomStep}
+            y2={LAMP_RAYS.bottom}
+            {...line(p.ray, { strokeWidth: STROKE_THIN })}
+          />
         ))}
     </g>
   )
@@ -202,8 +223,13 @@ export const TAP_SIZE = { w: 198, h: 170 }
 // (rows 49-68). The tail is cut at x 172, where its straight part starts,
 // and the refill pipe continues from exactly there at the same height and
 // thickness, in the same solid state color - no visible joint.
-const TAP_STREAM_AXIS = 76
+export const TAP_STREAM_AXIS = 76
 export const TAP_INLET = { x: 172, y: 59, height: 20 }
+const TAP_NOZZLE_Y = 88
+const TAP_WATER_STRETCH = 1.17
+// Drawn 165 high instead of the image's 170 - the splash lands right on the
+// water surface (user-tuned, 2026-10-04).
+const TAP_WATER_H = 165
 export const Tap = ({ x, y, state }) => {
   const c = colorOf(state)
   const maskId = useId()
@@ -218,7 +244,15 @@ export const Tap = ({ x, y, state }) => {
       <rect width={TAP_SIZE.w} height={TAP_SIZE.h} fill={c} mask={`url(#${maskId})`} />
       {state === 'active' && (
         <Flip on axisX={TAP_STREAM_AXIS}>
-          <image href={tapWaterUrl} width={TAP_SIZE.w} height={TAP_SIZE.h} />
+          {/* stretched down from the nozzle (y 88) so the splash spreads on
+              the water surface instead of hanging above it (REFACTORING.png) */}
+          <image
+            href={tapWaterUrl}
+            width={TAP_SIZE.w}
+            height={TAP_WATER_H}
+            preserveAspectRatio="none"
+            transform={`translate(0 ${TAP_NOZZLE_Y}) scale(1 ${TAP_WATER_STRETCH}) translate(0 ${-TAP_NOZZLE_Y})`}
+          />
         </Flip>
       )}
     </g>
@@ -280,7 +314,7 @@ export const AirPump = ({ x, y, state }) => {
 // the valve outlet sits on the left edge at mid height.
 const CO2_IMAGE = { w: 417, h: 142 }
 export const CO2_SIZE = { w: (100 * CO2_IMAGE.w) / CO2_IMAGE.h, h: 100 }
-export const Co2Cylinder = ({ x, y, state }) => {
+export const Co2Cylinder = ({ x, y, state, w = CO2_SIZE.w, h = CO2_SIZE.h }) => {
   const filterId = useId()
   const look = state === 'absent' ? 'absent' : state === 'error' ? 'error' : null
   return (
@@ -289,7 +323,7 @@ export const Co2Cylinder = ({ x, y, state }) => {
       <defs>
         <StateLook id={filterId} look={look} />
       </defs>
-      <image href={co2Url} width={CO2_SIZE.w} height={CO2_SIZE.h} filter={look ? `url(#${filterId})` : undefined} />
+      <image href={co2Url} width={w} height={h} preserveAspectRatio="none" filter={look ? `url(#${filterId})` : undefined} />
     </g>
   )
 }

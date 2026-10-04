@@ -1,7 +1,7 @@
 import React, { useId } from 'react'
 import SimpleRoundGauge from './SimpleRoundGauge'
 import { zoneAt } from 'src/components/indicators/PrecisionRoundGauge'
-import { BioFilter, DosingPump, FertilizerBottle, SpiralHeater, UvSterilizer, WaterFilter, WaterPump } from './panelEquipment'
+import { BioFilter, Diffuser, DosingPump, FertilizerBottle, SpiralHeater, UV_GLASS_TOP, UV_WIDTH, UvSterilizer, WaterFilter, WaterPump } from './panelEquipment'
 import {
   AIR_COMPRESSOR_OUTLET,
   AirPump,
@@ -9,6 +9,7 @@ import {
   Co2Cylinder,
   Lamp,
   TAP_INLET,
+  TAP_STREAM_AXIS,
   Tap,
   Weather,
 } from './panelIcons'
@@ -31,25 +32,62 @@ const surfacePath = (() => {
   return d
 })()
 
-// [id, x, y, r] - all SimpleRoundGauge (2026-10-01); the detailed
-// PrecisionRoundGauge stays in the core's visual elements library for
-// later (core AGENTS.md section 86).
+// Layout after the user's REFACTORING.png (2026-10-04), measured and
+// converted to scene units (scene = mockup * ~0.91). Gauges come in three
+// sizes on four levels: small r 63 (filter y 298, bottom row y 740),
+// medium r 92 (Temp, Salinity, y 366), big r 120 (O2, pH, y 407).
+// [id, x, y, r] - all SimpleRoundGauge.
 const GAUGES = [
-  ['temp', 190, 380, 92],
-  ['salt', 450, 380, 92],
-  ['o2', 720, 380, 92],
-  ['ph', 1010, 380, 92],
-  ['flow', 315, 665, 64],
-  ['clogging', 495, 665, 64],
-  ['co2Days', 1020, 665, 64],
-  ['filterDays', 1330, 330, 60],
+  ['temp', 205, 366, 92],
+  ['o2', 493, 407, 120],
+  ['ph', 797, 407, 120],
+  ['salt', 1068, 366, 92],
+  ['filterDays', 1308, 298, 63],
+  ['flow', 205, 740, 63],
+  ['clogging', 400, 740, 63],
+  ['co2Days', 857, 740, 63],
 ]
+const gaugeBottom = (id) => {
+  const g = GAUGES.find((e) => e[0] === id)
+  return g[2] + g[3] * 1.05 // rim outer edge
+}
 
-// Compressor position; the air line's horizontal run goes from its brass
-// outlet to the bubble column at x 590 (32 units since 2026-10-01).
-const AIR_PUMP_X = 606
-const TAP_X = 1250
-const TAP_Y = 45
+// The right-hand group - waterfall, filter gauge, water filter, fertilizer
+// channels - shares one vertical axis; the tap is placed so its stream
+// falls on it.
+const GROUP_AXIS = 1308
+const TAP_X = GROUP_AXIS - TAP_STREAM_AXIS
+const TAP_Y = 46
+
+const LAYOUT = {
+  lamp: { x: 492.7, y: 54.9 },
+  filter: { x: 1197, y: 379, sx: 1.047, sy: 1.07 },
+  refillPipeX: 1484, // vertical run of the refill line
+  heater: { x: 205 - 36, y: 469 },
+  pump: { x: 109, y: 819.3, s: 0.86 },
+  // bio-filter incl. its hose adapter ~95 high (REFACTORING-3.png), bottom
+  // on the pump's bottom
+  // centered under the Clogging gauge (x 400): 400 - 60 * sx
+  bioFilter: { x: 400 - 60 * 0.767, y: 825.0, sx: 0.767, sy: 0.733 },
+  o2Diffuser: { x: 546.9 - 14.5, y: 743 },
+  co2Diffuser: { x: 709.4 - 14.5, y: 743 },
+  compressor: { x: 552.2, y: 824.6, sx: 0.575, sy: 0.907 },
+  co2: { x: 756.2, y: 845.4, w: 189, h: 69 },
+  // UV: centered on x 1023.7, top on the dosing pumps' top, the glass
+  // ending on the bottles' bottom line (pump top 617.7 .. bottle bottom
+  // ~909.5 incl. its outline, measured on a render; uv-lamp-2.png).
+  uv: { x: 1023.7 - UV_WIDTH / 2, y: 617.7, glassLen: 909.5 - 617.7 - UV_GLASS_TOP },
+  channels: { firstCenter: 1138.8, step: 84.6, pumpY: 617.7, pumpS: 1.18, bottleY: 714.8, bottleSx: 1.09, bottleSy: 1.21 },
+}
+// Gas lines: from each diffuser's nozzle down and across to the compressor
+// outlet / the cylinder valve.
+const O2_X = LAYOUT.o2Diffuser.x + 14.5
+const CO2_X = LAYOUT.co2Diffuser.x + 14.5
+const DIFF_JOINT_Y = LAYOUT.o2Diffuser.y + 45
+const O2_OUTLET_Y = LAYOUT.compressor.y + AIR_COMPRESSOR_OUTLET.y * LAYOUT.compressor.sy
+const CO2_VALVE_Y = LAYOUT.co2.y + LAYOUT.co2.h * 0.48
+// Gauge -> device connectors: one style everywhere.
+const CONNECTOR = { stroke: '#3c4047', strokeWidth: 4 }
 
 const CHANNELS = ['1', '2', '3', '4', '5']
 
@@ -85,14 +123,15 @@ const AquariumInfoPanel = ({ elements }) => {
         </linearGradient>
       </defs>
 
-      {/* Water + glass */}
-      <rect x={TANK.left} y={SURFACE} width={TANK.right - TANK.left} height={TANK.bottom - SURFACE} fill={`url(#${gradId})`} />
+      {/* Water + glass - the water's top edge is the wave itself, so no flat
+          seam shows between the crests */}
+      <path d={`${surfacePath} V${TANK.bottom} H${TANK.left} Z`} fill={`url(#${gradId})`} />
       <path d={surfacePath} fill="none" stroke="#8ec5ea" strokeWidth={2} />
       <path
         d={`M${TANK.left} 30 V${TANK.bottom} H${TANK.right} V30`}
         fill="none"
         stroke="#4a90d9"
-        strokeWidth={16}
+        strokeWidth={23}
         strokeLinecap="round"
         strokeLinejoin="round"
       />
@@ -101,22 +140,52 @@ const AquariumInfoPanel = ({ elements }) => {
       {/* Cloud centered on the lamp's level (y ~112); the bolt's tip (local
           y 170) dips ~10 below the surface. */}
       <Weather x={95} y={55} state={st('weather')} thunder={el.weather?.thunder} />
-      <Lamp x={560} y={70} state={st('lamp')} powerW={el.lamp?.value} maxW={el.lamp?.limits?.max} />
+      <Lamp
+        x={LAYOUT.lamp.x}
+        y={LAYOUT.lamp.y}
+        state={st('lamp')}
+        powerW={el.lamp?.value}
+        maxW={el.lamp?.limits?.max}
+        whDay={el.lamp?.whDay}
+      />
       <Tap x={TAP_X} y={TAP_Y} state={st('tap')} />
-      {/* Refill line: filter -> tap, as thick as the tap's own inlet and
-          painted like the tap (solid, scales with the scene), rounded bends. */}
+      {/* Refill line: tap -> water filter head, as thick as the tap's inlet
+          and in the tap's color, rounded bends. */}
       <path
-        d={`M${TAP_X + TAP_INLET.x} ${TAP_Y + TAP_INLET.y} H1460 A30 30 0 0 1 1490 ${TAP_Y + TAP_INLET.y + 30} V405 A30 30 0 0 1 1460 435 H1418`}
+        // starts 1.5 inside the tap's cut inlet tail: an exact butt joint
+        // showed a hairline anti-aliasing seam
+        d={`M${TAP_X + TAP_INLET.x - 1.5} ${TAP_Y + TAP_INLET.y} H${LAYOUT.refillPipeX - 30} A30 30 0 0 1 ${LAYOUT.refillPipeX} ${TAP_Y + TAP_INLET.y + 30} V${LAYOUT.filter.y + 24 - 30} A30 30 0 0 1 ${LAYOUT.refillPipeX - 30} ${LAYOUT.filter.y + 24} H${LAYOUT.filter.x + 200}`}
         fill="none"
         stroke={STATE_COLORS[st('tap')]}
         strokeWidth={TAP_INLET.height}
       />
 
-      {/* Gas lines and bubbles (under the gauges) */}
-      <path d={`M${AIR_PUMP_X + AIR_COMPRESSOR_OUTLET.x} 850 H590 V762`} {...line(solidColor(st('airPump'), O2_LINE_COLOR))} />
-      <path d="M892 855 H865 V762" {...line(solidColor(st('co2')))} />
-      <Bubbles cx={590} bottom={750} top={SURFACE + 20} state={st('airPump')} />
-      <Bubbles cx={865} bottom={750} top={SURFACE + 20} state={st('co2')} variant={1} />
+      {/* Gas lines, diffusers and bubbles (under the gauges) */}
+      <path
+        d={`M${O2_X} ${DIFF_JOINT_Y} V${O2_OUTLET_Y} H${LAYOUT.compressor.x + AIR_COMPRESSOR_OUTLET.x * LAYOUT.compressor.sx}`}
+        {...line(solidColor(st('airPump'), O2_LINE_COLOR))}
+      />
+      <path d={`M${CO2_X} ${DIFF_JOINT_Y} V${CO2_VALVE_Y} H${LAYOUT.co2.x + 2}`} {...line(solidColor(st('co2')))} />
+      {/* diffusers under the bubbles - the lowest bubble, centered on the
+          diffuser's top edge, shows its upper half over the diffuser */}
+      <Diffuser x={LAYOUT.o2Diffuser.x} y={LAYOUT.o2Diffuser.y} state={st('airPump')} color="#3b82e6" />
+      <Diffuser x={LAYOUT.co2Diffuser.x} y={LAYOUT.co2Diffuser.y} state={st('co2')} color="#9a9a9a" />
+      <Bubbles cx={O2_X} bottom={LAYOUT.o2Diffuser.y} top={SURFACE + 20} state={st('airPump')} />
+      <Bubbles cx={CO2_X} bottom={LAYOUT.co2Diffuser.y} top={SURFACE + 20} state={st('co2')} variant={1} />
+
+      {/* Gauge -> device connectors */}
+      <path
+        d={[
+          `M205 ${gaugeBottom('temp')} V${LAYOUT.heater.y}`,
+          `M205 ${gaugeBottom('flow')} V${LAYOUT.pump.y + 30 * LAYOUT.pump.s}`,
+          `M390 ${gaugeBottom('clogging') - 2} V${LAYOUT.bioFilter.y - 1.5 * LAYOUT.bioFilter.sy}`,
+          `M410 ${gaugeBottom('clogging') - 2} V${LAYOUT.bioFilter.y - 1.5 * LAYOUT.bioFilter.sy}`,
+          `M857 ${gaugeBottom('co2Days')} V${LAYOUT.co2.y}`,
+          `M${GROUP_AXIS} ${gaugeBottom('filterDays')} V${LAYOUT.filter.y}`,
+        ].join(' ')}
+        fill="none"
+        {...CONNECTOR}
+      />
 
       {GAUGES.map(([id, x, y, r]) =>
         el[id] ? (
@@ -136,35 +205,54 @@ const AquariumInfoPanel = ({ elements }) => {
       )}
 
       {/* Equipment */}
-      <WaterFilter x={1250} y={415} state={st('filter')} />
-      <SpiralHeater x={105} y={780} state={st('heater')} />
-      <WaterPump x={210} y={812} state={st('pump')} housingColor={pumpHousing} />
-      <BioFilter x={438} y={806} state={st('strainer')} />
-      {/* Temporary spot between the compressor and the O2 gauge, until the
-          final layout. */}
-      <UvSterilizer x={700} y={515} state={st('uv')} />
-      <AirPump x={AIR_PUMP_X} y={850 - AIR_COMPRESSOR_OUTLET.y} state={st('airPump')} />
-      <Co2Cylinder x={890} y={805} state={st('co2')} />
+      <g transform={`translate(${LAYOUT.filter.x} ${LAYOUT.filter.y}) scale(${LAYOUT.filter.sx} ${LAYOUT.filter.sy})`}>
+        <WaterFilter x={0} y={0} state={st('filter')} />
+      </g>
+      <SpiralHeater x={LAYOUT.heater.x} y={LAYOUT.heater.y} state={st('heater')} />
+      <g transform={`translate(${LAYOUT.pump.x} ${LAYOUT.pump.y}) scale(${LAYOUT.pump.s})`}>
+        <WaterPump x={0} y={0} state={st('pump')} housingColor={pumpHousing} />
+      </g>
+      <g transform={`translate(${LAYOUT.bioFilter.x} ${LAYOUT.bioFilter.y}) scale(${LAYOUT.bioFilter.sx} ${LAYOUT.bioFilter.sy})`}>
+        <BioFilter x={0} y={0} state={st('strainer')} />
+      </g>
+      <UvSterilizer x={LAYOUT.uv.x} y={LAYOUT.uv.y} state={st('uv')} glassLen={LAYOUT.uv.glassLen} />
+      <g transform={`translate(${LAYOUT.compressor.x} ${LAYOUT.compressor.y}) scale(${LAYOUT.compressor.sx} ${LAYOUT.compressor.sy})`}>
+        <AirPump x={0} y={0} state={st('airPump')} />
+      </g>
+      <Co2Cylinder x={LAYOUT.co2.x} y={LAYOUT.co2.y} w={LAYOUT.co2.w} h={LAYOUT.co2.h} state={st('co2')} />
 
-      {/* Fertilizer channels: dosing pump above its bottle, 70 apart. */}
+      {/* Fertilizer channels: dosing pump above its bottle, centered on the
+          group axis. */}
       {CHANNELS.map((n, i) => {
-        const cx = 1194 + i * 70 // bottle 66 wide, the 60-wide pump centered over it
+        const { firstCenter, step, pumpY, pumpS, bottleY, bottleSx, bottleSy } = LAYOUT.channels
+        const cx = firstCenter + i * step
         const pump = el[`pump${n}`]
         const bottle = el[`bottle${n}`]
         return (
           <g key={n}>
+            {/* pump -> bottle connector: light grey when neither is added */}
+            <line
+              x1={cx}
+              y1={pumpY + 70 * pumpS}
+              x2={cx}
+              y2={bottleY + 1}
+              stroke={pump?.state === 'absent' && bottle?.state === 'absent' ? STATE_COLORS.absent : CONNECTOR.stroke}
+              strokeWidth={CONNECTOR.strokeWidth}
+            />
             {pump && (
-              <g>
+              <g transform={`translate(${cx - 30 * pumpS} ${pumpY}) scale(${pumpS})`}>
                 <title>{pump.name}</title>
-                <DosingPump x={cx + 3} y={698} state={pump.state} />
+                <DosingPump x={0} y={0} state={pump.state} />
               </g>
             )}
             {bottle && (
               <g>
                 <title>{bottle.name}</title>
                 <FertilizerBottle
-                  x={cx}
-                  y={778}
+                  x={cx - 33 * bottleSx}
+                  y={bottleY}
+                  sx={bottleSx}
+                  sy={bottleSy}
                   state={bottle.state}
                   level={bottle.value}
                   limits={bottle.limits}

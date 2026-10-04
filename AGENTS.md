@@ -5878,9 +5878,24 @@ and the "Element states" table under the panel edits them in memory
 
 **Files.**
 - `AquariumInfoPanel.jsx` - one scalable SVG scene (1600 x 1000 units):
-  tank (walls 16 thick), water gradient + wavy surface, every element in
+  tank (walls 23 thick), water gradient + wavy surface, every element in
   place, gas/water lines, the CSS animations (`.aq-flip-axis`,
-  `.aq-rain-a/-b`, `.aq-spin`, `.aq-flicker`).
+  `.aq-rain-a/-b`, `.aq-spin`, `.aq-flicker`). Layout (2026-10-04) after
+  the user's images/REFACTORING.png, measured and converted (scene =
+  mockup x ~0.91); every position/scale lives in `GAUGES` + `LAYOUT` at
+  the top. Gauges: three sizes on four levels - small r 63 (filter y 298,
+  bottom row y 740), medium r 92 (Temp, Salinity y 366), big r 120 (O2,
+  pH y 407). Gauge -> device connectors in one style (`CONNECTOR`, dark
+  grey 4): Temp -> heater, Flow -> pump, Clogging -> bio-filter (two, symmetric
+  on the shared axis x 400 of gauge, adapter and filter),
+  CO2 days -> cylinder, Filter days -> water filter, and each dosing pump
+  -> its bottle (light grey when neither of the two is added). The right-hand group
+  (waterfall, filter gauge, water filter, fertilizer channels) shares one
+  vertical axis `GROUP_AXIS`; the tap is placed so its stream falls on it.
+  Elements whose mockup proportions differ from their drawing are scaled
+  by a wrapper transform (filter, pump, bio-filter, compressor 0.575 x
+  0.907, dosing pumps) or take scale props that keep text unscaled
+  (lamp `LAMP_SCALE`, bottle `sx`/`sy`, UV `glassLen`).
 - `panelIcons.jsx` - weather, lamp, tap, compressor, CO2 cylinder,
   bubbles, the shared `StateLook` filter.
 - `panelEquipment.jsx` - bio-filter, water pump, spiral heater, UV
@@ -5913,25 +5928,34 @@ configured), `inactive`, `active`, `error`. Two drawing schemes:
 - Lamp: glass tube with a light-blue outline (`#6dbdf9`), a soft
   vertical sheen (no sharp highlight band), aluminium end caps, copper
   pins, warm-yellow rays; green fill bar = power / `limits.max` (today's
-  maximum), text "W  %" at size 34 (OFF at 20).
+  maximum), text "W  %  Wh/D" (`whDay` - today's target energy) at size
+  40 (OFF at 20); tube and caps scaled by `LAMP_SCALE`, text and rays
+  laid out unscaled.
 - Refill tap: the user's `images/tap.png` split into `tap-body.png`
   (white mask above the nozzle, alpha scaled so the body is solid, painted
   in the state color via an SVG `<mask>`, highlights kept lighter; the
   inlet tail - rows 45-72 only, the handle stays whole - cut at x 172
   where its straight part starts) and
   `tap-water.png` (shown only when active, mirrored every 0.4 s around
-  the stream's axis x = 76). Refill pipe filter -> tap: solid, as thick
+  the stream's axis x = 76, drawn 165 high and stretched 1.17 down from
+  the nozzle so the splash lands on the water surface; tap.png's last row
+  - a light-blue border line - is dropped from both layers). Refill pipe filter -> tap: solid, as thick
   as the tap inlet (20), rounded bends, same state color as the tap, and
-  it continues the cut tail exactly (`TAP_INLET` x 172, y 59) - no
-  visible joint.
+  it continues the cut tail (`TAP_INLET` x 172, y 59), starting 1.5
+  inside it - an exact butt joint showed a hairline anti-aliasing seam.
 - Air compressor: flat illustration after `images/air-compressor.png`
   (finned block, black motor, handle, silver dome, brass outlet),
   mirrored; its air line in dark blue `#1a3a8f` (`solidColor(state,
   O2_LINE_COLOR)`).
 - CO2 cylinder: the user's `images/co2.png` cut out (`co2-cylinder.png`);
   its gas line `solidColor(state)` - black / light grey / red.
+- Diffusers (O2 blue, CO2 grey; `Diffuser`): small pressed-stone
+  cylinders with a speckled grain texture (sides and top) at the end of
+  each gas line;
+  the bubbles rise from them - drawn over the diffusers, the lowest one
+  centered on the diffuser's top edge.
 - Bubbles (O2, CO2): only while the supply is active (none when off, not
-  added or in error); silvery blue `BUBBLE_COLOR`, 1.33 px outline, faint
+  added or in error); blue `BUBBLE_COLOR` (#3f8fcf), 1.33 px outline, faint
   white fill, highlights; mirrored every 0.4 s around the tube's axis,
   the lowest bubble small and centered on the outlet.
 - `WaterFilter` (2026-10-04): the whole shape after the user's cut-out
@@ -5941,21 +5965,32 @@ configured), `inactive`, `active`, `error`. Two drawing schemes:
   small skirt, straight housings with slightly rounded bottoms, evenly
   spaced; see-through, showing cartridges after images/cartrige.png:
   mechanical (white, blue net, orange end seals), softening (white
-  pleated, two dark crimson end seals of the same shape), carbon (dark
+  paper accordion - grey folds spaced as on a round cartridge, wider in the
+  middle, denser at the edges - and two blue end seals), carbon (dark
   grey mesh); SVG patterns for textures; outlines 3 thick (`FILTER_STROKE`)
   in darker greys. The refill line enters the back plate's right side.
-- `BioFilter`: dark asphalt housing, lid, three equal media sections -
+- `BioFilter`: dark asphalt housing, a hose adapter on top of the lid
+  (REFACTORING.png; the two Clogging connectors end on it), lid, three
+  equal media sections -
   bio rings, uniform pellets, blue sponge.
 - `WaterPump`: housing colored by the flow gauge's current zone
   (`housingColor`), drawn as a cylinder with a domed end; ribbed inlet
   and outlet pipes (`INLET` measured from the user's
-  images/water-pump-new.png); all red on error.
-- `SpiralHeater`: grey coil when idle; glowing orange with a wide heat
-  halo and one small wavy ray per side while active.
-- `UvSterilizer`: upright 44 x 200, a usually passive element that must
+  images/water-pump-new.png); no carrying handle; all red on error.
+- `SpiralHeater`: top redrawn by the user in the UV sterilizer's style -
+  a black rounded cap with a red power LED (lit while heating), the rods
+  coming out from under it; grey coil
+  when idle; glowing orange with a wide heat halo and one small wavy ray
+  per side while active.
+- `UvSterilizer`: proportions from the user's REFACTORING-2.png - two
+  black cable entries (narrow over wide), the heater's black cap (same
+  30 x 40, but rounded on top only) with the red LED, silver collar "UV", quartz sleeve
+  (`glassLen`, the panel sets it so the UV is exactly as tall as the
+  fertilizer block, top on the pumps' top), black bottom cap; a usually
+  passive element that must
   catch the eye when active - strong cyan glow on both sides flickering
   hard (instant switch, 0.25 s cycle) and a red power LED in the top cap;
-  placed between the compressor and the O2 gauge until the final layout.
+  placed left of the fertilizer channels.
 - Fertilizer channels (2026-10-04, after the user's mockup
   images/plant-bottle-pump.png): per channel two separate elements with
   their own states/errors - `pumpN` (`DosingPump`: black head with ears
@@ -5964,7 +5999,8 @@ configured), `inactive`, `active`, `error`. Two drawing schemes:
   when not added, the whole bottle in reds on error (body, cap, rings,
   level) -, fill = level colored by its zone,
   spout and cap band in the channel's `capColor`, label = `fertilizer`
-  short name + `volumeL` + `daysLeft` - estimated days until empty, e.g.
+  short name + `volumeL` + `daysLeft` (body outline lighter, #6b7480,
+  than the cap parts) - estimated days until empty, e.g.
   "1.27L / 57d"; bottles 66 wide, 4 apart, the 60-wide pump centered over
   each; rotor and tube outlines dark for contrast). All pumps and bottles
   look alike; the level

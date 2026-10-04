@@ -104,6 +104,17 @@ const AquariumDashboard = () => {
                     <CTableDataCell>
                       <div className="d-flex align-items-center gap-2">
                         {HAS_VALUE.has(e.kind) && <NumberCell value={e.value} onChange={(v) => patch(e.id, { value: v })} />}
+                        {e.kind === 'lamp' && (
+                          <CFormInput
+                            size="sm"
+                            type="number"
+                            step="1"
+                            style={{ width: '5rem' }}
+                            value={e.whDay ?? ''}
+                            title="Wh/D - today's target energy"
+                            onChange={(ev) => patch(e.id, { whDay: num(ev.target.value) })}
+                          />
+                        )}
                         {e.kind === 'bottle' && (
                           <>
                             <CFormInput

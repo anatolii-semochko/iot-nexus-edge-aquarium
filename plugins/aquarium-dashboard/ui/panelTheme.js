@@ -24,7 +24,7 @@ export const STROKE = 4.5
 export const STROKE_THIN = 3
 
 // Fixed-color extras.
-export const BUBBLE_COLOR = '#5aa7dc' // O2/CO2 bubbles - natural silvery blue
+export const BUBBLE_COLOR = '#3f8fcf' // O2/CO2 bubbles - natural blue, a bit darker for contrast
 export const ZONE_COLORS = { red: '#e55353', yellow: '#f9b115', green: '#2eb85c' }
 export const INK = '#2b2f36' // gauge rim, needle, text
 

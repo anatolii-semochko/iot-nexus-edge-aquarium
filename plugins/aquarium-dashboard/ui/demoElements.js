@@ -26,7 +26,7 @@ export const DEMO_ELEMENTS = [
     limits: { min: 0, max: 180, errLow: 15, warnLow: 35, warnHigh: null, errHigh: null } },
 
   { id: 'weather', kind: 'weather', name: 'Weather (rain)', state: 'active', thunder: true },
-  { id: 'lamp', kind: 'lamp', name: 'Light', unit: 'W', state: 'active', value: 34.7, limits: { max: 55 } },
+  { id: 'lamp', kind: 'lamp', name: 'Light', unit: 'W', state: 'active', value: 34.7, whDay: 600, limits: { max: 55 } },
   { id: 'tap', kind: 'device', name: 'Fresh water refill', state: 'active' },
   { id: 'filter', kind: 'device', name: 'Filter', state: 'active' },
   { id: 'heater', kind: 'device', name: 'Heater', state: 'active' },

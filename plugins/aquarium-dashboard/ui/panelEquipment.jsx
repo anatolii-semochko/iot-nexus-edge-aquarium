@@ -95,6 +95,8 @@ export const BioFilter = ({ x, y, state }) => {
           <rect x={SECTION.x} y={SECTION.tops[0]} width={SECTION.w} height={SECTION.tops[2] + SECTION.h - SECTION.tops[0]} />
         </clipPath>
       </defs>
+      {/* hose adapter on top of the lid (REFACTORING.png) */}
+      <path d="M33 8 V1.5 Q33 -1.5 36 -1.5 H84 Q87 -1.5 87 1.5 V8 Z" fill={p.lid} />
       {/* lid */}
       <path d="M8 32 Q8 9 32 7 H88 Q112 9 112 32 Z" fill={p.lid} />
       <path d="M22 14 Q24 11 34 10 H86 Q96 11 98 14 Z" fill={p.lidLight} />
@@ -130,7 +132,8 @@ export const BioFilter = ({ x, y, state }) => {
 // After water-pump.png (inlet as in the user's water-pump-new.png): black
 // ribbed inlet and outlet pipes, housing in
 // `housingColor` (the flow gauge's current zone color - set by the
-// panel), handle, base. Error: the whole pump red. Local size 190 x 120.
+// panel), base (no carrying handle since REFACTORING.png). Error: the whole
+// pump red. Local size 190 x 120 (outlet pipe top at y 4).
 
 const PUMP_PALETTES = {
   natural: { dark: '#24272b', darkLight: '#4a4f56', shine: '#ffffff' },
@@ -180,63 +183,60 @@ export const WaterPump = ({ x, y, state, housingColor }) => {
       </defs>
       <path d={HOUSING_PATH} fill={housing} />
       <path d={HOUSING_PATH} fill={`url(#${shadeId})`} />
-      <path d="M128 30 A6 41 0 0 1 128 112" fill="none" stroke="#000" strokeOpacity={0.15} strokeWidth={2} />
       <rect x={78} y={30} width={10} height={82} rx={3} fill={p.dark} />
-      {/* handle */}
-      <path d="M102 31 V15 Q102 9 108 9 H162 Q168 9 168 15 V31" fill="none" stroke={p.dark} strokeWidth={7} strokeLinejoin="round" />
     </g>
   )
 }
 
 // --- Spiral heater -----------------------------------------------------------
-// After spiral heater.png: plug head with cable, two rods, a coil. Grey
-// coil when not heating; glowing (orange/yellow with a soft heat halo)
-// while active. Local size 72 x 150.
+// After spiral heater.png; top redrawn by the user in REFACTORING.png
+// (2026-10-04) in the UV sterilizer's style: a black rounded cap with a
+// red power LED (lit while heating), then two rods and the coil. Grey coil
+// when idle; glowing orange with a soft heat halo and one small wavy ray
+// per side while active. Local size 72 x 140 (center x 36).
 
 const HEATER_PALETTES = {
-  idle: { head: '#eceff2', headShade: '#c9ced4', dot: '#8d949c', cable: '#24272b', coil: '#9aa0a6', coilBack: '#7b828a' },
-  hot: { head: '#eceff2', headShade: '#c9ced4', dot: '#8d949c', cable: '#24272b', coil: '#ffb02e', coilBack: '#e0531a' },
-  absent: { head: '#f3f5f7', headShade: '#dde2e7', dot: '#cfd5dc', cable: '#c3cad3', coil: '#d5dbe1', coilBack: '#c3cad3' },
-  error: { head: '#fbe3e3', headShade: '#f0b3b3', dot: '#d96b6b', cable: '#b23a3a', coil: '#e55353', coilBack: '#b23a3a' },
+  idle: { cap: '#24272b', cable: '#24272b', coil: '#9aa0a6', coilBack: '#7b828a', ledOff: '#5a2424' },
+  hot: { cap: '#24272b', cable: '#24272b', coil: '#ffb02e', coilBack: '#e0531a', ledOff: '#5a2424' },
+  absent: { cap: '#c3cad3', cable: '#c3cad3', coil: '#d5dbe1', coilBack: '#c3cad3', ledOff: '#dde2e7' },
+  error: { cap: '#b23a3a', cable: '#b23a3a', coil: '#e55353', coilBack: '#b23a3a', ledOff: '#7a2424' },
 }
-const COILS = [96, 109, 122, 135]
-const COIL = { cx: 36, rx: 28, ry: 6.5 }
+const COILS = [93, 106, 119, 132]
+const COIL = { cx: 36, rx: 33, ry: 6.5 }
 
 export const SpiralHeater = ({ x, y, state }) => {
   const key = state === 'absent' ? 'absent' : state === 'error' ? 'error' : state === 'active' ? 'hot' : 'idle'
   const p = HEATER_PALETTES[key]
   const glowId = useId()
+  const ledGlowId = useId()
+  const hot = key === 'hot'
   const left = COIL.cx - COIL.rx
   const right = COIL.cx + COIL.rx
   const coilArc = (cy, front) => `M${left} ${cy} A${COIL.rx} ${COIL.ry} 0 0 ${front ? 0 : 1} ${right} ${cy}`
   return (
     <g transform={`translate(${x} ${y})`}>
       <title>Heater</title>
-      <defs>{blurFilter(glowId, 9)}</defs>
-      {key === 'hot' && (
+      <defs>
+        {blurFilter(glowId, 9)}
+        {blurFilter(ledGlowId, 2.5)}
+      </defs>
+      {hot && (
         <g>
           {/* heat radiation: a wide soft halo plus one small wavy ray per side */}
-          <ellipse cx={COIL.cx} cy={114} rx={62} ry={50} fill="#ff8a1f" opacity={0.4} filter={`url(#${glowId})`} />
-          <ellipse cx={COIL.cx} cy={116} rx={40} ry={30} fill="#ffb02e" opacity={0.45} filter={`url(#${glowId})`} />
-          <path
-            d="M-8 104 q-5 5 0 10 t0 10 M80 104 q5 5 0 10 t0 10"
-            fill="none"
-            stroke="#ff8a1f"
-            strokeWidth={2.5}
-            strokeLinecap="round"
-            opacity={0.7}
-          />
+          <ellipse cx={COIL.cx} cy={110} rx={66} ry={50} fill="#ff8a1f" opacity={0.4} filter={`url(#${glowId})`} />
+          <ellipse cx={COIL.cx} cy={112} rx={44} ry={30} fill="#ffb02e" opacity={0.45} filter={`url(#${glowId})`} />
+          <path d="M-10 100 q-5 5 0 10 t0 10 M82 100 q5 5 0 10 t0 10" fill="none" stroke="#ff8a1f" strokeWidth={2.5} strokeLinecap="round" opacity={0.7} />
         </g>
       )}
-      {/* cable + head */}
-      <path d="M36 0 V12" stroke={p.cable} strokeWidth={6} strokeLinecap="round" />
-      <path d="M20 12 H52 L49 46 Q48 50 44 50 H28 Q24 50 23 46 Z" fill={p.head} />
-      <path d="M44 12 H52 L49 46 Q48 50 44 50 Z" fill={p.headShade} />
-      {[20, 27, 34].map((dy) => (
-        <circle key={dy} cx={36} cy={dy} r={1.6} fill={p.dot} />
-      ))}
-      {/* rods */}
-      <path d={`M30 50 V${COILS[0]} M42 50 V${COILS[0] - 4}`} stroke={p.coil} strokeWidth={5} strokeLinecap="round" />
+      {/* rods - drawn first, so they come out from under the cap (as if
+          sealed into it from below) */}
+      <path d={`M30 51 V${COILS[0]} M42 51 V${COILS[0] - 4}`} stroke={p.coil} strokeWidth={5} strokeLinecap="round" />
+      {/* cable + black cap with the power LED */}
+      <rect x={32} y={0} width={8} height={12} rx={2} fill={p.cable} />
+      <rect x={21} y={11} width={30} height={40} rx={6} fill={p.cap} />
+      {hot && <circle cx={36} cy={30} r={7} fill="#ff2a2a" opacity={0.7} filter={`url(#${ledGlowId})`} />}
+      <circle cx={36} cy={30} r={4} fill={hot ? '#ff3b30' : p.ledOff} />
+      {hot && <circle cx={34.6} cy={28.6} r={1.2} fill="#ffd0cc" />}
       {/* coil: back halves darker, front halves on top */}
       {COILS.map((cy) => (
         <path key={`b${cy}`} d={coilArc(cy, false)} fill="none" stroke={p.coilBack} strokeWidth={4.5} strokeLinecap="round" />
@@ -244,7 +244,7 @@ export const SpiralHeater = ({ x, y, state }) => {
       {COILS.map((cy) => (
         <path key={`f${cy}`} d={coilArc(cy, true)} fill="none" stroke={p.coil} strokeWidth={5.5} strokeLinecap="round" />
       ))}
-      {key === 'hot' &&
+      {hot &&
         COILS.map((cy) => (
           <path key={`h${cy}`} d={coilArc(cy, true)} fill="none" stroke="#fff3b0" strokeWidth={1.6} strokeLinecap="round" opacity={0.9} />
         ))}
@@ -253,21 +253,43 @@ export const SpiralHeater = ({ x, y, state }) => {
 }
 
 // --- UV sterilizer ------------------------------------------------------------
-// After uv-lamp.png, standing upright: black caps, silver collar marked UV,
-// quartz sleeve with a U-shaped lamp. A critical, usually passive element
-// (short runs against bio-blooms), so while active it must catch the eye:
-// a strong cyan glow, equal on both sides, flickering hard (instant
-// bright/dim switch, 0.25 s cycle - `.aq-flicker` in AquariumInfoPanel.jsx).
-// Local size 44 x 200 (plus the glow); cable stub on top, a red power LED
-// in the top cap (lit while active).
+// Proportions from the user's mockup uv-lamp-2.png (2026-10-06), measured
+// in mockup pixels and scaled by the same factor as the dosing pumps
+// (~0.75 scene units per pixel): a long thin cable tail on top, the
+// rubber strain-relief sleeve, the black cap (top radii only) with the
+// red power LED, a silver collar marked UV (gray outline on both sides),
+// and the quartz sleeve - square top under the collar, a plain round U
+// bend at the bottom, no bottom cap - holding a U-shaped lamp.
+// A critical, usually passive element (short runs against bio-blooms), so
+// while active it must catch the eye: a strong cyan glow around the glass
+// flickering hard (instant bright/dim switch, 0.25 s cycle -
+// `.aq-flicker`), LED lit.
+// Local width UV_WIDTH (center UV_WIDTH / 2); height UV_GLASS_TOP +
+// glassLen - the panel sets glassLen so the glass ends on the bottles'
+// bottom line.
 
 const UV_PALETTES = {
   natural: { dark: '#24272b', metal: '#c4c9cf', metalDark: '#7d858e', text: '#24272b', glass: '#e4edf2', lampOff: '#b7c4cd', lampOn: '#f2fdff', ledOff: '#5a2424' },
   absent: { dark: '#c3cad3', metal: '#e9edf1', metalDark: '#cfd5dc', text: '#c3cad3', glass: '#f3f6f8', lampOff: '#dde2e7', lampOn: '#dde2e7', ledOff: '#dde2e7' },
   error: { dark: '#b23a3a', metal: '#f4c4c4', metalDark: '#e55353', text: '#b23a3a', glass: '#fbe6e6', lampOff: '#e58e8e', lampOn: '#e58e8e', ledOff: '#7a2424' },
 }
+// Part sizes (scene units), top to bottom.
+const UV_PARTS = {
+  cable: { w: 6.8, h: 15.4 },
+  sleeve: { w: 13.9, h: 18.7 },
+  cap: { w: 35.8, h: 39.4, r: 3.8 },
+  collar: { w: 34.7, h: 31.9 },
+  glass: { w: 30.1 },
+  // U lamp: legs this far from the center, tube width, gap between the
+  // bend and the glass bottom
+  lamp: { offset: 5.6, w: 4.4, bottomGap: 4.3 },
+}
+export const UV_WIDTH = UV_PARTS.cap.w
+const UV_CAP_TOP = UV_PARTS.cable.h + UV_PARTS.sleeve.h
+const UV_COLLAR_TOP = UV_CAP_TOP + UV_PARTS.cap.h
+export const UV_GLASS_TOP = UV_COLLAR_TOP + UV_PARTS.collar.h
 
-export const UvSterilizer = ({ x, y, state }) => {
+export const UvSterilizer = ({ x, y, state, glassLen = 186.4 }) => {
   const v = variantOf(state)
   const p = UV_PALETTES[v]
   const glowId = useId()
@@ -275,6 +297,14 @@ export const UvSterilizer = ({ x, y, state }) => {
   const ledGlowId = useId()
   const on = state === 'active'
   const lamp = on ? p.lampOn : p.lampOff
+  const cx = UV_WIDTH / 2
+  const { cable, sleeve, cap, collar, glass } = UV_PARTS
+  const collarX = cx - collar.w / 2
+  const glassX = cx - glass.w / 2
+  const glassR = glass.w / 2
+  const glassBottom = UV_GLASS_TOP + glassLen
+  const ledY = UV_CAP_TOP + cap.h * 0.48
+  const lampBendY = glassBottom - UV_PARTS.lamp.bottomGap - UV_PARTS.lamp.offset
   return (
     <g transform={`translate(${x} ${y})`}>
       <title>UV sterilizer</title>
@@ -285,24 +315,57 @@ export const UvSterilizer = ({ x, y, state }) => {
       </defs>
       {on && (
         <g className="aq-flicker">
-          <ellipse cx={22} cy={122} rx={66} ry={92} fill="#4fd8ff" opacity={0.42} filter={`url(#${haloId})`} />
-          <rect x={4} y={56} width={36} height={132} rx={18} fill="#38d0ff" opacity={0.8} filter={`url(#${glowId})`} />
+          <ellipse cx={cx} cy={UV_GLASS_TOP + glassLen / 2} rx={glass.w / 2 + 37} ry={glassLen * 0.7} fill="#4fd8ff" opacity={0.42} filter={`url(#${haloId})`} />
+          <rect
+            x={glassX - 3}
+            y={UV_GLASS_TOP - 3}
+            width={glass.w + 6}
+            height={glassLen + 6}
+            rx={glassR + 3}
+            fill="#38d0ff"
+            opacity={0.8}
+            filter={`url(#${glowId})`}
+          />
         </g>
       )}
-      <rect x={18} y={-10} width={8} height={12} rx={2} fill={p.dark} />
-      <rect x={4} y={0} width={36} height={32} rx={6} fill={p.dark} />
-      {/* power LED (2026-10-04): red while the lamp is active, dark otherwise */}
-      {on && <circle cx={22} cy={16} r={7} fill="#ff2a2a" opacity={0.7} filter={`url(#${ledGlowId})`} />}
-      <circle cx={22} cy={16} r={4} fill={on ? '#ff3b30' : p.ledOff} />
-      {on && <circle cx={20.6} cy={14.6} r={1.2} fill="#ffd0cc" />}
-      <rect x={6} y={30} width={32} height={32} fill={p.metal} />
-      <rect x={6} y={30} width={7} height={32} fill="#fff" opacity={0.35} />
-      <text x={22} y={51} textAnchor="middle" fontSize={12} fontWeight={800} fill={p.text}>
+      {/* cable tail, then the rubber strain-relief sleeve */}
+      <rect x={cx - cable.w / 2} y={0} width={cable.w} height={cable.h + 0.5} rx={1} fill={p.dark} />
+      <rect x={cx - sleeve.w / 2} y={cable.h} width={sleeve.w} height={sleeve.h + 0.5} rx={1.5} fill={p.dark} />
+      {/* black cap with the power LED - rounded on top only */}
+      <path
+        d={`M0 ${UV_COLLAR_TOP} V${UV_CAP_TOP + cap.r} Q0 ${UV_CAP_TOP} ${cap.r} ${UV_CAP_TOP} H${cap.w - cap.r} Q${cap.w} ${UV_CAP_TOP} ${cap.w} ${UV_CAP_TOP + cap.r} V${UV_COLLAR_TOP} Z`}
+        fill={p.dark}
+      />
+      {on && <circle cx={cx} cy={ledY} r={7} fill="#ff2a2a" opacity={0.7} filter={`url(#${ledGlowId})`} />}
+      <circle cx={cx} cy={ledY} r={4} fill={on ? '#ff3b30' : p.ledOff} />
+      {on && <circle cx={cx - 1.4} cy={ledY - 1.4} r={1.2} fill="#ffd0cc" />}
+      {/* collar */}
+      <rect x={collarX} y={UV_COLLAR_TOP} width={collar.w} height={collar.h} fill={p.metal} />
+      <rect x={collarX} y={UV_COLLAR_TOP} width={collar.w * 0.21} height={collar.h} fill="#fff" opacity={0.35} />
+      {/* outline on both sides of the collar - the sleeve's stroke color and width */}
+      <path
+        d={`M${collarX + 0.5} ${UV_COLLAR_TOP} V${UV_GLASS_TOP} M${collarX + collar.w - 0.5} ${UV_COLLAR_TOP} V${UV_GLASS_TOP}`}
+        stroke={p.metalDark}
+        strokeWidth={1}
+      />
+      <text x={cx} y={UV_COLLAR_TOP + collar.h * 0.55 + 3.8} textAnchor="middle" fontSize={11} fontWeight={800} fill={p.text}>
         UV
       </text>
-      <rect x={9} y={60} width={26} height={124} rx={13} fill={p.glass} opacity={on ? 0.55 : 0.9} stroke={p.metalDark} strokeWidth={1} />
-      <path d="M16 63 V170 A6 6 0 0 0 28 170 V63" fill="none" stroke={lamp} strokeWidth={4.5} strokeLinecap="round" />
-      <rect x={6} y={180} width={32} height={20} rx={5} fill={p.dark} />
+      {/* quartz sleeve: square top under the collar, a plain U bend at the bottom */}
+      <path
+        d={`M${glassX} ${UV_GLASS_TOP} H${glassX + glass.w} V${glassBottom - glassR} A${glassR} ${glassR} 0 0 1 ${glassX} ${glassBottom - glassR} Z`}
+        fill={p.glass}
+        opacity={on ? 0.55 : 0.9}
+        stroke={p.metalDark}
+        strokeWidth={1}
+      />
+      <path
+        d={`M${cx - UV_PARTS.lamp.offset} ${UV_GLASS_TOP + 2} V${lampBendY} A${UV_PARTS.lamp.offset} ${UV_PARTS.lamp.offset} 0 0 0 ${cx + UV_PARTS.lamp.offset} ${lampBendY} V${UV_GLASS_TOP + 2}`}
+        fill="none"
+        stroke={lamp}
+        strokeWidth={UV_PARTS.lamp.w}
+        strokeLinecap="round"
+      />
     </g>
   )
 }
@@ -375,13 +438,16 @@ const BOTTLE_FILL_TOP = 46
 const BOTTLE_FILL_BOTTOM = 160
 const FILL_COLORS = { green: '#2eb85c', yellow: '#f9b115', red: '#e55353' }
 
-export const FertilizerBottle = ({ x, y, state, level, limits, capColor, fertilizer, volumeL, daysLeft }) => {
+// `sx` / `sy` - drawing scales (REFACTORING.png made the bottle taller than
+// wide): shapes are scaled, the label text is not - only placed.
+export const FertilizerBottle = ({ x, y, state, level, limits, capColor, fertilizer, volumeL, daysLeft, sx = 1, sy = 1 }) => {
   const clipId = useId()
   const absent = state === 'absent'
   // Error (2026-10-04): the whole bottle in reds like the other elements -
   // not just the outline, which was too easy to miss.
   const error = state === 'error'
   const outline = absent ? '#c3cad3' : error ? '#c43c3c' : '#24272b'
+  const bodyOutline = absent ? '#c3cad3' : error ? '#c43c3c' : '#6b7480'
   const ring = absent ? '#dde2e7' : error ? '#e07a7a' : '#7d858e'
   const cap = absent ? '#e3e7ec' : error ? '#e55353' : capColor
   const bodyBg = absent ? '#f6f8fa' : error ? '#f8d3d3' : '#f3f8fb'
@@ -398,6 +464,7 @@ export const FertilizerBottle = ({ x, y, state, level, limits, capColor, fertili
           <path d={BOTTLE_BODY} />
         </clipPath>
       </defs>
+      <g transform={`scale(${sx} ${sy})`}>
       <rect x={28} y={0} width={10} height={14} rx={2} fill={cap} stroke={outline} strokeWidth={1.5} />
       <rect x={19} y={12} width={28} height={8} rx={3} fill={ring} stroke={outline} strokeWidth={1.5} />
       <rect x={13} y={19} width={40} height={14} rx={4} fill={cap} stroke={outline} strokeWidth={1.5} />
@@ -406,18 +473,20 @@ export const FertilizerBottle = ({ x, y, state, level, limits, capColor, fertili
       {!absent && lv > 0 && (
         <rect x={0} y={top} width={BOTTLE_W} height={BOTTLE_FILL_BOTTOM - top} fill={levelColor} opacity={0.8} clipPath={`url(#${clipId})`} />
       )}
-      <path d={BOTTLE_BODY} fill="none" stroke={outline} strokeWidth={2.5} strokeLinejoin="round" />
-      <text x={BOTTLE_W / 2} y={94} textAnchor="middle" fontSize={nameSize} fontWeight={800} fill={text}>
+      {/* the body's outline lighter than the cap parts' (2026-10-04) */}
+      <path d={BOTTLE_BODY} fill="none" stroke={bodyOutline} strokeWidth={2.5} strokeLinejoin="round" />
+      </g>
+      <text x={(BOTTLE_W / 2) * sx} y={94 * sy} textAnchor="middle" fontSize={nameSize * sx} fontWeight={800} fill={text}>
         {name}
       </text>
       {volumeL != null && (
-        <text x={BOTTLE_W / 2} y={114} textAnchor="middle" fontSize={14} fontWeight={700} fill={text}>
+        <text x={(BOTTLE_W / 2) * sx} y={114 * sy} textAnchor="middle" fontSize={14 * sx} fontWeight={700} fill={text}>
           {`${Number(volumeL).toFixed(2)}L`}
         </text>
       )}
       {/* estimated time until the bottle runs empty */}
       {daysLeft != null && (
-        <text x={BOTTLE_W / 2} y={133} textAnchor="middle" fontSize={14} fontWeight={700} fill={text}>
+        <text x={(BOTTLE_W / 2) * sx} y={133 * sy} textAnchor="middle" fontSize={14 * sx} fontWeight={700} fill={text}>
           {`${Math.round(daysLeft)}d`}
         </text>
       )}
@@ -433,14 +502,14 @@ export const FertilizerBottle = ({ x, y, state, level, limits, capColor, fertili
 // and straight housings with slightly rounded bottoms. The housings are
 // see-through, showing the cartridges (after images/cartrige.png):
 // 1 mechanical - white with a blue net, orange end seals; 2 softening -
-// white pleated, two dark crimson end seals of the same shape; 3 carbon -
+// white paper accordion (grey folds), two blue end seals of the same shape; 3 carbon -
 // dark grey mesh. Local size ~212 x 183; the refill line enters the back
 // plate's right side around y 20.
 const WATER_FILTER_PALETTES = {
   natural: {
     head: '#f1f4f7', headEdge: '#8a929a', fitting: '#4a4f56', glass: '#dcebf3', glassEdge: '#6b8494',
     netBg: '#f4f8fc', net: '#3f86d6', netCap: '#e0702c',
-    pleatBg: '#f7f7f7', pleat: '#cfd3d8', pleatCap: '#9e1b3a',
+    pleatBg: '#fbfbf8', pleat: '#8f969d', pleatCap: '#2f6fd6',
     carbon: '#5a5f64', mesh: '#82888e',
   },
   absent: {
@@ -452,7 +521,7 @@ const WATER_FILTER_PALETTES = {
   error: {
     head: '#fbe6e6', headEdge: '#e58e8e', fitting: '#c43c3c', glass: '#fbe6e6', glassEdge: '#e55353',
     netBg: '#fbeaea', net: '#e07a7a', netCap: '#d65a5a',
-    pleatBg: '#fbeaea', pleat: '#eab0b0', pleatCap: '#a83232',
+    pleatBg: '#fbeaea', pleat: '#d97373', pleatCap: '#a83232',
     carbon: '#b84444', mesh: '#d46a6a',
   },
 }
@@ -466,13 +535,15 @@ const housingPath = (c) =>
   `M${c - HOUSING_HALF} ${HOUSING_TOP} V${HOUSING_BOTTOM - 9} Q${c - HOUSING_HALF} ${HOUSING_BOTTOM} ${c - HOUSING_HALF + 9} ${HOUSING_BOTTOM} ` +
   `H${c + HOUSING_HALF - 9} Q${c + HOUSING_HALF} ${HOUSING_BOTTOM} ${c + HOUSING_HALF} ${HOUSING_BOTTOM - 9} V${HOUSING_TOP} Z`
 const capPath = (c) => `M${c - 30} 43 V31 Q${c - 30} 10 ${c - 9} 10 H${c + 9} Q${c + 30} 10 ${c + 30} 31 V43 Z`
+// Accordion fold positions across the cartridge (-1..1): sin of evenly
+// spaced angles - wider in the middle, denser at the edges.
+const ACCORDION = Array.from({ length: 13 }, (_, i) => Math.sin(((i - 6) * 13 * Math.PI) / 180))
 // Cartridge: 34 wide, its two end seals 36 wide.
 const CART = { half: 17, top: 58, bottom: 176, seal: 8 }
 
 export const WaterFilter = ({ x, y, state }) => {
   const p = WATER_FILTER_PALETTES[variantOf(state)]
   const netId = useId()
-  const pleatsId = useId()
   const meshId = useId()
   const clipBase = useId()
   const seals = (c, color) => (
@@ -487,9 +558,6 @@ export const WaterFilter = ({ x, y, state }) => {
       <defs>
         <pattern id={netId} width={6} height={6} patternUnits="userSpaceOnUse">
           <path d="M0 0 L6 6 M6 0 L0 6" stroke={p.net} strokeWidth={1.1} />
-        </pattern>
-        <pattern id={pleatsId} width={4} height={10} patternUnits="userSpaceOnUse">
-          <rect x={0} y={0} width={1.4} height={10} fill={p.pleat} />
         </pattern>
         <pattern id={meshId} width={7} height={7} patternUnits="userSpaceOnUse">
           <path d="M0 3.5 L3.5 0 L7 3.5 L3.5 7 Z" fill="none" stroke={p.mesh} strokeWidth={1} />
@@ -520,7 +588,12 @@ export const WaterFilter = ({ x, y, state }) => {
               {i === 1 && (
                 <>
                   <rect x={cx} y={CART.top} width={w} height={h} rx={3} fill={p.pleatBg} />
-                  <rect x={cx} y={CART.top} width={w} height={h} fill={`url(#${pleatsId})`} />
+                  {/* paper accordion: folds evenly spaced around the round
+                      cartridge, so they look wider apart in the middle and
+                      crowd towards the edges */}
+                  {ACCORDION.map((t) => (
+                    <line key={t} x1={c + CART.half * t} y1={CART.top} x2={c + CART.half * t} y2={CART.bottom} stroke={p.pleat} strokeWidth={1.2} />
+                  ))}
                   {seals(c, p.pleatCap)}
                 </>
               )}
@@ -546,3 +619,59 @@ export const WaterFilter = ({ x, y, state }) => {
     </g>
   )
 }
+
+// --- Gas diffuser -----------------------------------------------------------
+// Pressed-stone air/CO2 diffuser at the end of a gas line (REFACTORING.png,
+// 2026-10-04): a small cylinder with a lighter top, a speckled "pressed
+// grain" texture, a short dark nozzle below where the line joins. `color` -
+// the stone's own color (blue for O2, grey for CO2). Natural colors active
+// and inactive, light greys when not added, reds on error. Local size
+// 29 x 45; the nozzle's bottom (line joint) at (14.5, 45).
+export const DIFFUSER_SIZE = { w: 29, h: 45 }
+const shade = (hex, k) => {
+  const n = parseInt(hex.slice(1), 16)
+  const ch = (v) => Math.max(0, Math.min(255, Math.round(v * k)))
+  return `rgb(${ch((n >> 16) & 255)}, ${ch((n >> 8) & 255)}, ${ch(n & 255)})`
+}
+const GRAIN = (() => {
+  const rnd = sequence(23)
+  return Array.from({ length: 60 }, () => ({ x: 1.5 + rnd() * 26, y: 5 + rnd() * 25, light: rnd() > 0.5 }))
+})()
+// grain dots inside the top ellipse (center 14.5, 4; radii 14.5 x 4)
+const GRAIN_TOP = (() => {
+  const rnd = sequence(31)
+  const out = []
+  while (out.length < 18) {
+    const gx = 1.5 + rnd() * 26
+    const gy = 1 + rnd() * 6
+    if (((gx - 14.5) / 13) ** 2 + ((gy - 4) / 3) ** 2 < 1) out.push({ x: gx, y: gy, light: rnd() > 0.5 })
+  }
+  return out
+})()
+export const Diffuser = ({ x, y, state, color }) => {
+  const v = variantOf(state)
+  const base = v === 'absent' ? '#e3e7ec' : v === 'error' ? '#e57373' : color
+  const clipId = useId()
+  return (
+    <g transform={`translate(${x} ${y})`}>
+      <defs>
+        <clipPath id={clipId}>
+          <rect x={0} y={3} width={29} height={28} rx={3} />
+        </clipPath>
+      </defs>
+      <rect x={10} y={30} width={9} height={15} rx={2} fill={v === 'absent' ? '#c3cad3' : v === 'error' ? '#b23a3a' : '#2b2f36'} />
+      <rect x={0} y={3} width={29} height={28} rx={3} fill={base} stroke={shade(base, 0.6)} strokeWidth={1.5} />
+      <g clipPath={`url(#${clipId})`}>
+        {GRAIN.map((g, i) => (
+          <circle key={i} cx={g.x} cy={g.y} r={0.9} fill={g.light ? shade(base, 1.35) : shade(base, 0.7)} />
+        ))}
+      </g>
+      <ellipse cx={14.5} cy={4} rx={14.5} ry={4} fill={shade(base, 1.25)} stroke={shade(base, 0.6)} strokeWidth={1.5} />
+      {/* the top surface is pressed stone too */}
+      {GRAIN_TOP.map((g, i) => (
+        <circle key={`t${i}`} cx={g.x} cy={g.y} r={0.8} fill={g.light ? shade(base, 1.5) : shade(base, 0.8)} />
+      ))}
+    </g>
+  )
+}
+
