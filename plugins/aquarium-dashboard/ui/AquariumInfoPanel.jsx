@@ -104,8 +104,8 @@ const AquariumInfoPanel = ({ elements }) => {
   return (
     <svg viewBox={`0 0 ${W} ${H}`} style={{ width: '100%', height: 'auto', display: 'block', fontFamily: 'inherit' }}>
       <style>{`
-        .aq-flip { transform-box: fill-box; transform-origin: center; animation: aq-flip 0.8s steps(1, end) infinite; }
-        .aq-flip-axis { animation: aq-flip 0.8s steps(1, end) infinite; }
+        .aq-flip { transform-box: fill-box; transform-origin: center; animation: aq-flip 0.4s steps(1, end) infinite; }
+        .aq-flip-axis { animation: aq-flip 0.4s steps(1, end) infinite; }
         .aq-rain-a { animation: aq-rain-a 1s steps(1, end) infinite; }
         .aq-rain-b { animation: aq-rain-b 1s steps(1, end) infinite; }
         @keyframes aq-rain-a { 0% { transform: translateY(0); } 50% { transform: translateY(23px); } 100% { transform: translateY(0); } }

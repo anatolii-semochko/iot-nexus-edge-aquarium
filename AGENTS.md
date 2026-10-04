@@ -5902,6 +5902,22 @@ and the "Element states" table under the panel edits them in memory
   sterilizer, fertilizer dosing pump + bottle, three-stage water filter.
 - `SimpleRoundGauge.jsx` - every gauge. `panelTheme.js` - colors, line
   weights, `solidColor`. `demoElements.js` - demo data.
+- `demoScenario.js` (2026-10-04) - a 15-second looping demo for a short
+  portfolio video, played by the "Play demo" button on the panel card
+  (`useDemoFrame` in `AquariumDashboard.jsx`, frames chosen by wall-clock
+  time). `buildDemoFrames(base)` precomputes one elements array per 50 ms,
+  deterministic. Stages: 0-2 s devices appear one by one (inactive), in
+  order of importance; 2-12 s simulation with control loops - temperature
+  / heater, O2 / compressor, CO2 / CO2 supply (each on in the red zone, off
+  in the right-hand yellow zone), salinity / fresh-water tap (rises by
+  evaporation, the tap opens in its yellow zone and the refill dilutes it;
+  the water filter runs with the tap), light 0..100 %, UV on/off, dosing
+  pumps emptying the bottles unevenly (P and Fe run out -> error), filter
+  service days to 0, flow and clogging swinging between green and red, pH
+  against CO2, rain with lightning flashes; 12-15 s every device turns to
+  error one after another. In the demo the "CO2" gauge shows the dissolved
+  CO2 level (mg/l) - the normal demo data's CO2 days-left has no upper
+  warning zone and would not grow while CO2 is supplied.
 
 **States.** Every element takes `state`: `absent` (not added / not
 configured), `inactive`, `active`, `error`. Two drawing schemes:
@@ -5936,7 +5952,7 @@ configured), `inactive`, `active`, `error`. Two drawing schemes:
   in the state color via an SVG `<mask>`, highlights kept lighter; the
   inlet tail - rows 45-72 only, the handle stays whole - cut at x 172
   where its straight part starts) and
-  `tap-water.png` (shown only when active, mirrored every 0.4 s around
+  `tap-water.png` (shown only when active, mirrored every 0.2 s around
   the stream's axis x = 76, drawn 165 high and stretched 1.17 down from
   the nozzle so the splash lands on the water surface; tap.png's last row
   - a light-blue border line - is dropped from both layers). Refill pipe filter -> tap: solid, as thick
@@ -5956,7 +5972,7 @@ configured), `inactive`, `active`, `error`. Two drawing schemes:
   centered on the diffuser's top edge.
 - Bubbles (O2, CO2): only while the supply is active (none when off, not
   added or in error); blue `BUBBLE_COLOR` (#3f8fcf), 1.33 px outline, faint
-  white fill, highlights; mirrored every 0.4 s around the tube's axis,
+  white fill, highlights; mirrored every 0.2 s around the tube's axis,
   the lowest bubble small and centered on the outlet.
 - `WaterFilter` (2026-10-04): the whole shape after the user's cut-out
   images/water-filter-2.png (its chrome faucet and stickers left out),

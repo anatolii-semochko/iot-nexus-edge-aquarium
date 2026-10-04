@@ -1,5 +1,6 @@
-import React, { useState } from 'react'
+import React, { useEffect, useMemo, useState } from 'react'
 import {
+  CButton,
   CCard,
   CCardBody,
   CCardHeader,
@@ -15,6 +16,7 @@ import {
 } from '@coreui/react'
 import AquariumInfoPanel from './AquariumInfoPanel'
 import { DEMO_ELEMENTS } from './demoElements'
+import { DEMO_DURATION, FRAME_DT, buildDemoFrames } from './demoScenario'
 import { STATES, STATE_COLORS, STATE_LABELS, ZONE_COLORS } from './panelTheme'
 import { zoneAt } from 'src/components/indicators/PrecisionRoundGauge'
 
@@ -47,19 +49,44 @@ const NumberCell = ({ value, onChange }) => (
   />
 )
 
+// Plays the 15-second demo scenario in a loop (demoScenario.js) - for a
+// short video of the panel; the frame follows wall-clock time.
+const useDemoFrame = (playing, frames) => {
+  const [index, setIndex] = useState(0)
+  useEffect(() => {
+    if (!playing) return undefined
+    const start = performance.now()
+    let raf = 0
+    const tick = (now) => {
+      const t = ((now - start) / 1000) % DEMO_DURATION
+      setIndex(Math.min(frames.length - 1, Math.floor(t / FRAME_DT)))
+      raf = requestAnimationFrame(tick)
+    }
+    raf = requestAnimationFrame(tick)
+    return () => cancelAnimationFrame(raf)
+  }, [playing, frames])
+  return playing ? frames[index] : null
+}
+
 const AquariumDashboard = () => {
   const [elements, setElements] = useState(DEMO_ELEMENTS)
+  const [demo, setDemo] = useState(false)
+  const frames = useMemo(() => (demo ? buildDemoFrames(elements) : []), [demo, elements])
+  const demoFrame = useDemoFrame(demo, frames)
   const patch = (id, changes) => setElements((list) => list.map((e) => (e.id === id ? { ...e, ...changes } : e)))
   const patchLimit = (e, field, value) => patch(e.id, { limits: { ...e.limits, [field]: value } })
 
   return (
     <>
       <CCard className="mb-4">
-        <CCardHeader>
+        <CCardHeader className="d-flex align-items-center justify-content-between">
           <strong>Aquarium</strong>
+          <CButton size="sm" color={demo ? 'secondary' : 'primary'} variant="outline" onClick={() => setDemo((d) => !d)}>
+            {demo ? 'Stop demo' : `Play demo (${DEMO_DURATION} s loop)`}
+          </CButton>
         </CCardHeader>
         <CCardBody>
-          <AquariumInfoPanel elements={elements} />
+          <AquariumInfoPanel elements={demoFrame ?? elements} />
         </CCardBody>
       </CCard>
 

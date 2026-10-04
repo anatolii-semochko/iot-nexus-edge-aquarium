@@ -12,7 +12,7 @@ import cloudUrl from './weather-cloud.png?inline'
 
 const colorOf = (state) => STATE_COLORS[state] ?? STATE_COLORS.absent
 
-// Mirrors its content horizontally every 0.4 s (see the `.aq-flip*`
+// Mirrors its content horizontally every 0.2 s (see the `.aq-flip*`
 // rules in AquariumInfoPanel.jsx) - around its own bounding-box center,
 // or around the vertical line x = `axisX` (local units) when given - the
 // tap's stream is not centered in its image.
@@ -216,7 +216,7 @@ export const Lamp = ({ x, y, state, powerW, maxW, whDay }) => {
 // Refill tap - the user's own tap.png split in two layers
 // (tap-body.png: white mask of the tap, painted in the state color with
 // its highlights kept as lighter areas; tap-water.png: the stream in its
-// own blues). Water only while refilling, mirrored every 0.4 s.
+// own blues). Water only while refilling, mirrored every 0.2 s.
 // Local size = the image's 198 x 170; the splash sits at the bottom edge.
 export const TAP_SIZE = { w: 198, h: 170 }
 // Measured on the images: the stream's vertical axis, and the inlet tail
