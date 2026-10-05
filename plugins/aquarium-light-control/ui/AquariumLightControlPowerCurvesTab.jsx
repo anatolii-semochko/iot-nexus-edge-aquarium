@@ -25,6 +25,7 @@ import DefaultToggle from './DefaultToggle'
 import AquariumPowerCurvePreview from './AquariumPowerCurvePreview'
 import AquariumProfileChart from './AquariumProfileChart'
 import AquariumTestStopButton from './AquariumTestStopButton'
+import { cellEnergyHours, curveShapeOfPoints, resampleToGrid } from '../curveShape.ts'
 import {
   TEST_DURATION_OPTIONS_SEC,
   DEFAULT_TEST_DURATION_SEC,
@@ -57,36 +58,21 @@ const generateGrid = (stepMinutes) => {
   return Array.from({ length: count }, (_, i) => i * stepMinutes)
 }
 
-// Evaluates a set of points as a step function (each point's value holds
-// until the next point's minute) - the model these curves actually are
-// now (AGENTS_TO_DO.md 2026-09-01 clarification: "фіксована кількість
-// відрізків залежно від вибраного кроку", NOT a piecewise-linear curve
-// through arbitrary points). Wraps past midnight - the last point's
-// value holds through to the first point's own minute.
-const stepValueAt = (points, minute) => {
-  const sorted = [...points].sort((a, b) => a.minute - b.minute)
-  let value = sorted[sorted.length - 1]?.powerWatts ?? 0
-  for (const p of sorted) {
-    if (p.minute <= minute) value = p.powerWatts
-    else break
-  }
-  return value
-}
-
-// Resamples any point set onto a fresh even grid for `stepMinutes` -
-// used both when the step selector changes (regenerate the curve at the
-// new resolution) and defensively when loading a curve that predates
+// `resampleToGrid` (curveShape.ts) re-grids a curve when the step
+// selector changes, and defensively on load for a curve that predates
 // this dense-grid model (this project's own seeded "Default" curve was
-// created with step 3's sparse 2-point model).
-const resampleToGrid = (points, stepMinutes) =>
-  generateGrid(stepMinutes).map((minute) => ({ minute, powerWatts: stepValueAt(points, minute) }))
+// created with step 3's sparse 2-point model) - it reads the old points
+// as a step function, so the existing shape survives a resolution change.
 
-// Sum of each segment's power over its own duration - Power(W) x hours
-// = Wh directly. Segments are contiguous and cover the full day exactly
-// (by construction, `points.length === 1440/stepMinutes`), so this is a
-// plain sum, no interpolation/wrap-segment math needed anymore.
-const computeTotalWh = (points, stepMinutes) =>
-  points.reduce((sum, p) => sum + p.powerWatts * (stepMinutes / 60), 0)
+// Wh the curve really delivers over the day at its own native power -
+// integrated from the curve the process drives for this Smooth/Raw
+// method (curveShape.ts, AGENTS_TO_DO.md 2026-10-05), not a plain
+// `watts * step` sum: a smooth cell next to a 0W stretch gives part of
+// its area to the ramp.
+const computeTotalWh = (points, stepMinutes, calcMethod) => {
+  const hours = cellEnergyHours(curveShapeOfPoints(points, stepMinutes, calcMethod))
+  return resampleToGrid(points, stepMinutes).reduce((sum, p, k) => sum + p.powerWatts * hours[k], 0)
+}
 
 const emptyDraft = () => ({
   name: '',
@@ -298,7 +284,7 @@ const AquariumLightControlPowerCurvesTab = ({ process }) => {
   const renderEditor = (id) => {
     const draft = drafts[id]
     if (!draft) return null
-    const totalWh = computeTotalWh(draft.points, draft.stepMinutes)
+    const totalWh = computeTotalWh(draft.points, draft.stepMinutes, draft.calcMethod)
     // Test/Stop epic - the editor's own draft picks a duration/spectrum
     // (not yet saved anywhere on the row itself, purely local UI state
     // for this test run), defaulting to the shared constant/Default
@@ -525,7 +511,7 @@ const AquariumLightControlPowerCurvesTab = ({ process }) => {
                   className={noBorderWhenExpanded}
                   title="Energy (Wh) this curve would deliver over a full day at its own native power, before any Total/Day scaling."
                 >
-                  {computeTotalWh(resampleToGrid(c.points, c.step_minutes), c.step_minutes).toFixed(0)}Wh
+                  {computeTotalWh(c.points, c.step_minutes, c.calc_method).toFixed(0)}Wh
                 </CTableDataCell>
                 <CTableDataCell
                   className={noBorderWhenExpanded}

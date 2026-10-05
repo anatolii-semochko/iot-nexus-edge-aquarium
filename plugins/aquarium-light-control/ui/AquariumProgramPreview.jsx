@@ -1,5 +1,7 @@
 import React, { useId } from 'react'
 import { TOTAL_POWER_COLOR, TOTAL_POWER_FILL_OPACITY } from './theme'
+import { resampleToGrid } from '../curveShape.ts'
+import { buildCurvePaths } from './curvePaths'
 
 const MINUTES_PER_DAY = 1440
 
@@ -57,7 +59,11 @@ const mixCellColor = (channelWatts, mainChannels) => {
 // internal padding/gap between band and curve, unlike the big diagram's
 // own deliberate `bandGap` - there's no room for one at this size and
 // nothing to visually separate here.
-const AquariumProgramPreview = ({ periods, curve, mainChannels, profilesById, maxPower }) => {
+// `smooth` - the profile's own Smooth/Raw method; the curve is drawn
+// through the same shared code as the big chart (curvePaths.js ->
+// curveShape.ts, AGENTS_TO_DO.md 2026-10-05), exactly as the process
+// would drive it.
+const AquariumProgramPreview = ({ periods, curve, mainChannels, profilesById, maxPower, smooth }) => {
   const gradientId = useId()
   const clipId = useId()
   const width = 200
@@ -76,7 +82,7 @@ const AquariumProgramPreview = ({ periods, curve, mainChannels, profilesById, ma
 
   if (!curve) return <div style={{ width, height, background: '#000', borderRadius: 4, overflow: 'hidden' }} />
 
-  const sortedPoints = [...curve.points].sort((a, b) => a.minute - b.minute)
+  const sortedPoints = resampleToGrid(curve.points, curve.step_minutes)
   const sortedPeriods = [...periods].sort((a, b) => a.start - b.start)
 
   const x = (minute) => (minute / MINUTES_PER_DAY) * width
@@ -94,71 +100,18 @@ const AquariumProgramPreview = ({ periods, curve, mainChannels, profilesById, ma
     }
   })
 
-  // Same zero-aware anchor + run-splitting technique as the big diagram
-  // and AquariumPowerCurvePreview.jsx's own curve - a 0W stretch is a
-  // genuine gap in the line, not a flat line sitting on the baseline.
-  const dayAnchors = sortedPoints.flatMap((p) =>
-    p.powerWatts === 0
-      ? [
-          { minute: p.minute, py: y(0), zero: true },
-          { minute: p.minute + curve.step_minutes, py: y(0), zero: true },
-        ]
-      : [{ minute: p.minute + curve.step_minutes / 2, py: y(p.powerWatts), zero: false }],
-  )
-  const firstAnchor = dayAnchors[0]
-  const lastAnchor = dayAnchors[dayAnchors.length - 1]
-  const wrappedAnchors = [
-    { ...lastAnchor, minute: lastAnchor.minute - MINUTES_PER_DAY },
-    ...dayAnchors,
-    { ...firstAnchor, minute: firstAnchor.minute + MINUTES_PER_DAY },
-  ]
-  // Collapse duplicate boundary anchors from back-to-back 0W points -
-  // see ProgramDiagram's own identical fix (AGENTS_TO_DO.md 2026-09-10)
-  // for why: fewer redundant zero-length curve commands avoids a Chrome
-  // rasterizer quirk that can drop painting a sliver of otherwise-valid
-  // fill at certain zoom levels.
-  const anchors = wrappedAnchors.filter(
-    (a, i) => i === 0 || a.minute !== wrappedAnchors[i - 1].minute || a.py !== wrappedAnchors[i - 1].py,
-  )
-  const coords = anchors.map((a) => [x(a.minute), a.py])
-
-  let strokePath = ''
-  let runOpen = false
-  for (let i = 1; i < coords.length; i++) {
-    const [px, py] = coords[i - 1]
-    const [cx, cy] = coords[i]
-    const segmentVisible = !(anchors[i - 1].zero && anchors[i].zero)
-    if (!segmentVisible) {
-      if (runOpen) {
-        strokePath += ` L ${px},${py}`
-        runOpen = false
-      }
-      continue
-    }
-    if (!runOpen) {
-      strokePath += ` M ${px},${py}`
-      runOpen = true
-    }
-    strokePath += ` Q ${px},${py} ${(px + cx) / 2},${(py + cy) / 2}`
-  }
-  if (runOpen) {
-    const [lx, ly] = coords[coords.length - 1]
-    strokePath += ` L ${lx},${ly}`
-  }
-
-  // Monochrome transparent fill under the curve (AGENTS_TO_DO.md
-  // 2026-09-10 - "додай заливку під кривою в малому прев'ю програми"),
-  // same continuous-polygon-to-baseline technique as `ProgramDiagram`'s
-  // own `fillPath` - no zero-gap logic of its own needed, a true 0W
-  // stretch's own height is already ~0 there.
-  let fillPath = `M ${coords[0][0]},${coords[0][1]}`
-  for (let i = 1; i < coords.length; i++) {
-    const [px, py] = coords[i - 1]
-    const [cx, cy] = coords[i]
-    fillPath += ` Q ${px},${py} ${(px + cx) / 2},${(py + cy) / 2}`
-  }
-  fillPath += ` L ${coords[coords.length - 1][0]},${coords[coords.length - 1][1]}`
-  fillPath += ` L ${width},${curveTop + curveHeight} L 0,${curveTop + curveHeight} Z`
+  const { strokePath, fillPath } = buildCurvePaths({
+    cells: sortedPoints.map((p) => ({ unit: p.minute, totalW: p.powerWatts })),
+    cellUnits: curve.step_minutes,
+    totalUnits: MINUTES_PER_DAY,
+    valueOf: (c) => c.totalW,
+    zeroOf: (c) => c.totalW === 0,
+    smooth,
+    x,
+    y,
+    plotBottom: curveTop + curveHeight,
+    width,
+  })
 
   return (
     <svg

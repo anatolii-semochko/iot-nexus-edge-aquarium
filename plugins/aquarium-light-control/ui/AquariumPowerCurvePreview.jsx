@@ -1,19 +1,17 @@
 import React from 'react'
 import { BORDER_GREY, TOTAL_POWER_COLOR, TOTAL_POWER_FILL_OPACITY } from './theme'
+import { resampleToGrid } from '../curveShape.ts'
+import { buildCurvePaths } from './curvePaths'
 
 const MINUTES_PER_DAY = 1440
 
 // Table-row preview for a Power Curve (AGENTS_TO_DO.md 2026-09-04 table
-// redesign round) - a compact, non-interactive version of
-// `AquariumLightControlPowerCurvesTab.jsx`'s own "Viewer" mode
-// (quadratic-bezier-through-midpoints smoothing, same cyclic phantom-
-// point technique for correct curvature at the midnight edges) - no
+// redesign round) - a compact, non-interactive version of the big chart,
+// drawing the same curve through the same shared code (curvePaths.js ->
+// curveShape.ts, AGENTS_TO_DO.md 2026-10-05): smooth or raw per the
+// curve's own `calc_method`, exactly as the process would drive it - no
 // axis labels or gridlines, this is a glance-sized thumbnail, not a
-// diagram to read values off of. Zero-baseline and zero-gap-in-the-
-// line behavior mirror the Viewer's own fixes (AGENTS_TO_DO.md
-// 2026-09-04 round 2/3) - this component predates those rounds and had
-// fallen out of sync, showing a phantom sliver of line/fill at 0W spots
-// the Viewer itself no longer does.
+// diagram to read values off of.
 //
 // `maxPower` is the caller's own fixed system ceiling, not auto-scaled
 // to this curve's own data - auto-scaling per curve made every row's
@@ -25,8 +23,6 @@ const MINUTES_PER_DAY = 1440
 const AquariumPowerCurvePreview = ({ curve, maxPower }) => {
   const width = 200
   const height = 30
-  const sorted = [...curve.points].sort((a, b) => a.minute - b.minute)
-
   const x = (minute) => (minute / MINUTES_PER_DAY) * width
   // 0W maps flush to the bottom and maxPower flush to the top - no
   // padding on either side, see the Viewer's own comment on this same
@@ -37,66 +33,19 @@ const AquariumPowerCurvePreview = ({ curve, maxPower }) => {
   // - "На кроці 30хв зникає заливка під кривою").
   const y = (power) => height - (Math.min(power, maxPower) / maxPower) * height
 
-  // Zero points anchor at their own segment's true start/end (not
-  // center) - see the Viewer's own comment on this same fix for why a
-  // single centered anchor lets a ramp down from a small-but-nonzero
-  // neighbor visually overshoot past the true zero-crossing instant.
-  const dayAnchors = sorted.flatMap((p) =>
-    p.powerWatts === 0
-      ? [
-          { minute: p.minute, py: height, zero: true },
-          { minute: p.minute + curve.step_minutes, py: height, zero: true },
-        ]
-      : [{ minute: p.minute + curve.step_minutes / 2, py: y(p.powerWatts), zero: false }],
-  )
-  const firstAnchor = dayAnchors[0]
-  const lastAnchor = dayAnchors[dayAnchors.length - 1]
-  const wrappedAnchors = [
-    { ...lastAnchor, minute: lastAnchor.minute - MINUTES_PER_DAY },
-    ...dayAnchors,
-    { ...firstAnchor, minute: firstAnchor.minute + MINUTES_PER_DAY },
-  ]
-  // Collapse duplicate boundary anchors from back-to-back 0W points -
-  // see CurveViewer's own identical fix in
-  // AquariumLightControlPowerCurvesTab.jsx (AGENTS_TO_DO.md 2026-09-10).
-  const anchors = wrappedAnchors.filter(
-    (a, i) => i === 0 || a.minute !== wrappedAnchors[i - 1].minute || a.py !== wrappedAnchors[i - 1].py,
-  )
-  const coords = anchors.map((a) => [x(a.minute), a.py])
-
-  let fillPath = `M ${coords[0][0]},${coords[0][1]}`
-  for (let i = 1; i < coords.length; i++) {
-    const [px, py] = coords[i - 1]
-    const [cx, cy] = coords[i]
-    fillPath += ` Q ${px},${py} ${(px + cx) / 2},${(py + cy) / 2}`
-  }
-  fillPath += ` L ${coords[coords.length - 1][0]},${coords[coords.length - 1][1]}`
-
-  // Same run-splitting as the Viewer - a segment only draws when at
-  // least one endpoint is non-zero, so a true 0W stretch shows no line.
-  let strokePath = ''
-  let runOpen = false
-  for (let i = 1; i < coords.length; i++) {
-    const [px, py] = coords[i - 1]
-    const [cx, cy] = coords[i]
-    const segmentVisible = !(anchors[i - 1].zero && anchors[i].zero)
-    if (!segmentVisible) {
-      if (runOpen) {
-        strokePath += ` L ${px},${py}`
-        runOpen = false
-      }
-      continue
-    }
-    if (!runOpen) {
-      strokePath += ` M ${px},${py}`
-      runOpen = true
-    }
-    strokePath += ` Q ${px},${py} ${(px + cx) / 2},${(py + cy) / 2}`
-  }
-  if (runOpen) {
-    const [lx, ly] = coords[coords.length - 1]
-    strokePath += ` L ${lx},${ly}`
-  }
+  const cells = resampleToGrid(curve.points, curve.step_minutes).map((p) => ({ unit: p.minute, totalW: p.powerWatts }))
+  const { strokePath, fillPath } = buildCurvePaths({
+    cells,
+    cellUnits: curve.step_minutes,
+    totalUnits: MINUTES_PER_DAY,
+    valueOf: (c) => c.totalW,
+    zeroOf: (c) => c.totalW === 0,
+    smooth: curve.calc_method === 'smooth',
+    x,
+    y,
+    plotBottom: height,
+    width,
+  })
 
   return (
     <svg
@@ -127,7 +76,7 @@ const AquariumPowerCurvePreview = ({ curve, maxPower }) => {
             2026-09-10 - "ці стилі також... в стрічковому малому
             в'ювері"), matching CurveViewer's own black-background
             palette. */}
-        <path d={`${fillPath} L ${width},${height} L 0,${height} Z`} fill={TOTAL_POWER_COLOR} fillOpacity={TOTAL_POWER_FILL_OPACITY} stroke="none" />
+        <path d={fillPath} fill={TOTAL_POWER_COLOR} fillOpacity={TOTAL_POWER_FILL_OPACITY} stroke="none" />
         <path d={strokePath} fill="none" stroke={TOTAL_POWER_COLOR} strokeWidth={1.5} strokeOpacity={0.85} />
       </g>
     </svg>

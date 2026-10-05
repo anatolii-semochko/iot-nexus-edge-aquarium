@@ -470,21 +470,12 @@ const ControlTab = ({ process }) => {
     }
   }, [dayCells])
 
-  // Item 1 (AGENTS_TO_DO.md 2026-09-19, "графік кривої не відповідає
-  // тому, який є візуалізований в Day Profiles Tab. Лінії поломані.") -
-  // the diagram itself must NOT reuse `dayCells` above: that's `/dmctw`'s
-  // dense, hardware-clamped 1440-per-minute grid, right for `liveMax`
-  // but wrong for the chart - feeding that many already-linearly-
-  // interpolated points into `AquariumProfileChart`'s bezier smoothing
-  // can't reproduce the rounded shape the SAME smoothing produces when
-  // fed a curve's own few, widely-spaced breakpoints directly (what Day
-  // Curves/Day Profiles' own tabs actually do). `dmctw.chartCells` is
-  // `/dmctw`'s own second representation of the identical resolved
-  // shape, sampled at the leaf's native breakpoint granularity and left
-  // unclamped - same convention those tabs' own red/green lines use -
-  // so the shape here matches theirs exactly, including growing/
-  // shrinking with Total/Day (item 2) since it's WHDAY-scaled the same
-  // way `rows` is.
+  // The diagram draws `/dmctw`'s own `chartCells` - today's cells
+  // (WHDAY-scaled, channel-clamped) that `rows` are sampled from through
+  // curveShape.ts; AquariumProfileChart draws the same curve from them,
+  // so the line under the "now" marker is exactly the live output above
+  // it (AGENTS_TO_DO.md 2026-10-05 - the chart used to run ~half a curve
+  // step behind the real output).
   const chartCells = useMemo(() => {
     if (!dmctw) return null
     return dmctw.chartCells.map((c) => ({ unit: c.minute, totalW: c.totalW, plantW: c.plantW, color: mixCellColor(c.channelWatts, mainChannels) }))

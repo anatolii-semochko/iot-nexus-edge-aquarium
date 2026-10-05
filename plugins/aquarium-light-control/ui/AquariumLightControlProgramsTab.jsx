@@ -25,6 +25,7 @@ import DefaultToggle from './DefaultToggle'
 import AquariumProgramPreview from './AquariumProgramPreview'
 import AquariumProfileChart from './AquariumProfileChart'
 import AquariumTestStopButton from './AquariumTestStopButton'
+import { buildCurveShape, cellEnergyHours, resampleToGrid } from '../curveShape.ts'
 import {
   TEST_DURATION_OPTIONS_SEC,
   DEFAULT_TEST_DURATION_SEC,
@@ -387,18 +388,33 @@ const mixCellColor = (channelWatts, mainChannels) => {
 // read from yet) - an unclamped version here would show a native Total
 // the server's own already-clamped max_total_wh could come in under,
 // which is exactly the inconsistency this round fixed.
-const computeProgramMetrics = (periods, curve, mainChannels, profilesById) => {
+//
+// Wh integrates the curve the process really drives (curveShape.ts,
+// AGENTS_TO_DO.md 2026-10-05) for this profile's own Smooth/Raw method,
+// with the same geometry (cells where every channel gets 0W) mpt.ts and
+// dmctw.ts use - not a plain `watts * step` cell sum.
+const computeProgramMetrics = (periods, curve, mainChannels, profilesById, calcMethod) => {
   if (!curve) return { totalWh: 0, plantWh: 0 }
-  const hours = curve.step_minutes / 60
+  const grid = resampleToGrid(curve.points, curve.step_minutes)
+  const wattsByCell = grid.map((point) =>
+    channelWattsAtCell(periodAtMinute(periods, point.minute), profilesById, mainChannels, point.powerWatts),
+  )
+  const hours = cellEnergyHours(
+    buildCurveShape(
+      grid.map((p) => p.minute),
+      wattsByCell.map((watts) => watts.every((w) => w === 0)),
+      curve.step_minutes,
+      MINUTES_PER_DAY,
+      calcMethod,
+    ),
+  )
   let totalWh = 0
   let plantWh = 0
-  curve.points.forEach((point) => {
-    const period = periodAtMinute(periods, point.minute)
-    const watts = channelWattsAtCell(period, profilesById, mainChannels, point.powerWatts)
+  wattsByCell.forEach((watts, k) => {
     mainChannels.forEach((ch, i) => {
       const clamped = ch.maxPowerWatts !== undefined ? Math.min(watts[i], ch.maxPowerWatts) : watts[i]
-      totalWh += clamped * hours
-      if (ch.isPlant) plantWh += clamped * hours
+      totalWh += clamped * hours[k]
+      if (ch.isPlant) plantWh += clamped * hours[k]
     })
   })
   return { totalWh, plantWh }
@@ -661,7 +677,7 @@ const AquariumLightControlProgramsTab = ({ process }) => {
       const last = draft.periods[draft.periods.length - 1]
       return last.end - last.start >= 2 * minDuration
     })()
-    const metrics = draftCurve ? computeProgramMetrics(draft.periods, draftCurve, mainChannels, profilesById) : null
+    const metrics = draftCurve ? computeProgramMetrics(draft.periods, draftCurve, mainChannels, profilesById, draft.smooth ? 'smooth' : 'raw') : null
     const clippingPeriods = draftCurve
       ? findClippingPeriods(draft.periods, draftCurve, mainChannels, profilesById)
       : new Set()
@@ -897,7 +913,7 @@ const AquariumLightControlProgramsTab = ({ process }) => {
           <AquariumProfileChart
             totalUnits={MINUTES_PER_DAY}
             cellUnits={draftCurve.step_minutes}
-            cells={draftCurve.points.map((point) => {
+            cells={resampleToGrid(draftCurve.points, draftCurve.step_minutes).map((point) => {
               const period = periodAtMinute(draft.periods, point.minute)
               const watts = channelWattsAtCell(period, profilesById, mainChannels, point.powerWatts)
               // `totalW` is the curve's own raw value - same convention
@@ -1054,7 +1070,7 @@ const AquariumLightControlProgramsTab = ({ process }) => {
           {programs.map((p) => {
             const noBorderWhenExpanded = isExpanded(p.id) ? 'border-bottom-0' : undefined
             const rowCurve = curves.find((c) => c.id === p.power_curve_id)
-            const rowMetrics = computeProgramMetrics(p.periods, rowCurve, mainChannels, profilesById)
+            const rowMetrics = computeProgramMetrics(p.periods, rowCurve, mainChannels, profilesById, p.calc_method)
             const rowMax = rowCurve ? Math.max(...rowCurve.points.map((pt) => pt.powerWatts), 0) : 0
             return (
             <React.Fragment key={p.id}>
@@ -1078,6 +1094,7 @@ const AquariumLightControlProgramsTab = ({ process }) => {
                     mainChannels={mainChannels}
                     profilesById={profilesById}
                     maxPower={maxPower}
+                    smooth={p.calc_method === 'smooth'}
                   />
                 </CTableDataCell>
                 <CTableDataCell className={noBorderWhenExpanded}>

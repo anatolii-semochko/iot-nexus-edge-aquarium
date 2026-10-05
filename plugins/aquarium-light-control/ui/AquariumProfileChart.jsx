@@ -1,5 +1,6 @@
 import React, { useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 import { NOW_LINE_COLOR, TOTAL_POWER_COLOR, TOTAL_POWER_FILL_OPACITY } from './theme'
+import { buildCurvePaths } from './curvePaths'
 
 // One universal chart, replacing the three that grew independently
 // (CurveViewer/EqualizerEditor in AquariumLightControlPowerCurvesTab.jsx,
@@ -62,99 +63,6 @@ const hexToRgb = (hex) => {
   const m = /^#?([a-f\d]{2})([a-f\d]{2})([a-f\d]{2})$/i.exec(hex ?? '')
   if (!m) return [255, 255, 255]
   return [parseInt(m[1], 16), parseInt(m[2], 16), parseInt(m[3], 16)]
-}
-
-// Same zero-aware anchor construction CurveViewer/ProgramDiagram each
-// already used - a non-zero cell contributes one anchor at its own
-// center (smooth curvature between real values), a zero cell
-// contributes two anchors pinned to the baseline at its own exact
-// start/end (so a 0W stretch's stroke can be genuinely broken rather
-// than drawn as a flat phantom line sitting on the baseline, and a
-// smoothed ramp into/out of zero doesn't overshoot past the true
-// zero-crossing instant).
-function buildAnchors(cells, cellUnits, totalUnits, valueOf, y) {
-  const dayAnchors = cells.flatMap((c) => {
-    const v = valueOf(c)
-    return v === 0
-      ? [
-          { unit: c.unit, py: y(0), zero: true },
-          { unit: c.unit + cellUnits, py: y(0), zero: true },
-        ]
-      : [{ unit: c.unit + cellUnits / 2, py: y(v), zero: false }]
-  })
-  if (dayAnchors.length === 0) return []
-  const first = dayAnchors[0]
-  const last = dayAnchors[dayAnchors.length - 1]
-  const wrapped = [{ ...last, unit: last.unit - totalUnits }, ...dayAnchors, { ...first, unit: first.unit + totalUnits }]
-  return wrapped.filter((a, i) => i === 0 || a.unit !== wrapped[i - 1].unit || a.py !== wrapped[i - 1].py)
-}
-
-// Smooth stroke/fill - quadratic bezier through each anchor's own
-// midpoint to its neighbor, breaking the stroke across any run of two-
-// or-more consecutive zero anchors (0W is a genuine gap, not a data
-// point like any other) while the fill polygon stays one continuous
-// shape (its own height is already ~0 during a true 0W stretch).
-function buildSmoothPaths(anchors, x, plotBottom, width) {
-  if (anchors.length < 2) return { strokePath: '', fillPath: '' }
-  const coords = anchors.map((a) => [x(a.unit), a.py])
-  let fillPath = `M ${coords[0][0]},${coords[0][1]}`
-  for (let i = 1; i < coords.length; i++) {
-    const [px, py] = coords[i - 1]
-    const [cx, cy] = coords[i]
-    fillPath += ` Q ${px},${py} ${(px + cx) / 2},${(py + cy) / 2}`
-  }
-  fillPath += ` L ${coords[coords.length - 1][0]},${coords[coords.length - 1][1]}`
-  fillPath += ` L ${width},${plotBottom} L 0,${plotBottom} Z`
-
-  let strokePath = ''
-  let runOpen = false
-  for (let i = 1; i < coords.length; i++) {
-    const [px, py] = coords[i - 1]
-    const [cx, cy] = coords[i]
-    const segmentVisible = !(anchors[i - 1].zero && anchors[i].zero)
-    if (!segmentVisible) {
-      if (runOpen) {
-        strokePath += ` L ${px},${py}`
-        runOpen = false
-      }
-      continue
-    }
-    if (!runOpen) {
-      strokePath += ` M ${px},${py}`
-      runOpen = true
-    }
-    strokePath += ` Q ${px},${py} ${(px + cx) / 2},${(py + cy) / 2}`
-  }
-  return { strokePath, fillPath }
-}
-
-// Raw (step-function) stroke/fill - a literal staircase through each
-// cell's own value, no bezier curvature - same technique ProgramDiagram
-// already used for its own Smooth/Raw toggle.
-function buildRawPaths(cells, cellUnits, valueOf, x, y, plotBottom, width) {
-  let strokePath = ''
-  let fillPath = `M 0,${plotBottom}`
-  let runOpen = false
-  cells.forEach((c) => {
-    const startX = x(c.unit)
-    const endX = x(c.unit + cellUnits)
-    const v = valueOf(c)
-    const py = y(v)
-    fillPath += ` L ${startX},${py} L ${endX},${py}`
-    if (v === 0) {
-      if (runOpen) {
-        strokePath += ` L ${startX},${plotBottom}`
-        runOpen = false
-      }
-      return
-    }
-    strokePath += runOpen ? ` L ${startX},${py}` : ` M ${startX},${plotBottom} L ${startX},${py}`
-    strokePath += ` L ${endX},${py}`
-    runOpen = true
-  })
-  if (runOpen) strokePath += ` L ${width},${plotBottom}`
-  fillPath += ` L ${width},${plotBottom} Z`
-  return { strokePath, fillPath }
 }
 
 /**
@@ -289,20 +197,24 @@ const AquariumProfileChart = ({
   const x = (unit) => (unit / totalUnits) * width
   const y = (watts) => plotHeight - (Math.min(watts, maxPower) / maxPower) * plotHeight
 
-  const totalAnchors = showCurve ? buildAnchors(cells, cellUnits, totalUnits, (c) => c.totalW, y) : []
-  const totalPaths = !showCurve
-    ? { strokePath: '', fillPath: '' }
-    : smooth
-      ? buildSmoothPaths(totalAnchors, x, plotHeight, width)
-      : buildRawPaths(cells, cellUnits, (c) => c.totalW, x, y, plotHeight, width)
-
-  const plantAnchors = showCurve && showPlantLine ? buildAnchors(cells, cellUnits, totalUnits, (c) => c.plantW ?? 0, y) : []
-  const plantPaths =
-    showCurve && showPlantLine
-      ? smooth
-        ? buildSmoothPaths(plantAnchors, x, plotHeight, width)
-        : buildRawPaths(cells, cellUnits, (c) => c.plantW ?? 0, x, y, plotHeight, width)
-      : null
+  // The exact curve the process outputs for these cells (curveShape.ts
+  // via curvePaths.js). The plant line shares the total's geometry, as
+  // the real per-channel output does.
+  const pathsFor = (valueOf) =>
+    buildCurvePaths({
+      cells,
+      cellUnits,
+      totalUnits,
+      valueOf,
+      zeroOf: (c) => c.totalW === 0,
+      smooth,
+      x,
+      y,
+      plotBottom: plotHeight,
+      width,
+    })
+  const totalPaths = showCurve ? pathsFor((c) => c.totalW) : { strokePath: '', fillPath: '' }
+  const plantPaths = showCurve && showPlantLine ? pathsFor((c) => c.plantW ?? 0) : null
 
   const gradientStops = hasBand
     ? cells.map((c) => ({

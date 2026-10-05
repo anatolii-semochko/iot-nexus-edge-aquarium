@@ -1,7 +1,8 @@
 import type { FastifyInstance } from "fastify";
 import type { Pool } from "pg";
-import { CONFLICT_CAPABLE, recalcAndReturn, TABLE_BY_TYPE, type ProfileType } from "./mpt.ts";
+import { CONFLICT_CAPABLE, recalcAll, recalcAndReturn, TABLE_BY_TYPE, type ProfileType } from "./mpt.ts";
 import { computeDmctw } from "./dmctw.ts";
+import type { CalcMethod } from "./curveShape.ts";
 
 // Light templates (Node Aquarium Light.txt, AGENTS_TO_DO.md 2026-08-23,
 // item 3 "Templates") - see migrations/004_create_light_templates.sql's
@@ -333,8 +334,8 @@ interface LightProgramRow {
 // profile level except lightProfile (constant power, no curve to
 // interpolate) has its own. Read by `dmctw.ts` at compute time from
 // whichever row is the CURRENTLY ACTIVE one, not inherited from
-// whatever it resolves down to.
-type CalcMethod = "smooth" | "raw";
+// whatever it resolves down to. The type itself lives in curveShape.ts,
+// next to what each method actually does.
 function isValidCalcMethod(value: unknown): value is CalcMethod {
   return value === "smooth" || value === "raw";
 }
@@ -391,6 +392,12 @@ export default async function (
   app: FastifyInstance,
   { pool, triggerUrgentBroadcast }: { pool: Pool; triggerUrgentBroadcast: (reason: string) => void },
 ): Promise<void> {
+  // Stored MPT (Total/Max Total Wh in every table) is otherwise refreshed
+  // only when a row is saved - bring every row up to date with the
+  // current calculation once per start. Not awaited: routes don't
+  // depend on it, and a failure must not block the API.
+  recalcAll(pool).catch((err) => app.log.error({ err }, "aquarium-light-control: MPT recalculation failed"));
+
   app.get("/light-templates", async () => {
     const result = await pool.query<LightTemplateRow>(
       "SELECT * FROM light_templates ORDER BY is_default DESC, name",

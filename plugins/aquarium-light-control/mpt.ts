@@ -1,4 +1,5 @@
 import type { Pool } from "pg";
+import { buildCurveShape, cellEnergyHours, MINUTES_PER_DAY, resampleToGrid, type CalcMethod } from "./curveShape.ts";
 
 // Cascading MPT (Max/Plant/Total) recalculation - AGENTS_TO_DO.md
 // 2026-09-13 Seasons/profile-hierarchy spec, execution plan step 7.
@@ -142,8 +143,26 @@ function periodAtMinute<T extends { start: number; end: number }>(periods: T[], 
   return periods.find((p) => minute >= p.start && minute < p.end) ?? periods[periods.length - 1];
 }
 
+// Hours each of the curve's cells contributes to the day's Wh, for the
+// curve the process really drives (curveShape.ts - smooth cells near a
+// 0W stretch give up part of their area to the ramp, so a plain
+// `watts * step` sum would overstate them). `zeroCells` is the geometry
+// - for a Day Profile, cells whose channels all get 0W, the same flags
+// dmctw.ts builds the real output from. This row's own `calc_method`:
+// the process uses the ACTIVE row's method, so a container whose own
+// method differs from a child's can differ from these stored numbers -
+// the Control tab's live chart/Max always reflect the real one.
+function energyHours(
+  grid: { minute: number }[],
+  zeroCells: boolean[],
+  stepMinutes: number,
+  calcMethod: CalcMethod,
+): number[] {
+  return cellEnergyHours(buildCurveShape(grid.map((p) => p.minute), zeroCells, stepMinutes, MINUTES_PER_DAY, calcMethod));
+}
+
 function computeDailyCurveMpt(
-  curve: { step_minutes: number; points: { powerWatts: number }[] },
+  curve: { step_minutes: number; calc_method: CalcMethod; points: { minute: number; powerWatts: number }[] },
   mainChannels: MainChannel[],
 ): Mpt {
   const maxWatts = Math.max(...curve.points.map((p) => p.powerWatts), 0);
@@ -162,9 +181,10 @@ function computeDailyCurveMpt(
   // enough that clamping rarely changes anything, but it keeps the
   // same "headroom ratio is always >= 1" guarantee the spectrum-aware
   // levels below now have.
-  const hours = curve.step_minutes / 60;
+  const grid = resampleToGrid(curve.points, curve.step_minutes);
+  const hours = energyHours(grid, grid.map((p) => p.powerWatts === 0), curve.step_minutes, curve.calc_method);
   const systemMaxPower = mainChannels.reduce((sum, ch) => (ch.enabled ? sum + (ch.maxPowerWatts ?? 0) : sum), 0);
-  const clampedTotalWh = curve.points.reduce((sum, p) => sum + Math.min(p.powerWatts, systemMaxPower) * hours, 0);
+  const clampedTotalWh = grid.reduce((sum, p, k) => sum + Math.min(p.powerWatts, systemMaxPower) * hours[k], 0);
   const clampedMaxWatts = Math.min(maxWatts, systemMaxPower);
   const maxTotalWh = systemMaxPower > 0 && clampedMaxWatts > 0 ? clampedTotalWh * (systemMaxPower / clampedMaxWatts) : null;
   return { maxWatts, plantWh: null, totalWh: null, maxTotalWh, plantMaxWatts: null, plantMaxTotalWh: null };
@@ -213,7 +233,7 @@ function computeLightProfileMpt(
 }
 
 function computeDailyProfileMpt(
-  program: { periods: { start: number; end: number; lightProfileId: number | null }[] },
+  program: { calc_method: CalcMethod; periods: { start: number; end: number; lightProfileId: number | null }[] },
   curve: { step_minutes: number; points: { minute: number; powerWatts: number }[] },
   mainChannels: MainChannel[],
   profilesById: Record<number, { channel_spectrum: number[] }>,
@@ -222,7 +242,20 @@ function computeDailyProfileMpt(
   // UI's own computeMaxPlant) - the underlying curve's own declared
   // ceiling, not a per-cell channel-weighted sum.
   const maxWatts = Math.max(...curve.points.map((pt) => pt.powerWatts), 0);
-  const hours = curve.step_minutes / 60;
+  const grid = resampleToGrid(curve.points, curve.step_minutes);
+  const nativeByCell = grid.map((point) => {
+    const period = periodAtMinute(program.periods, point.minute);
+    const profile = period?.lightProfileId != null ? profilesById[period.lightProfileId] : null;
+    return mainChannels.map((ch, i) =>
+      ch.enabled && profile ? ((profile.channel_spectrum?.[i] ?? 0) / 100) * point.powerWatts : 0,
+    );
+  });
+  const hours = energyHours(
+    grid,
+    nativeByCell.map((watts) => watts.every((w) => w === 0)),
+    curve.step_minutes,
+    program.calc_method,
+  );
   let plantWh = 0;
   let totalWh = 0;
   let plantMaxWatts = 0;
@@ -235,18 +268,15 @@ function computeDailyProfileMpt(
   // реально") - the ratio below is then always `cap / clampedWatts >=
   // 1`, never < 1.
   let scaleHeadroom = Infinity;
-  curve.points.forEach((point) => {
-    const period = periodAtMinute(program.periods, point.minute);
-    const profile = period?.lightProfileId != null ? profilesById[period.lightProfileId] : null;
+  nativeByCell.forEach((nativeWattsByChannel, k) => {
     let plantWattsAtMinute = 0;
     mainChannels.forEach((ch, i) => {
-      if (!ch.enabled || !profile) return;
-      const spectrum = profile.channel_spectrum?.[i] ?? 0;
-      const nativeWatts = (spectrum / 100) * point.powerWatts;
+      if (!ch.enabled) return;
+      const nativeWatts = nativeWattsByChannel[i];
       const watts = ch.maxPowerWatts !== undefined ? Math.min(nativeWatts, ch.maxPowerWatts) : nativeWatts;
-      totalWh += watts * hours;
+      totalWh += watts * hours[k];
       if (ch.isPlant) {
-        plantWh += watts * hours;
+        plantWh += watts * hours[k];
         plantWattsAtMinute += watts;
       }
       if (ch.maxPowerWatts !== undefined && watts > 0) {
@@ -430,7 +460,7 @@ async function loadMptById(pool: Pool, type: ProfileType, ids: number[]): Promis
 
 async function computeMpt(pool: Pool, mainChannels: MainChannel[], type: ProfileType, id: number): Promise<Mpt | null> {
   if (type === "dailyCurve") {
-    const r = await pool.query("SELECT step_minutes, points FROM power_curves WHERE id = $1", [id]);
+    const r = await pool.query("SELECT step_minutes, points, calc_method FROM power_curves WHERE id = $1", [id]);
     if (!r.rows[0]) return null;
     return computeDailyCurveMpt(r.rows[0], mainChannels);
   }
@@ -440,7 +470,7 @@ async function computeMpt(pool: Pool, mainChannels: MainChannel[], type: Profile
     return computeLightProfileMpt(r.rows[0], mainChannels);
   }
   if (type === "dailyProfile") {
-    const r = await pool.query("SELECT periods, power_curve_id FROM light_programs WHERE id = $1", [id]);
+    const r = await pool.query("SELECT periods, power_curve_id, calc_method FROM light_programs WHERE id = $1", [id]);
     const program = r.rows[0];
     if (!program) return null;
     if (program.power_curve_id === null) return EMPTY_MPT;
@@ -758,6 +788,26 @@ export async function recalcAndCascade(pool: Pool, type: ProfileType, id: number
     if (mpt) await storeMpt(pool, node.type, node.id, mpt);
     const conflict = await computeConflict(pool, mainChannels, node.type, node.id);
     if (conflict) await storeConflict(pool, node.type, node.id, conflict);
+  }
+}
+
+// Recomputes and stores MPT + conflicts for EVERY row of all 6 levels,
+// bottom-up (same order guarantee as `recalcAndCascade`). Run once at
+// API startup: stored MPT otherwise only refreshes when a row is saved,
+// so a change to how MPT is computed (AGENTS_TO_DO.md 2026-10-05 -
+// energy integrated from the real curve) or to the channel settings
+// would leave every untouched row stale. A few dozen rows - cheap.
+export async function recalcAll(pool: Pool): Promise<void> {
+  const mainChannels = await getMainChannels(pool);
+  const types = (Object.keys(LEVEL_INDEX) as ProfileType[]).sort((a, b) => LEVEL_INDEX[a] - LEVEL_INDEX[b]);
+  for (const type of types) {
+    const ids = await pool.query<{ id: number }>(`SELECT id FROM ${TABLE_BY_TYPE[type]} ORDER BY id`);
+    for (const { id } of ids.rows) {
+      const mpt = await computeMpt(pool, mainChannels, type, id);
+      if (mpt) await storeMpt(pool, type, id, mpt);
+      const conflict = await computeConflict(pool, mainChannels, type, id);
+      if (conflict) await storeConflict(pool, type, id, conflict);
+    }
   }
 }
 

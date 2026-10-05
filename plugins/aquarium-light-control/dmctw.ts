@@ -1,5 +1,6 @@
 import type { Pool } from "pg";
 import { TABLE_BY_TYPE, type ProfileType } from "./mpt.ts";
+import { buildCurveShape, MINUTES_PER_DAY, resampleToGrid, shapeWeightsAt, type CalcMethod } from "./curveShape.ts";
 
 // DMCTW ("Daily Minute-Channel Table of Watts" - AGENTS_TO_DO.md
 // 2026-09-12/13, Seasons/profile-hierarchy spec, execution plan step
@@ -23,7 +24,7 @@ import { TABLE_BY_TYPE, type ProfileType } from "./mpt.ts";
 // profile-edit code path would need to know to invalidate it) without
 // a measurable performance benefit. Reconsider if this project ever
 // runs many aquariums per process or ticks far faster than 1/sec.
-export type CalcMethod = "smooth" | "raw";
+export type { CalcMethod };
 
 interface MainChannel {
   enabled?: boolean;
@@ -65,31 +66,20 @@ export interface DmctwRow {
   channelWatts: number[];
 }
 
-/** One point of the Control tab's own diagram, at the resolved leaf's
- * NATIVE granularity (a curve's own breakpoints for flat/spectrum, a
- * single whole-day point for constant) rather than `rows`' fixed 1440-
- * per-minute grid - see `DmctwResult.chartCells`' own comment for why
- * this second, coarser representation exists at all. */
+/** One cell of today's resolved day, at the leaf's NATIVE granularity
+ * (one cell per curve step for flat/spectrum, a single whole-day cell
+ * for constant) - the input `rows` are sampled from (curveShape.ts) and
+ * what the Control tab chart draws, so the two match by construction. */
 export interface DmctwChartCell {
-  /** 0-1439 - a curve breakpoint's own `minute` for flat/spectrum,
-   * always 0 for constant's single whole-day cell. */
+  /** 0-1439 - the cell's start minute (always 0 for constant). */
   minute: number;
-  /** The resolved shape's own value at this point, WHDAY-scaled but
-   * deliberately UNCLAMPED - same "shape reference, not a hardware
-   * promise" convention Day Curves'/Day Profiles' own tabs already use
-   * for their red line (AGENTS_TO_DO.md 2026-09-15 - "червона лінія
-   * не відповідає Day Curves Viewer": the raw curve/period value, not
-   * a per-channel-clamped-and-summed one, which would distort the
-   * shape whenever a channel clamps or a spectrum doesn't sum to
-   * 100%). */
+  /** Sum of the enabled channels' `channelWatts` - the real output
+   * total for this cell. */
   totalW: number;
-  /** Plant channels' own share of the (unclamped) per-channel
-   * distribution at this point - genuinely per-channel, unlike
-   * `totalW`, matching the leaf tabs' own `plantW` convention. */
+  /** Sum of the Plant channels' `channelWatts`. */
   plantW: number;
-  /** Full per-channel distribution, unclamped, WHDAY-scaled - for the
-   * band's own `mixCellColor`, same inputs the leaf tabs already feed
-   * it themselves. */
+  /** Per-channel Watts, WHDAY-scaled and clamped to each channel's own
+   * `maxPowerWatts` - exactly what the process drives for this cell. */
   channelWatts: number[];
 }
 
@@ -113,25 +103,10 @@ export interface DmctwResult {
    * baked into every `channelWatts` value in `rows` - exposed
    * separately only for visibility/debugging. */
   whCoefficient: number;
-  /** The Control tab's own diagram data (AGENTS_TO_DO.md 2026-09-19,
-   * "графік кривої не відповідає тому, який є візуалізований в Day
-   * Profiles Tab. Лінії поломані.") - `rows` is a dense, HARDWARE-
-   * clamped 1440-per-minute grid, exactly right for driving actual
-   * channels but WRONG for the diagram: feeding that many already-
-   * piecewise-LINEAR points (linear interpolation IS what "smooth"
-   * `sampleCurveAtMinute` does between a curve's own sparse
-   * breakpoints) into `AquariumProfileChart`'s own bezier smoothing
-   * can't reproduce the rounded shape that same smoothing produces
-   * when fed the curve's own FEW, WIDELY-SPACED breakpoints directly
-   * (what every leaf tab - Day Curves/Day Profiles - actually does) -
-   * the corners baked in by the earlier linear pass are too sharp for
-   * a 1-2-minute-wide bezier segment to round back out. `chartCells`
-   * is the fix: the same resolved shape, sampled at the LEAF's own
-   * native breakpoint granularity (`chartCellUnits`) and left
-   * UNCLAMPED, so feeding it into the identical chart component
-   * reproduces the identical shape the active template's own tab
-   * shows - `rows` stays as the separate, correct source for hardware
-   * output and for `liveMax`'s own real-achievable-peak calculation. */
+  /** Today's cells (see `DmctwChartCell`). `rows` is these cells sampled
+   * per minute through curveShape.ts - the same curve
+   * `AquariumProfileChart` draws from them (AGENTS_TO_DO.md 2026-10-05:
+   * the chart and the real output used to be two different curves). */
   chartCells: DmctwChartCell[];
   /** Cell width (minutes) for `chartCells` - a curve's own
    * `step_minutes` for flat/spectrum, `1440` (one flat cell spanning
@@ -325,34 +300,6 @@ async function resolveDay(pool: Pool, type: ProfileType, id: number, today: Date
   return resolveDay(pool, period.type, period.templateId, today);
 }
 
-// Raw = step function, holding each curve point's own value until the
-// next one - same "find the covering point" shape as every other
-// per-minute lookup in this codebase. Smooth = linear interpolation
-// between the two bracketing points; after the last point, holds its
-// value through to the end of the day (no wraparound to point 0 - the
-// curve doesn't know what tomorrow's own first point will be).
-function sampleCurveAtMinute(curve: CurveData, minute: number, calcMethod: CalcMethod): number {
-  const points = curve.points;
-  if (calcMethod === "raw") {
-    let value = points[0]?.powerWatts ?? 0;
-    for (const p of points) {
-      if (p.minute <= minute) value = p.powerWatts;
-      else break;
-    }
-    return value;
-  }
-  for (let i = 0; i < points.length; i++) {
-    const cur = points[i];
-    const next = points[i + 1];
-    if (!next) return cur.powerWatts;
-    if (minute >= cur.minute && minute < next.minute) {
-      const t = (minute - cur.minute) / (next.minute - cur.minute);
-      return cur.powerWatts + (next.powerWatts - cur.powerWatts) * t;
-    }
-  }
-  return points[points.length - 1]?.powerWatts ?? 0;
-}
-
 function periodAtMinute(periods: PeriodData[], minute: number): PeriodData | undefined {
   return periods.find((p) => minute >= p.start && minute < p.end) ?? periods[periods.length - 1];
 }
@@ -403,37 +350,61 @@ function overrideDistribute(curvePowerAtCell: number, overrideProfile: LightProf
   return mainChannels.map((c, i) => (c.enabled ? ((overrideProfile.channel_spectrum?.[i] ?? 0) / 100) * curvePowerAtCell : 0));
 }
 
-// Builds `DmctwResult.chartCells` - see that field's own comment for
-// why it exists at all (a second, coarser representation of the same
-// resolved shape, matching the granularity/unclamped-value convention
-// the leaf tabs' own charts already use, so `AquariumProfileChart`'s
-// bezier smoothing reproduces the identical shape for either one).
-function chartCellsFor(
+// Native (unscaled) per-channel Watts of each of today's cells - one
+// cell per curve step (the Day Curves editor's own cell model), or one
+// whole-day cell for a constant Light Profile. A Day Profile's period
+// boundaries are rounded to the curve's step, so each cell lies in
+// exactly one period.
+function nativeCellsFor(
   resolved: ResolvedDay,
   mainChannels: MainChannel[],
-  whCoefficient: number,
   overrideProfile: LightProfileData | null,
-): { cells: DmctwChartCell[]; cellUnits: number } {
-  const plantShare = (channelWatts: number[]) =>
-    mainChannels.reduce((sum, c, i) => (c.isPlant ? sum + channelWatts[i] : sum), 0);
-
+): { cells: { minute: number; channelWatts: number[] }[]; cellUnits: number } {
   if (resolved.kind === "constant") {
-    const channelWatts = constantDistribute(resolved.profile, mainChannels).map((w) => w * whCoefficient);
-    const totalW = resolved.profile.base_power_watts * whCoefficient;
-    return { cellUnits: 1440, cells: [{ minute: 0, totalW, plantW: plantShare(channelWatts), channelWatts }] };
+    return { cellUnits: MINUTES_PER_DAY, cells: [{ minute: 0, channelWatts: constantDistribute(resolved.profile, mainChannels) }] };
   }
-
-  const cells = resolved.curve.points.map((point) => {
-    const channelWattsNative =
+  const step = resolved.curve.step_minutes;
+  const cells = resampleToGrid(resolved.curve.points, step).map((point) => ({
+    minute: point.minute,
+    channelWatts:
       resolved.kind === "flat"
         ? overrideProfile
           ? overrideDistribute(point.powerWatts, overrideProfile, mainChannels)
           : flatDistribute(point.powerWatts, mainChannels)
-        : spectrumDistribute(point.powerWatts, periodAtMinute(resolved.periods, point.minute), resolved.profilesById, mainChannels);
-    const channelWatts = channelWattsNative.map((w) => w * whCoefficient);
-    return { minute: point.minute, totalW: point.powerWatts * whCoefficient, plantW: plantShare(channelWatts), channelWatts };
-  });
-  return { cellUnits: resolved.curve.step_minutes, cells };
+        : spectrumDistribute(point.powerWatts, periodAtMinute(resolved.periods, point.minute), resolved.profilesById, mainChannels),
+  }));
+  return { cells, cellUnits: step };
+}
+
+// Per-minute rows from cells - each channel's own curve through
+// curveShape.ts, sampled at the middle of each minute (the same moments
+// `cellEnergyHours` integrates over, so Wh totals match the output).
+// Every channel shares the cells' TOTAL zero flags as geometry, so the
+// channel curves add up to exactly the total curve the chart draws.
+function sampleRows(
+  cells: { minute: number; channelWatts: number[] }[],
+  cellUnits: number,
+  numChannels: number,
+  calcMethod: CalcMethod,
+): number[][] {
+  const shape = buildCurveShape(
+    cells.map((c) => c.minute),
+    cells.map((c) => c.channelWatts.every((w) => w === 0)),
+    cellUnits,
+    MINUTES_PER_DAY,
+    calcMethod,
+  );
+  const rows: number[][] = [];
+  for (let minute = 0; minute < MINUTES_PER_DAY; minute++) {
+    const row = new Array(numChannels).fill(0);
+    for (const [k, w] of shapeWeightsAt(shape, minute + 0.5)) {
+      cells[k].channelWatts.forEach((watts, i) => {
+        row[i] += w * watts;
+      });
+    }
+    rows.push(row.map((v) => Math.max(v, 0)));
+  }
+  return rows;
 }
 
 // Item 4's own reference ceiling - see `DmctwResult.referenceCeiling`'s
@@ -487,27 +458,13 @@ export async function computeDmctw(
     overrideProfile = r.rows[0] ?? null;
   }
 
-  const nativeRows: number[][] = [];
-  for (let minute = 0; minute < 1440; minute++) {
-    if (resolved.kind === "flat") {
-      const curvePowerAtCell = sampleCurveAtMinute(resolved.curve, minute, calcMethod);
-      nativeRows.push(
-        overrideProfile
-          ? overrideDistribute(curvePowerAtCell, overrideProfile, mainChannels)
-          : flatDistribute(curvePowerAtCell, mainChannels),
-      );
-    } else if (resolved.kind === "spectrum") {
-      const curvePowerAtCell = sampleCurveAtMinute(resolved.curve, minute, calcMethod);
-      const period = periodAtMinute(resolved.periods, minute);
-      nativeRows.push(spectrumDistribute(curvePowerAtCell, period, resolved.profilesById, mainChannels));
-    } else {
-      nativeRows.push(constantDistribute(resolved.profile, mainChannels));
-    }
-  }
+  const numChannels = mainChannels.length;
+  const { cells: nativeCells, cellUnits } = nativeCellsFor(resolved, mainChannels, overrideProfile);
 
-  // Native (unscaled) Wh/day - each row is exactly 1 minute = 1/60 hour.
+  // Native (unscaled) Wh/day of the curve actually driven - each row is
+  // exactly 1 minute = 1/60 hour.
   let nativeTotalWh = 0;
-  for (const row of nativeRows) {
+  for (const row of sampleRows(nativeCells, cellUnits, numChannels, calcMethod)) {
     for (const w of row) nativeTotalWh += w / 60;
   }
   const whCoefficient = nativeTotalWh > 0 ? params.whDay / nativeTotalWh : 0;
@@ -516,23 +473,37 @@ export async function computeDmctw(
   // a hardware safety floor, not optional. This means WHDAY is a
   // best-effort target, not a guarantee: if the resolved profile's own
   // native (unscaled) shape already asks a channel for more than its
-  // configured max at some minute (a spectrum/curve authored without
+  // configured max at some moment (a spectrum/curve authored without
   // that specific channel's own cap in mind - the clamp exists exactly
   // for this), the actually-delivered Wh for the day can come in below
   // WHDAY even though `whCoefficient` was computed to hit it exactly.
   // Verified live (2026-09-13): a test profile whose spectrum implied
   // ~35W on a 25W-capped channel at the curve's own peak delivered
   // ~341 Wh against a requested/native 416 Wh - correct, not a bug.
-  const rows: DmctwRow[] = nativeRows.map((row, minute) => ({
-    minute,
-    channelWatts: row.map((w, i) => {
+  // The clamp is applied to the CELLS, before the curve is built: the
+  // smooth curve never exceeds its largest cell (curveShape.ts), so the
+  // cap still holds at every minute, and the chart drawn from these same
+  // cells shows exactly what the channels get.
+  const chartCells: DmctwChartCell[] = nativeCells.map((cell) => {
+    const channelWatts = cell.channelWatts.map((w, i) => {
       const scaled = w * whCoefficient;
       const cap = mainChannels[i]?.maxPowerWatts;
       return cap !== undefined ? Math.min(scaled, cap) : scaled;
-    }),
+    });
+    let totalW = 0;
+    let plantW = 0;
+    mainChannels.forEach((ch, i) => {
+      if (!ch.enabled) return;
+      totalW += channelWatts[i];
+      if (ch.isPlant) plantW += channelWatts[i];
+    });
+    return { minute: cell.minute, totalW, plantW, channelWatts };
+  });
+  const rows: DmctwRow[] = sampleRows(chartCells, cellUnits, numChannels, calcMethod).map((channelWatts, minute) => ({
+    minute,
+    channelWatts,
   }));
-
-  const { cells: chartCells, cellUnits: chartCellUnits } = chartCellsFor(resolved, mainChannels, whCoefficient, overrideProfile);
+  const chartCellUnits = cellUnits;
   const referenceCeiling = await referenceCeilingFor(pool, resolved);
 
   const periods = resolved.kind === "spectrum" ? resolved.periods.map((p) => ({ start: p.start, end: p.end })) : [];

@@ -3494,7 +3494,9 @@ own points get resampled up to that resolution: `raw` holds each
 point's value until the next (step function, same "find the covering
 entry" shape as every other per-minute lookup already in this
 codebase); `smooth` linearly interpolates between the two bracketing
-points. `calcMethod` is read ONCE from whichever row is the TOP-level
+points. (Superseded 2026-10-05 - both methods now come from
+`curveShape.ts`, see "Curve model - one shared definition" below.)
+`calcMethod` is read ONCE from whichever row is the TOP-level
 active one (not inherited from whatever it resolves down to - the
 2026-09-12 spec's own wording: "цей селектор вибирає метод розрахунку
 DMCTW на поточний стан, ЯКЩО ЗАРАЗ АКТИВНИЙ САМЕ ЦЕЙ type/template").
@@ -4799,6 +4801,10 @@ the linear polyline's own sharp corners instead of the rounded shape
 the same curve gets everywhere else. Confirmed side by side with
 screenshots of both tabs before touching any code.
 
+(Superseded 2026-10-05: `chartCells` are now the cells `rows` are
+sampled FROM, clamped, and the chart draws the identical curve - see
+"Curve model - one shared definition" below. History follows.)
+
 Fix: `dmctw.ts`'s `computeDmctw()` now returns a SECOND representation
 alongside `rows` - `chartCells`/`chartCellUnits` (new `DmctwChartCell`
 type), built by a new `chartCellsFor()` helper directly from the
@@ -5846,6 +5852,63 @@ devices → button flips to Stop within ~2-3s (not up to 5s, thanks to
 architecture, `ca46819` shared button+client, `9f70ba2` Day Curves,
 `62b0b5c` Day Profiles, `14a3bda` Spectrum Profiles, `58f7360` Control
 tab redesign).
+
+## Curve model - one shared definition (2026-10-05)
+
+Problem (AGENTS_TO_DO.md 2026-10-05, l-1/l-2): the Control tab chart
+reached a plateau ~30 min after the live power did. Three different
+curves existed for one day: the charts drew a quadratic B-spline through
+cell CENTERS; the process (`dmctw.ts` `sampleCurveAtMinute`, now gone)
+ramped linearly from cell STARTS; every Wh total (mpt.ts, tables, the
+Day Curves editor) was a plain `watts * step` cell sum. The user chose
+"output follows the chart": the chart's rounded curve, unchanged, is now
+what the channels physically get.
+
+`plugins/aquarium-light-control/curveShape.ts` is the single definition,
+imported by the server (`dmctw.ts`, `mpt.ts`, `api.ts` for `CalcMethod`)
+and by the UI (`../curveShape.ts`, same convention as `testPlayback.ts`):
+- Cell model = the Day Curves editor's: a cell covers
+  `[unit, unit + cellUnits)`. `raw` = step function; `smooth` = the
+  B-spline through cell centers, cyclic over midnight, zero cells
+  anchored at their start AND end (true 0W gaps). Never exceeds its
+  largest cell, so cell-level cap/conflict checks stay valid.
+- Built once as WEIGHTS over cells (`buildCurveShape` ->
+  `shapeWeightsAt`), so the same geometry serves every series. Series
+  of the same cells (channels, plant, total) share the TOTAL's zero
+  flags as geometry - channel curves sum to exactly the total curve.
+- Energy: `cellEnergyHours(shape)` - hours each cell contributes,
+  integrated per minute at the minute's middle (`m + 0.5`), exactly how
+  `dmctw.ts` samples `rows`. Every Wh figure (mpt.ts Total/Plant/Max
+  Total, Day Curves Total, Day Profiles metrics) uses it. A smooth cell
+  next to a 0W stretch gives part of its area to the ramp, so a cell
+  sum overstated spiky curves (the "Test" curve by 9.6%).
+- `resampleToGrid` (moved here from the Day Curves editor) normalizes
+  any stored point set to one cell per step before use.
+
+Server: `dmctw.ts` builds native per-channel cells (`nativeCellsFor`),
+computes `whCoefficient` from their sampled curve, scales and CLAMPS
+the cells per channel, returns them as `chartCells`, and samples `rows`
+from them (`sampleRows`). Chart and output are therefore the same curve
+by construction (verified: max |rows - chart| = 0.0000 W). `mpt.ts`
+integrates with `cellEnergyHours` for each row's own `calc_method`;
+`recalcAll()` restores every stored MPT/conflict bottom-up once at API
+start (stored values otherwise refresh only on save).
+
+UI: `ui/curvePaths.js` `buildCurvePaths()` turns cells into SVG
+stroke/fill (smooth via `shapeSegmentsFor`, raw staircase) - used by
+`AquariumProfileChart.jsx` and both table previews, which now also
+respect the row's own Smooth/Raw (they always drew smooth before). The
+editor's cells, drag zones and look are unchanged (fill paths identical
+to the pixel for every curve below the chart ceiling). Two visible
+differences, both deliberate: the line now follows the fill on a ramp
+into 0W (it used to cut a straight chord there), and the plant line
+uses the total's geometry (as the real plant output does).
+
+Known limits: `calc_method` is the ACTIVE row's - a container whose
+method differs from a child's stores MPT computed with the child's own
+method (the Control tab's live chart/Max always show the real one).
+WHDAY is still best-effort under channel caps (clamp, see `dmctw.ts`):
+measured 595.9 Wh delivered for 600 requested on the active profile.
 
 ## AI Analyzing Camera instance (2026-09-26)
 
