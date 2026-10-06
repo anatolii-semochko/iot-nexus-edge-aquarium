@@ -104,7 +104,10 @@ const PanelGauge = ({ element, x, y, r, now, onConfigure }) => {
     mode: 'analog',
     period: element.graphPeriod ?? '2d',
   })
-  const mode = modes.includes(view.mode) ? view.mode : 'analog'
+  // the demo scenario drives the view through `element.view` without
+  // touching the saved one
+  const shown = element.view ?? view
+  const mode = modes.includes(shown.mode) ? shown.mode : 'analog'
   return (
     <SimpleRoundGauge
       x={x}
@@ -112,7 +115,7 @@ const PanelGauge = ({ element, x, y, r, now, onConfigure }) => {
       r={r}
       element={element}
       mode={mode}
-      period={view.period}
+      period={shown.period}
       modeCount={modes.length}
       now={now}
       onCycleMode={() => setView({ mode: modes[(modes.indexOf(mode) + 1) % modes.length] })}

@@ -5965,20 +5965,26 @@ and the "Element states" table under the panel edits them in memory
   sterilizer, fertilizer dosing pump + bottle, three-stage water filter.
 - `SimpleRoundGauge.jsx` - every gauge. `panelTheme.js` - colors, line
   weights, `solidColor`. `demoElements.js` - demo data.
-- `demoScenario.js` (2026-10-04) - a 15-second looping demo for a short
+- `demoScenario.js` (2026-10-04; 60 s since 2026-10-06) - a looping demo for a short
   portfolio video, played by the "Play demo" button on the panel card
   (`useDemoFrame` in `AquariumDashboard.jsx`, frames chosen by wall-clock
   time). `buildDemoFrames(base)` precomputes one elements array per 50 ms,
-  deterministic. Stages: 0-2 s devices appear one by one (inactive), in
-  order of importance; 2-12 s simulation with control loops - temperature
+  deterministic. Stages: 0-8 s devices appear one by one (inactive), in
+  order of importance; 8-50 s simulation with control loops - temperature
   / heater, O2 / compressor, CO2 / CO2 supply (each on in the red zone, off
   in the right-hand yellow zone), salinity / fresh-water tap (rises by
   evaporation, the tap opens in its yellow zone and the refill dilutes it;
   the water filter runs with the tap), light 0..100 %, UV on/off, dosing
   pumps emptying the bottles unevenly (P and Fe run out -> error), filter
   service days to 0, flow and clogging swinging between green and red, pH
-  against CO2, rain with lightning flashes; 12-15 s every device turns to
-  error one after another. In the demo the "CO2" gauge shows the dissolved
+  against CO2, rain with lightning flashes (time-based swings slowed by
+  `SLOW` to the longer run); meanwhile the gauges switch views one after
+  another as if clicked (`VIEW_STEPS`: digital where offered at 20 s, graph
+  at 28 s with the temperature graph's period clicked 1w/1m/1y, analog
+  again at 38 s) - carried on the frame as `view: { mode, period }`, which
+  `PanelGauge` shows instead of the saved cookie view without writing it;
+  50-60 s every device turns to error one after another. In the demo the
+  "CO2" gauge shows the dissolved
   CO2 level (mg/l) - the normal demo data's CO2 days-left has no upper
   warning zone and would not grow while CO2 is supplied.
 

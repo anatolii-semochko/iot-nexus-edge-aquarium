@@ -1,13 +1,14 @@
-// Demo scenario for the aquarium info panel (AGENTS_TO_DO.md 2026-10-04) -
-// a 15-second loop showing every element state and how the controls react,
-// for a short portfolio video. Pure data: `buildDemoFrames(base)`
-// precomputes one elements array per FRAME_DT (deterministic, nothing is
-// simulated while it plays); `AquariumDashboard` plays it on request.
+// Demo scenario for the aquarium info panel (AGENTS_TO_DO.md 2026-10-04,
+// 60 s since 2026-10-06) - a loop showing every element state, how the
+// controls react and the gauges' display modes, for a short portfolio
+// video. Pure data: `buildDemoFrames(base)` precomputes one elements array
+// per FRAME_DT (deterministic, nothing is simulated while it plays);
+// `AquariumDashboard` plays it on request.
 //
 // Stages:
-//  1. 0-2 s: nothing connected (all "not added"); the devices appear one
+//  1. 0-8 s: nothing connected (all "not added"); the devices appear one
 //     after another in order of importance, inactive.
-//  2. 2-12 s: simulation with control loops - temperature/heater, light
+//  2. 8-50 s: simulation with control loops - temperature/heater, light
 //     0..100 %, O2/compressor, CO2/CO2 supply, UV on/off, dosing pumps
 //     emptying the bottles unevenly (two run out -> error), filter service
 //     days down to 0, flow and clogging swinging between green and red.
@@ -15,14 +16,34 @@
 //     fresh-water tap in its yellow zone and the refill dilutes it back
 //     (the water filter runs while the tap does); pH moves against the CO2
 //     level; circulation pump and bio-filter run; rain with lightning
-//     flashes every 2.5 s.
-//  3. 12-15 s: every device goes to error, one after another.
+//     flashes every 2.5 s. Meanwhile the gauges switch views as if
+//     clicked one after another (VIEW_STEPS): digital where offered at
+//     20 s, graph at 28 s (the temperature graph's period chip clicked
+//     through 1w / 1m / 1y), back to analog at 38 s. The view rides on the
+//     frame (`view: { mode, period }`), so the saved per-gauge views are
+//     not touched.
+//  3. 50-60 s: every device goes to error, one after another.
 // Then the loop repeats.
 
-export const DEMO_DURATION = 15 // s
+export const DEMO_DURATION = 60 // s
 export const FRAME_DT = 0.05 // s
-const APPEAR_END = 2
-const ERROR_START = 12
+const APPEAR_END = 8
+const ERROR_START = 50
+// Run speed of the time-based swings (light, UV, flow, clogging, dosing)
+// relative to the original 10-second simulation.
+const SLOW = (ERROR_START - APPEAR_END) / 10
+
+// Gauge view steps: from `at` seconds each gauge (in GAUGE_ORDER, STAGGER
+// apart) switches to `mode` if it offers it; `periods` - period chip
+// clicks on one gauge's graph.
+const GAUGE_ORDER = ['temp', 'o2', 'ph', 'salt', 'flow', 'clogging', 'co2Days', 'filterDays']
+const STAGGER = 0.35
+const VIEW_STEPS = [
+  { at: 20, mode: 'digital' },
+  { at: 28, mode: 'graph' },
+  { at: 38, mode: 'analog' },
+]
+const PERIOD_CLICKS = { gauge: 'temp', clicks: [{ at: 31.5, period: '1w' }, { at: 33, period: '1m' }, { at: 34.5, period: '1y' }] }
 
 const PUMPS = ['pump1', 'pump2', 'pump3', 'pump4', 'pump5']
 const BOTTLES = ['bottle1', 'bottle2', 'bottle3', 'bottle4', 'bottle5']
@@ -50,6 +71,7 @@ const APPEAR_ORDER = [
 // does not grow while CO2 is supplied).
 const CO2_LEVEL = {
   label: 'CO2',
+  title: 'Level',
   unit: 'mg/l',
   decimals: 0,
   limits: { min: 0, max: 50, errLow: 10, warnLow: 15, warnHigh: 30, errHigh: 40 },
@@ -67,15 +89,35 @@ const LOOPS = {
 }
 // Fertilizer dosing: per channel, % per second while its pump runs and the
 // pump's pulse phase; P and Fe run out before the error stage.
+// Rates as tuned for the original 10-second run, spread over the longer
+// one by SLOW.
 const DOSING = [
   { rate: 14, phase: 0.0 },
   { rate: 36, phase: 0.4 },
   { rate: 18, phase: 0.8 },
   { rate: 42, phase: 1.2 },
   { rate: 12, phase: 1.6 },
-]
+].map((d) => ({ ...d, rate: d.rate / SLOW }))
 
 const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v))
+
+// The view of gauge `id` at time t (null before the first step and after
+// returning to analog - the gauge's own saved view then applies).
+const viewAt = (e, t) => {
+  const order = GAUGE_ORDER.indexOf(e.id)
+  if (order < 0) return null
+  const offered = (mode) => mode === 'analog' || e.modes?.[mode]?.length
+  let mode = null
+  for (const step of VIEW_STEPS) {
+    if (t >= step.at + order * STAGGER && offered(step.mode)) mode = step.mode
+  }
+  if (!mode) return null
+  let period = e.graphPeriod ?? '2d'
+  if (e.id === PERIOD_CLICKS.gauge) {
+    for (const click of PERIOD_CLICKS.clicks) if (t >= click.at) period = click.period
+  }
+  return { mode, period }
+}
 
 export const buildDemoFrames = (base) => {
   const ids = base.map((e) => e.id)
@@ -156,13 +198,13 @@ export const buildDemoFrames = (base) => {
           // CO2 acidifies: pH moves against the CO2 level
           return { ...e, value: clamp(7.3 - (sim.co2 - 25) * 0.03, 5, 9), state: stateOf(id, true) }
         case 'lamp':
-          return { ...e, value: running ? e.limits.max * (0.5 - 0.5 * Math.cos((2 * Math.PI * tau) / 4)) : 0, state: stateOf(id, true) }
+          return { ...e, value: running ? e.limits.max * (0.5 - 0.5 * Math.cos((2 * Math.PI * tau) / (4 * SLOW))) : 0, state: stateOf(id, true) }
         case 'uv':
-          return { ...e, state: stateOf(id, Math.floor(tau / 2) % 2 === 0) }
+          return { ...e, state: stateOf(id, Math.floor(tau / (2 * SLOW)) % 2 === 0) }
         case 'flow':
-          return { ...e, value: clamp(900 + 650 * Math.sin((2 * Math.PI * tau) / 3.3), 0, 1500), state: stateOf(id, true) }
+          return { ...e, value: clamp(900 + 650 * Math.sin((2 * Math.PI * tau) / (3.3 * SLOW)), 0, 1500), state: stateOf(id, true) }
         case 'clogging':
-          return { ...e, value: clamp(45 + 45 * Math.sin((2 * Math.PI * tau) / 2.7 + 1), 0, 100), state: stateOf(id, true) }
+          return { ...e, value: clamp(45 + 45 * Math.sin((2 * Math.PI * tau) / (2.7 * SLOW) + 1), 0, 100), state: stateOf(id, true) }
         case 'filterDays':
           return { ...e, value: running ? Math.max(0, 134 * (1 - tau / (ERROR_START - APPEAR_END))) : 134, state: stateOf(id, true) }
         case 'salt':
@@ -196,7 +238,12 @@ export const buildDemoFrames = (base) => {
         }
       }
     })
-    frames.push(frame)
+    frames.push(
+      frame.map((e) => {
+        const view = viewAt(e, t)
+        return view ? { ...e, view } : e
+      }),
+    )
   }
   return frames
 }
