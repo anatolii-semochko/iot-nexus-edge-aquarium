@@ -2,7 +2,7 @@
  * Light power target - atomic writable actuator, independent library
  * Device type (AGENTS.md section 7/30/32), added 2026-08-23 for the
  * "aquarium-light-control" node (`Node Aquarium Light.txt`,
- * AGENTS_TO_DO.md) - one of a main lighting channel's two atomic
+ * AGENTS_TO_DO.md) - one of a Main Light channel's two atomic
  * Devices, the other being `../../sensor/light-power-actual`.
  *
  * Deliberately modeled as TWO separate Devices per channel (target +

@@ -835,3 +835,6 @@ const AquariumLightControlPanel = ({ process }) => {
 }
 
 export default AquariumLightControlPanel
+// The Control tab on its own - also the aquarium dashboard's Main Light tab
+// (plugins/aquarium-dashboard, AGENTS_TO_DO.md 2026-10-06).
+export { ControlTab as AquariumLightControlTab }

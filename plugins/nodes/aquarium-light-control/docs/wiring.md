@@ -108,7 +108,7 @@ convention (firmware maps 0-100% target power, scaled by each
 channel's own configured max power, to a 0-4095 PCA9685 duty value -
 see `../firmware/src/main.cpp`'s own ramp logic).
 
-## External channels x4 (design lighting)
+## External channels x4 (External Light)
 
 ```
 PCA9685 channel N (8-11) ---- direct PWM/MOSFET gate drive for

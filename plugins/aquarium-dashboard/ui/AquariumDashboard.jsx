@@ -7,6 +7,9 @@ import {
   CFormCheck,
   CFormInput,
   CFormSelect,
+  CTab,
+  CTabList,
+  CTabs,
   CTable,
   CTableBody,
   CTableDataCell,
@@ -14,9 +17,16 @@ import {
   CTableHeaderCell,
   CTableRow,
 } from '@coreui/react'
+import { usePersistedState } from 'src/hooks/usePersistedState'
 import AquariumInfoPanel from './AquariumInfoPanel'
 import GaugeConfigModal, { LIMIT_FIELDS } from './GaugeConfigModal'
-import { DEMO_ELEMENTS } from './demoElements'
+import { AQUARIUM_ID, DEMO_ELEMENTS } from './demoElements'
+import ConfigurationTab from './tabs/ConfigurationTab'
+import HistoryTab from './tabs/HistoryTab'
+import LogsTab from './tabs/LogsTab'
+import MainLightTab from './tabs/MainLightTab'
+import ServiceTab from './tabs/ServiceTab'
+import StatisticTab from './tabs/StatisticTab'
 import { DEMO_DURATION, FRAME_DT, buildDemoFrames } from './demoScenario'
 import { STATES, STATE_COLORS, STATE_LABELS, ZONE_COLORS } from './panelTheme'
 import { zoneAt } from 'src/components/indicators/PrecisionRoundGauge'
@@ -66,7 +76,21 @@ const useDemoFrame = (playing, frames) => {
   return playing ? frames[index] : null
 }
 
+// Tabs under the aquarium scene (AGENTS_TO_DO.md 2026-10-06) - only the
+// open one is mounted (no fetching behind closed tabs); the open one is
+// remembered in the cookie `<AQUARIUM_ID>.dashboard.tab`.
+const TABS = [
+  { key: 'service', label: 'Service' },
+  { key: 'logs', label: 'Logs' },
+  { key: 'history', label: 'History' },
+  { key: 'mainLight', label: 'Main Light' },
+  { key: 'statistic', label: 'Statistic' },
+  { key: 'configuration', label: 'Configuration' },
+]
+
 const AquariumDashboard = () => {
+  const [tabState, setTabState] = usePersistedState(`${AQUARIUM_ID}.dashboard.tab`, { tab: 'service' })
+  const activeTab = TABS.some((t) => t.key === tabState.tab) ? tabState.tab : 'service'
   const [elements, setElements] = useState(DEMO_ELEMENTS)
   const [demo, setDemo] = useState(false)
   const frames = useMemo(() => (demo ? buildDemoFrames(elements) : []), [demo, elements])
@@ -76,15 +100,24 @@ const AquariumDashboard = () => {
   // A gauge's extra value (gaugeModel.js) - `changes` merged into it.
   const patchExtra = (e, key, changes) =>
     patch(e.id, { extra: e.extra.map((x) => (x.key === key ? { ...x, ...changes } : x)) })
+  // One value of a gauge (gaugeModel.js): the main value's fields live on
+  // the element, the others on their `extra` entry. Shared by the gear
+  // popup and the Configuration tab.
+  const patchValue = (id, key, changes) =>
+    setElements((list) =>
+      list.map((e) => {
+        if (e.id !== id) return e
+        if (key === 'main') return { ...e, ...changes }
+        return { ...e, extra: e.extra.map((x) => (x.key === key ? { ...x, ...changes } : x)) }
+      }),
+    )
   const [configId, setConfigId] = useState(null)
   const configElement = elements.find((e) => e.id === configId) ?? null
   const changeGaugeLimit = (key, field, value) => {
-    if (key === 'main') patchLimit(configElement, field, value)
-    else {
-      const x = configElement.extra.find((v) => v.key === key)
-      patchExtra(configElement, key, { limits: { ...x.limits, [field]: value } })
-    }
+    const v = key === 'main' ? configElement : configElement.extra.find((x) => x.key === key)
+    patchValue(configElement.id, key, { limits: { ...v.limits, [field]: value } })
   }
+  const shown = demoFrame ?? elements
 
   return (
     <>
@@ -96,7 +129,27 @@ const AquariumDashboard = () => {
           </CButton>
         </CCardHeader>
         <CCardBody>
-          <AquariumInfoPanel elements={demoFrame ?? elements} onConfigureGauge={setConfigId} />
+          {/* the scene and the tabs share one side padding: the card's own + px-2 */}
+          <div className="px-2">
+            <AquariumInfoPanel elements={shown} onConfigureGauge={setConfigId} />
+          </div>
+          <div className="px-2">
+          <CTabs activeItemKey={activeTab} onChange={(tab) => setTabState({ tab })} className="mt-3">
+            <CTabList variant="tabs" className="mb-3">
+              {TABS.map((t) => (
+                <CTab key={t.key} itemKey={t.key}>
+                  {t.label}
+                </CTab>
+              ))}
+            </CTabList>
+          </CTabs>
+          {activeTab === 'service' && <ServiceTab elements={shown} />}
+          {activeTab === 'logs' && <LogsTab />}
+          {activeTab === 'history' && <HistoryTab elements={shown} />}
+          {activeTab === 'mainLight' && <MainLightTab />}
+          {activeTab === 'statistic' && <StatisticTab />}
+          {activeTab === 'configuration' && <ConfigurationTab elements={elements} onValueChange={patchValue} />}
+          </div>
         </CCardBody>
       </CCard>
 

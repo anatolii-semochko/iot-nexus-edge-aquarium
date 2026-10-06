@@ -4,7 +4,7 @@ description: >
   "Node Aquarium Light Control Panel", `Node Aquarium Light Control
   Panel.txt`) - STM32F103C8T6 ("Blue Pill") + CAN transceiver, meant to
   be mounted in the aquarium cabinet design for manual template
-  browsing/mute of `aquarium-light-control`'s own main lighting. Own
+  browsing/mute of `aquarium-light-control`'s own Main Light. Own
   physical CAN presence/heartbeat (a separate board from
   aquarium-light-control), but shares that node's own process - see
   AGENTS_TO_DO.md's Q&A on that split. OLED display (2-line text,

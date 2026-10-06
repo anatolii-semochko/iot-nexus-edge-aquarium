@@ -23,10 +23,15 @@ import { O2_LINE_COLOR, STATE_COLORS, ZONE_COLORS, line, solidColor } from './pa
 // Scene units: 1600 x 1000. `elements` - array from demoElements.js (or,
 // later, the same shape built from real devices/processes).
 
-const W = 1600
 const H = 1000
 const SURFACE = 215
 const TANK = { left: 40, right: 1560, bottom: 950 }
+const GLASS_STROKE = 23
+// Shown horizontally: exactly the tank incl. its glass (2026-10-06) - the
+// card's own padding is the only side margin, the same as the tabs'
+// under the panel.
+const VIEW_LEFT = TANK.left - GLASS_STROKE / 2
+const VIEW_WIDTH = TANK.right - TANK.left + GLASS_STROKE
 
 // Gentle wave along the water surface.
 const surfacePath = (() => {
@@ -148,7 +153,7 @@ const AquariumInfoPanel = ({ elements, onConfigureGauge }) => {
     flow && flow.state !== 'absent' && flow.value != null ? ZONE_COLORS[zoneAt(flow.value, flow.limits)] : '#d7263d'
 
   return (
-    <svg viewBox={`0 0 ${W} ${H}`} style={{ width: '100%', height: 'auto', display: 'block', fontFamily: 'inherit' }}>
+    <svg viewBox={`${VIEW_LEFT} 0 ${VIEW_WIDTH} ${H}`} style={{ width: '100%', height: 'auto', display: 'block', fontFamily: 'inherit' }}>
       <style>{`
         .aq-flip { transform-box: fill-box; transform-origin: center; animation: aq-flip 0.4s steps(1, end) infinite; }
         .aq-flip-axis { animation: aq-flip 0.4s steps(1, end) infinite; }
@@ -177,7 +182,7 @@ const AquariumInfoPanel = ({ elements, onConfigureGauge }) => {
         d={`M${TANK.left} 30 V${TANK.bottom} H${TANK.right} V30`}
         fill="none"
         stroke="#4a90d9"
-        strokeWidth={23}
+        strokeWidth={GLASS_STROKE}
         strokeLinecap="round"
         strokeLinejoin="round"
       />

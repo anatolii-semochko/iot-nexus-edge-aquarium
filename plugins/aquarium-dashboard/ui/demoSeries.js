@@ -71,6 +71,12 @@ const SHAPE_BY_KEY = {
   'flow:main': SHAPES.noise(0.03),
   'flow:level': SHAPES.steps(),
   'co2Days:pressure': SHAPES.noise(0.01),
+  // fertilizer bottles: emptied by dosing, refilled when low
+  'bottle1:main': SHAPES.fall(70, 100),
+  'bottle2:main': SHAPES.fall(40, 100),
+  'bottle3:main': SHAPES.fall(55, 100),
+  'bottle4:main': SHAPES.fall(30, 100),
+  'bottle5:main': SHAPES.fall(80, 100),
 }
 
 // On/off activity schedules (1 = on) by value key: the heater in short
@@ -80,14 +86,23 @@ const ACTIVITY = {
   heating: (t, seed) => (noise(t / 3600000 * 3, seed) > 0.25 ? 1 : 0),
   aeration: (t) => (hourOfDay(t) >= 21 || hourOfDay(t) < 8 ? 1 : 0),
   supply: (t) => (hourOfDay(t) >= 9 && hourOfDay(t) < 20 ? 1 : 0),
+  // UV sterilizer: short runs twice a day
+  uv: (t) => ((hourOfDay(t) >= 10 && hourOfDay(t) < 11.5) || (hourOfDay(t) >= 22 && hourOfDay(t) < 23.5) ? 1 : 0),
+  // dosing pumps: a few minutes once a day, each channel at its own hour
+  dosing: (t, seed) => {
+    const at = 8 + Math.floor(seed * 10)
+    return hourOfDay(t) >= at && hourOfDay(t) < at + 0.15 ? 1 : 0
+  },
 }
 
-// [{ t, v }] across the period, ending at the current value.
-export const demoSeries = (gaugeId, value, periodId, now) => {
-  const [start, end] = periodDomain(periodId, now)
+// [{ t, v }] across the period, ending at the current value. `period` -
+// a period id (gaugeModel.js PERIODS) or an explicit { start, end } (ms);
+// an activity's schedule is ACTIVITY[value.activity ?? value.key].
+export const demoSeries = (gaugeId, value, period, now) => {
+  const [start, end] = typeof period === 'object' ? [period.start, period.end] : periodDomain(period, now)
   if (value.value == null) return []
   if (value.onoff) {
-    const schedule = ACTIVITY[value.key] ?? (() => value.value)
+    const schedule = ACTIVITY[value.activity ?? value.key] ?? (() => value.value)
     const seed = hash(`${gaugeId}:${value.key}`)
     return Array.from({ length: POINTS * 2 + 1 }, (_, i) => {
       const t = start + ((end - start) * i) / (POINTS * 2)

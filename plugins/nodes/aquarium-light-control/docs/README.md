@@ -3,10 +3,10 @@
 STM32 node that drives the aquarium's lighting. Two independent channel
 groups on one board:
 
-- **Main lighting** (8 channels) - the tank's own internal light source,
+- **Main Light** (8 channels) - the tank's own internal light source,
   controlled in Watts.
-- **External lighting** (4 channels) - decorative lighting around the
-  tank, controlled in percent.
+- **External Light** (4 channels) - lighting around the tank, controlled
+  in percent.
 
 Physically its own CAN node with its own heartbeat, but it shares one
 orchestrator process (`aquarium-light-control`) with the companion

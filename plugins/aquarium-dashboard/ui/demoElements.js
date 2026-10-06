@@ -79,7 +79,7 @@ export const DEMO_ELEMENTS = [
     modes: { analog: ['main', 'pressure'], digital: ['liters', 'main', 'pressure'], graph: ['liters'] }, graphPeriod: '1y' },
 
   { id: 'weather', kind: 'weather', name: 'Weather (rain)', state: 'active', thunder: true },
-  { id: 'lamp', kind: 'lamp', name: 'Light', unit: 'W', state: 'active', value: 34.7, whDay: 600, limits: { max: 55 } },
+  { id: 'lamp', kind: 'lamp', name: 'Main Light', unit: 'W', state: 'active', value: 34.7, whDay: 600, limits: { max: 55 } },
   { id: 'tap', kind: 'device', name: 'Fresh water refill', state: 'active' },
   { id: 'filter', kind: 'device', name: 'Filter', state: 'active' },
   { id: 'heater', kind: 'device', name: 'Heater', state: 'active' },

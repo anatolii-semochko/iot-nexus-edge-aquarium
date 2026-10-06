@@ -200,7 +200,7 @@ project but not aquarium-specific), this domain may become a separate
 commercial product later and must not carry any coupling to core's own
 repo/history.
 
-**Device modeling**: each main lighting channel is 2 separate Devices
+**Device modeling**: each Main Light channel is 2 separate Devices
 (target + actual), not 1 composite - the same "actuator + sensor,
 different physical sources" shape `example-thermal-node`'s own
 `heater`/`cooler`/`temperature` split already established, reused
@@ -5987,6 +5987,36 @@ and the "Element states" table under the panel edits them in memory
   "CO2" gauge shows the dissolved
   CO2 level (mg/l) - the normal demo data's CO2 days-left has no upper
   warning zone and would not grow while CO2 is supplied.
+
+
+**Dashboard tabs** (2026-10-06, `ui/tabs/`, under the scene in the same
+card; only the open tab is mounted; the open one kept in the cookie
+`<AQUARIUM_ID>.dashboard.tab`). Interface first - stubs / demo data where
+the real source is not wired yet:
+- Service - newest aquarium photo (for now the bundled
+  `assets/aquarium-image.jpg`; later the newest of the periodic photos the
+  AI analysis uses) and, as tall as the photo and scrolling, the upcoming
+  maintenance soonest first: water filter, CO2, bio-filter (from clogging),
+  each fertilizer, plus demo stubs (water change, glass, UV lamp, pump).
+- Logs - REAL WEM log via core `GET /log-messages` (`api.listProcessMessages`)
+  with the core notification center's pieces: type buttons, New/All,
+  process + text filters, pagination, "X" = mark as read (`hideMessage`).
+- History - device list with checkboxes (fertilizer levels, salinity,
+  clogging off by default); sensor curves on top, each on its own gauge
+  range (0-100 %) with a hover readout of real values; activity strips
+  below (heater, compressor, CO2 supply, pump speed, UV, dosing pumps);
+  periods today / 2d / week / month / 3 months / year / custom range;
+  round time ticks. History is `demoSeries.js` (explicit range supported).
+- Main Light - the Light Control process's own Control tab, exported as
+  `AquariumLightControlTab` from `AquariumLightControlPanel.jsx` (same
+  component, real process data).
+- Statistic - consumption (water, CO2, each fertilizer, electricity per
+  device, filter cartridges) today / this month / this year from demo
+  daily rates.
+- Configuration - per gauge value: target, limits (the same state as the
+  gear popup - `patchValue` in `AquariumDashboard.jsx`), WEM level for
+  leaving green (warning) / yellow (error), levels from core
+  `GET /message-levels`; kept in demo state, not acted on yet.
 
 **States.** Every element takes `state`: `absent` (not added / not
 configured), `inactive`, `active`, `error`. Two drawing schemes:

@@ -36,8 +36,8 @@ const defaultExternalChannel = (i) => ({
 /**
  * "Config процесу" (Node Aquarium Light.txt, items 1-5) for the
  * "aquarium-light-control" process kind - message-group reaction (item
- * 2), 8-channel main lighting form (item 3), 4-channel external
- * lighting form (item 5), and the power-check tuning group (tolerance/
+ * 2), 8-channel Main Light form (item 3), 4-channel External Light
+ * form (item 5), and the power-check tuning group (tolerance/
  * grace/interval - AGENTS_TO_DO.md's own Q&A, all three confirmed
  * configurable with computed defaults). The Siesta toggle (former item 4)
  * was removed 2026-08-31 at the user's own request - it manipulated each
