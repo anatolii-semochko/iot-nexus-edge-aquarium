@@ -1,6 +1,9 @@
-import React, { useId } from 'react'
+import React, { useEffect, useId, useState } from 'react'
 import SimpleRoundGauge from './SimpleRoundGauge'
 import { zoneAt } from 'src/components/indicators/PrecisionRoundGauge'
+import { usePersistedState } from 'src/hooks/usePersistedState'
+import { AQUARIUM_ID } from './demoElements'
+import { gaugeModes, nextPeriod, withDeviceValues } from './gaugeModel'
 import { BioFilter, Diffuser, DosingPump, FertilizerBottle, SpiralHeater, UV_GLASS_TOP, UV_WIDTH, UvSterilizer, WaterFilter, WaterPump } from './panelEquipment'
 import {
   AIR_COMPRESSOR_OUTLET,
@@ -91,8 +94,48 @@ const CONNECTOR = { stroke: '#3c4047', strokeWidth: 4 }
 
 const CHANNELS = ['1', '2', '3', '4', '5']
 
-const AquariumInfoPanel = ({ elements }) => {
+// One gauge with its own view (mode + graph period), kept in the cookie
+// `<aquarium id>.dashboard.<gauge id>` (AGENTS_TO_DO.md 2026-10-06);
+// analog by default. A saved mode the gauge no longer offers falls back
+// to analog.
+const PanelGauge = ({ element, x, y, r, now, onConfigure }) => {
+  const modes = gaugeModes(element)
+  const [view, setView] = usePersistedState(`${AQUARIUM_ID}.dashboard.${element.id}`, {
+    mode: 'analog',
+    period: element.graphPeriod ?? '2d',
+  })
+  const mode = modes.includes(view.mode) ? view.mode : 'analog'
+  return (
+    <SimpleRoundGauge
+      x={x}
+      y={y}
+      r={r}
+      element={element}
+      mode={mode}
+      period={view.period}
+      modeCount={modes.length}
+      now={now}
+      onCycleMode={() => setView({ mode: modes[(modes.indexOf(mode) + 1) % modes.length] })}
+      onCyclePeriod={() => setView({ period: nextPeriod(view.period) })}
+      onConfigure={onConfigure ? () => onConfigure(element.id) : undefined}
+    />
+  )
+}
+
+// Current time for the graph axes, refreshed once a minute.
+const useMinuteClock = () => {
+  const [now, setNow] = useState(() => Date.now())
+  useEffect(() => {
+    const timer = setInterval(() => setNow(Date.now()), 60 * 1000)
+    return () => clearInterval(timer)
+  }, [])
+  return now
+}
+
+// `onConfigureGauge(id)` - the gauge gear was clicked.
+const AquariumInfoPanel = ({ elements, onConfigureGauge }) => {
   const gradId = useId()
+  const now = useMinuteClock()
   const el = Object.fromEntries(elements.map((e) => [e.id, e]))
   const st = (id) => el[id]?.state ?? 'absent'
   // Pump housing follows the flow gauge's current zone (green / yellow /
@@ -189,18 +232,7 @@ const AquariumInfoPanel = ({ elements }) => {
 
       {GAUGES.map(([id, x, y, r]) =>
         el[id] ? (
-          <SimpleRoundGauge
-            key={id}
-            x={x}
-            y={y}
-            r={r}
-            value={el[id].value}
-            limits={el[id].limits}
-            label={el[id].label}
-            unit={el[id].unit}
-            decimals={el[id].decimals}
-            state={el[id].state}
-          />
+          <PanelGauge key={id} element={withDeviceValues(el[id], el)} x={x} y={y} r={r} now={now} onConfigure={onConfigureGauge} />
         ) : null,
       )}
 

@@ -15,6 +15,7 @@ import {
   CTableRow,
 } from '@coreui/react'
 import AquariumInfoPanel from './AquariumInfoPanel'
+import GaugeConfigModal, { LIMIT_FIELDS } from './GaugeConfigModal'
 import { DEMO_ELEMENTS } from './demoElements'
 import { DEMO_DURATION, FRAME_DT, buildDemoFrames } from './demoScenario'
 import { STATES, STATE_COLORS, STATE_LABELS, ZONE_COLORS } from './panelTheme'
@@ -23,17 +24,14 @@ import { zoneAt } from 'src/components/indicators/PrecisionRoundGauge'
 // Temporary Dashboard template (AGENTS_TO_DO.md 2026-09-29): the aquarium
 // info panel plus a demo table of element states under it. The table
 // edits local state only - nothing is saved; real device/process wiring
-// comes later.
+// comes later. Gauge limits are edited in the gauge's own configuration
+// popup (its gear, GaugeConfigModal.jsx - 2026-10-06); the table keeps the
+// bottles' and the lamp's.
 
-const LIMIT_FIELDS = [
-  ['min', 'Min'],
-  ['errLow', 'Red <'],
-  ['warnLow', 'Yellow <'],
-  ['warnHigh', 'Yellow >'],
-  ['errHigh', 'Red >'],
-  ['max', 'Max'],
-]
-const HAS_LIMITS = new Set(['gauge', 'bottle'])
+// Elements whose limits the table edits.
+const TABLE_LIMITS = new Set(['bottle'])
+// Elements with a zone column.
+const HAS_ZONE = new Set(['gauge', 'bottle'])
 const HAS_VALUE = new Set(['gauge', 'bottle', 'lamp'])
 
 const num = (text) => (text === '' ? null : Number(text))
@@ -75,6 +73,18 @@ const AquariumDashboard = () => {
   const demoFrame = useDemoFrame(demo, frames)
   const patch = (id, changes) => setElements((list) => list.map((e) => (e.id === id ? { ...e, ...changes } : e)))
   const patchLimit = (e, field, value) => patch(e.id, { limits: { ...e.limits, [field]: value } })
+  // A gauge's extra value (gaugeModel.js) - `changes` merged into it.
+  const patchExtra = (e, key, changes) =>
+    patch(e.id, { extra: e.extra.map((x) => (x.key === key ? { ...x, ...changes } : x)) })
+  const [configId, setConfigId] = useState(null)
+  const configElement = elements.find((e) => e.id === configId) ?? null
+  const changeGaugeLimit = (key, field, value) => {
+    if (key === 'main') patchLimit(configElement, field, value)
+    else {
+      const x = configElement.extra.find((v) => v.key === key)
+      patchExtra(configElement, key, { limits: { ...x.limits, [field]: value } })
+    }
+  }
 
   return (
     <>
@@ -86,7 +96,7 @@ const AquariumDashboard = () => {
           </CButton>
         </CCardHeader>
         <CCardBody>
-          <AquariumInfoPanel elements={demoFrame ?? elements} />
+          <AquariumInfoPanel elements={demoFrame ?? elements} onConfigureGauge={setConfigId} />
         </CCardBody>
       </CCard>
 
@@ -110,7 +120,7 @@ const AquariumDashboard = () => {
             </CTableHead>
             <CTableBody>
               {elements.map((e) => {
-                const zone = HAS_LIMITS.has(e.kind) && e.value != null ? zoneAt(e.value, e.limits) : null
+                const zone = HAS_ZONE.has(e.kind) && e.value != null ? zoneAt(e.value, e.limits) : null
                 return (
                   <CTableRow key={e.id}>
                     <CTableDataCell className="text-nowrap">{e.name}</CTableDataCell>
@@ -131,6 +141,14 @@ const AquariumDashboard = () => {
                     <CTableDataCell>
                       <div className="d-flex align-items-center gap-2">
                         {HAS_VALUE.has(e.kind) && <NumberCell value={e.value} onChange={(v) => patch(e.id, { value: v })} />}
+                        {/* device activities follow their device's state - not edited here */}
+                        {e.extra?.filter((x) => !x.device).map((x) => (
+                          <span key={x.key} className="d-flex align-items-center gap-1" title={x.title}>
+                            <span className="text-body-secondary small text-nowrap">{x.title}</span>
+                            <NumberCell value={x.value} onChange={(v) => patchExtra(e, x.key, { value: v })} />
+                            <span className="text-body-secondary small">{x.unit}</span>
+                          </span>
+                        ))}
                         {e.kind === 'lamp' && (
                           <CFormInput
                             size="sm"
@@ -191,7 +209,7 @@ const AquariumDashboard = () => {
                     <CTableDataCell className="text-body-secondary">{e.unit ?? ''}</CTableDataCell>
                     {LIMIT_FIELDS.map(([field]) => (
                       <CTableDataCell key={field}>
-                        {(HAS_LIMITS.has(e.kind) || (e.kind === 'lamp' && field === 'max')) && (
+                        {(TABLE_LIMITS.has(e.kind) || (e.kind === 'lamp' && field === 'max')) && (
                           <NumberCell value={e.limits?.[field]} onChange={(v) => patchLimit(e, field, v)} />
                         )}
                       </CTableDataCell>
@@ -208,6 +226,8 @@ const AquariumDashboard = () => {
           </CTable>
         </CCardBody>
       </CCard>
+
+      <GaugeConfigModal element={configElement} onClose={() => setConfigId(null)} onLimitChange={changeGaugeLimit} />
     </>
   )
 }

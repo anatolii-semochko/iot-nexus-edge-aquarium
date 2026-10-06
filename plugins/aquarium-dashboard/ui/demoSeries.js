@@ -1,0 +1,114 @@
+import { periodDomain } from './gaugeModel'
+
+// Static demo history for the gauges' graph mode (AGENTS_TO_DO.md
+// 2026-10-06) - temporary, like the rest of the demo data: real history
+// comes from the data logger later. Deterministic: the same gauge, value
+// and period always draw the same curve, and every curve ends exactly at
+// the gauge's current value.
+//
+// Each value key picks a shape that looks like its real behaviour:
+// daily waves (temperature, O2, pH), a slow climb with resets (salinity
+// between refills, bio-filter clogging between cleanings), a slow fall
+// with resets (filter liters between cartridge changes, CO2 days between
+// cylinder swaps), a stepped level (pump power), plain noise otherwise.
+
+const HOUR = 3600 * 1000
+const POINTS = 240
+
+const hash = (text) => {
+  let h = 2166136261
+  for (let i = 0; i < text.length; i++) h = Math.imul(h ^ text.charCodeAt(i), 16777619)
+  return (h >>> 0) / 4294967295
+}
+
+// Smooth deterministic noise in [-1, 1].
+const noise = (hours, seed) =>
+  Math.sin(hours * 0.11 + seed * 40) * 0.5 + Math.sin(hours * 0.29 + seed * 17) * 0.3 + Math.sin(hours * 0.71 + seed * 7) * 0.2
+
+const mod = (a, n) => ((a % n) + n) % n
+
+// Shape of a value over time, relative: f(h, seed, span, cur, limits, t)
+// where h = hours from now (<= 0) and t = the moment itself (ms).
+// Returned values are later shifted so the curve ends at the current value.
+const hourOfDay = (t) => {
+  const d = new Date(t)
+  return d.getHours() + d.getMinutes() / 60
+}
+const SHAPES = {
+  // daily wave peaking in the afternoon, amplitude as a share of the span
+  wave: (amp, phaseH = 15) => (h, seed, span, cur, limits, t) =>
+    amp * span * Math.cos(((hourOfDay(t) - phaseH) / 24) * 2 * Math.PI) + 0.008 * span * noise(h, seed),
+  // climb at `rate` (span per day), reset every `periodD` days
+  climb: (periodD) => (h, seed, span, cur, limits) => {
+    const base = limits.min
+    const rate = (span * 0.8) / (periodD * 24)
+    const ageNow = Math.max(0, (cur - base) / rate)
+    const age = mod(ageNow + h, periodD * 24)
+    return base + rate * age - cur + 0.01 * span * noise(h, seed)
+  },
+  // fall from `full` at a rate emptying it in `periodD` days, refilled then
+  fall: (periodD, full) => (h, seed, span, cur) => {
+    const top = full ?? cur
+    const rate = top / (periodD * 24)
+    const ageNow = Math.max(0, (top - cur) / rate)
+    const age = mod(ageNow + h, periodD * 24)
+    return top - rate * age - cur
+  },
+  steps: () => (h, seed) => Math.round(1.6 * noise(h / 6, seed)),
+  noise: (amp) => (h, seed, span) => amp * span * noise(h, seed),
+}
+
+const SHAPE_BY_KEY = {
+  'temp:main': SHAPES.wave(0.04),
+  'o2:main': SHAPES.wave(0.08),
+  'ph:main': SHAPES.wave(0.04, 3),
+  'salt:main': SHAPES.climb(3),
+  'clogging:main': SHAPES.climb(60),
+  'co2Days:main': SHAPES.fall(120, 120),
+  'filterDays:main': SHAPES.fall(180, 180),
+  'filterDays:liters': SHAPES.fall(180, 6000),
+  'filterDays:pressure': SHAPES.noise(0.05),
+  'flow:main': SHAPES.noise(0.03),
+  'flow:level': SHAPES.steps(),
+  'co2Days:pressure': SHAPES.noise(0.01),
+}
+
+// On/off activity schedules (1 = on) by value key: the heater in short
+// bursts, the air compressor at night (no photosynthesis then), CO2 during
+// the light period.
+const ACTIVITY = {
+  heating: (t, seed) => (noise(t / 3600000 * 3, seed) > 0.25 ? 1 : 0),
+  aeration: (t) => (hourOfDay(t) >= 21 || hourOfDay(t) < 8 ? 1 : 0),
+  supply: (t) => (hourOfDay(t) >= 9 && hourOfDay(t) < 20 ? 1 : 0),
+}
+
+// [{ t, v }] across the period, ending at the current value.
+export const demoSeries = (gaugeId, value, periodId, now) => {
+  const [start, end] = periodDomain(periodId, now)
+  if (value.value == null) return []
+  if (value.onoff) {
+    const schedule = ACTIVITY[value.key] ?? (() => value.value)
+    const seed = hash(`${gaugeId}:${value.key}`)
+    return Array.from({ length: POINTS * 2 + 1 }, (_, i) => {
+      const t = start + ((end - start) * i) / (POINTS * 2)
+      return { t, v: i === POINTS * 2 ? value.value : schedule(t, seed) }
+    })
+  }
+  const { limits } = value
+  const span = (limits?.max ?? 1) - (limits?.min ?? 0)
+  const shape = SHAPE_BY_KEY[`${gaugeId}:${value.key}`] ?? SHAPES.noise(0.04)
+  const seed = hash(`${gaugeId}:${value.key}`)
+  const cur = value.value
+  const lim = limits ?? { min: 0 }
+  const endShape = shape(0, seed, span, cur, lim, end)
+  const at = (t) => {
+    let v = cur + shape((t - end) / HOUR, seed, span, cur, lim, t) - endShape
+    if (limits?.min != null) v = Math.max(limits.min, v)
+    if (limits?.max != null) v = Math.min(limits.max, v)
+    return value.steps ? Math.round(v) : v
+  }
+  return Array.from({ length: POINTS + 1 }, (_, i) => {
+    const t = start + ((end - start) * i) / POINTS
+    return { t, v: i === POINTS ? cur : at(t) }
+  })
+}

@@ -6102,3 +6102,59 @@ that color and the value turns red in the red zone; muted grey when
 inactive/absent. The earlier detailed gauge (40 fine ticks) is the
 core's `PrecisionRoundGauge` (core AGENTS.md section 86), kept for later;
 `zoneAt` comes from it.
+
+**Gauge display modes** (2026-10-06, `gaugeModel.js`) - analog (above),
+digital, graph. A click on the face cycles the modes a gauge offers
+(pointer cursor when more than one); the gear (right of the value, same
+spot in every mode; analog nudged by `GEAR_ANALOG_SHIFT`) opens
+`GaugeConfigModal.jsx` - the limits of every value of the gauge (moved
+out of the demo table; bottles/lamp keep theirs there). View state
+`{ mode, period }` per gauge in the cookie
+`<AQUARIUM_ID>.dashboard.<gauge id>` (core `usePersistedState`; default
+analog; `AQUARIUM_ID = 'aquarium'` until there is a real aquarium id).
+- Element model: main value in `value/limits/unit/decimals`, more values
+  in `extra: [{ key, title, unit, decimals, value, limits, steps,
+  analogTitle }]`; `modes: { analog, digital, graph }` = value keys per
+  mode (`main` = main value); `graphPeriod` = default period; `title` =
+  short row title (defaults to `label`).
+- Analog, 2-3 values: nested bands (`BANDS`; the main value outside),
+  needles black/blue/brown (`SERIES_COLORS`) layered from the longest up,
+  each with a tail; a `steps` value (pump speed 1-10) is one segment per
+  level. Text as centered rows title/value/unit (`ROW_LAYOUT`): sizes per
+  row count, baselines derived from one visible gap (baseline to the next
+  row's digit tops, `ROW_CAP` 0.72) - two rows 0.34/0.22 r (scales3.png),
+  three 0.31/0.22/0.155 r (scales4.png); first row titled with the gauge
+  name, shifted left when there is a gear; `analogTitle: ''` drops a
+  row's title ("28.4W").
+- Digital: rows short title / value / unit above a dividing line at
+  0.50 r (same as the graphs' bottom, `DIGITAL.lineGap` clear of it), the
+  name and the gear under it; two columns (title above value) above five
+  values. Values in seven-segment digits (`SevenSegment.jsx`, SVG
+  polygons, no font). Sizes from the row count (titles up to 0.19 r,
+  units 0.17 r, digits 0.30 r); where a row does not fit the face's width
+  at its height, titles shrink first (to 0.13 r), then digits - one size
+  per gauge, so a long title in the narrow top row shrinks that whole
+  gauge (why the filter puts "Left" first). Value colored only out of the
+  green zone.
+- Graph: up to three strips stacked inside the face, on black (light
+  curve colors `GRAPH_SERIES_COLORS`), out-of-green zones as bands in the
+  face's alarm-tint fill; the strips are opaque, so the face's
+  out-of-range tint shows only around them. Strips end at 0.50 r, value
+  and name under them (scales5.png, `GRAPH`); the curve's min..max = 90 %
+  of the strip; period chip
+  (top right) cycles 1d/2d/1w/1m/3m/1y; 1d/2d axes start at a midnight
+  and grow through the day, 2d marks midnight with a faint line. History
+  is static demo data (`demoSeries.js`, deterministic, ends at the current
+  value) until the data logger is wired in.
+- On/off activities: an `extra` value with `device` + `onoff`
+  (`activity()` in demoElements.js) - current value from that device
+  element's state (`withDeviceValues`), "On"/"Off", drawn as a thin
+  filled step strip (`ACTIVITY_WEIGHT`) under the graphs, titled in the
+  values line ("Heater On"); no limits, not in the popup or the table.
+- Gauges and modes: Salinity analog + graph (2d); pH analog, graph + CO2
+  supply activity; Temp analog, graph + heater activity; O2 analog, graph
+  + compressor activity; CO2 analog days, digital cylinder pressure +
+  days, graph pressure + CO2 supply activity (2d);
+  Clogging analog + graph (1y); water filter - analog days + supply
+  pressure, digital liters/days/pressure, graph liters (1y); circulation
+  pump - flow + speed level in all three modes (2d).
