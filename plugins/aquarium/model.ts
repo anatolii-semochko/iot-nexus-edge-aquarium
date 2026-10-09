@@ -42,6 +42,11 @@ export interface Equipment {
   co2FullBar: number;
   co2MinBar: number;
   bottleMl: number;
+  cartridgeL: number; // fresh-water filter cartridge capacity
+  // electric power, for the energy statistics (the heater's is heaterWatts)
+  pumpWatts: number; // circulation pump at 100 %
+  aeratorWatts: number;
+  uvWatts: number;
 }
 
 export interface Biology {
@@ -80,6 +85,10 @@ export const DEFAULT_EQUIPMENT: Equipment = {
   co2FullBar: 30,
   co2MinBar: 2,
   bottleMl: 2000,
+  cartridgeL: 2000,
+  pumpWatts: 50,
+  aeratorWatts: 6,
+  uvWatts: 11,
 };
 
 // T8 (AGENTS_TO_DO.md): an empty Biology section runs on these, marked
@@ -163,8 +172,14 @@ export interface ModelState {
   bubbleRate: number; // bubbles/min, actual (inertial)
   bubbleCount: number;
   bottleMl: number[];
+  // A bottle holding water (calibrations are done with water - answer 20):
+  // dosing from it adds nothing to the tank.
+  bottleWater: boolean[];
   // Probe drift (raw reading minus truth) - grows until calibrated.
   drift: { ph: number; ec: number; no3: number; nh4: number; doSat: number };
+  // What of the people's records the model has already taken in: the
+  // last manual test id, the last calibration time per probe.
+  sync: { testId: number; calibrations: Record<string, string> };
 }
 
 const CO2_BACKGROUND = 2.5; // mg/L a degassed tank still holds (respiration, decay)
@@ -193,7 +208,9 @@ export function initialState(eq: Equipment, sim: SimParams): ModelState {
     bubbleRate: 0,
     bubbleCount: 0,
     bottleMl: Array.from({ length: FERTILIZER_CHANNELS }, () => eq.bottleMl * 0.8),
+    bottleWater: Array.from({ length: FERTILIZER_CHANNELS }, () => false),
     drift: { ph: 0, ec: 0, no3: 0, nh4: 0, doSat: 0 },
+    sync: { testId: 0, calibrations: {} },
   };
 }
 
@@ -327,7 +344,7 @@ function substep(
 
   // --- temperature
   const heaterW = inputs.heaterOn || faults.heaterStuckOn ? eq.heaterWatts : 0;
-  const pumpW = 50 * Math.pow(s.pumpPower / 100, 2);
+  const pumpW = eq.pumpWatts * Math.pow(s.pumpPower / 100, 2);
   const lossWPerK = 6 + 8 * areaM2;
   const heatW = heaterW + 0.3 * pumpW + 0.1 * inputs.lightWatts - lossWPerK * (s.waterTemp - d.roomTemp);
   s.waterTemp += (heatW * dtS) / (V * WATER_HEAT_CAPACITY);
@@ -397,7 +414,7 @@ function substep(
   s.ec += (20 * fishNh4 - 4 * P) * hours; // fish waste adds salts, plants take nutrients up
   dosedMl.forEach((ml, i) => {
     const fert = sim.fertilizers[i];
-    if (!fert || ml <= 0) return;
+    if (!fert || ml <= 0 || s.bottleWater?.[i]) return;
     s.no3 += (fert.no3MgPerMl * ml) / V;
     s.ec += (fert.ecPerMlPerL * ml) / V;
   });
@@ -469,4 +486,33 @@ export function readSensors(
     out[`pump-${i + 1}-current`] = d.pumpCurrentMa[i] > 0 ? r(d.pumpCurrentMa[i] + 6 * noise(), 1) : 0;
   }
   return out;
+}
+
+const DRIFT_KEY: Record<string, keyof ModelState["drift"]> = { ph: "ph", ec: "ec", no3: "no3", nh4: "nh4", do: "doSat" };
+
+/**
+ * Takes in people's records: a manual test is the truth at that moment
+ * (KH, NO3, NH4 set directly; pH sets CO2 through KH), a probe
+ * calibration removes that probe's drift. `tests` = rows newer than
+ * `sync.testId` are applied in id order.
+ */
+export function applyRecords(
+  s: ModelState,
+  tests: { id: number; parameter: string; value: number }[],
+  calibrations: { probe: string; calibrated_at: string }[],
+): void {
+  for (const t of [...tests].sort((a, b) => a.id - b.id)) {
+    if (t.id <= s.sync.testId) continue;
+    s.sync.testId = t.id;
+    if (t.parameter === "KH") s.kh = t.value;
+    else if (t.parameter === "NO3") s.no3 = t.value;
+    else if (t.parameter === "NH4") s.nh4 = t.value;
+    else if (t.parameter === "pH") s.co2 = Math.max(0.1, 3 * s.kh * Math.pow(10, 7 - t.value));
+  }
+  for (const c of calibrations) {
+    if (s.sync.calibrations[c.probe] === c.calibrated_at) continue;
+    s.sync.calibrations[c.probe] = c.calibrated_at;
+    const key = DRIFT_KEY[c.probe];
+    if (key) s.drift[key] = 0;
+  }
 }

@@ -1,16 +1,19 @@
 import React from 'react'
 import { CBadge } from '@coreui/react'
 import aquariumImage from '../assets/aquarium-image.jpg'
+import TestsAndCalibrationCard from '../../../aquarium/ui/TestsAndCalibrationCard'
 
 // Service tab (AGENTS_TO_DO.md 2026-10-06): the latest aquarium photo on
 // the left, the upcoming maintenance on the right - as tall as the photo,
 // scrolling when longer - soonest first.
-// Temporary: the photo is a bundled sample; later it is the newest one
-// from the folder of periodic photos the AI analysis also uses. Days come
-// from the demo elements where the panel has them, the rest are fixed
-// demo values (MAINTENANCE_STUBS).
+// Live (2026-10-09): days from the elements plus the base process's own
+// state (UV lamp hours, due manual tests and probe calibrations, the
+// next water-change dose), and the manual tests & calibration card under
+// it. The demo keeps fixed values for what it doesn't simulate
+// (MAINTENANCE_STUBS). The photo is still a bundled sample; later the
+// newest of the periodic photos the AI analysis also uses.
 
-// Not on the panel yet - demo days until their real sources exist.
+// Demo only.
 const MAINTENANCE_STUBS = [
   { id: 'waterChange', title: 'Water change', detail: '20 % of the volume', days: 3 },
   { id: 'glass', title: 'Glass cleaning', detail: 'Front and side panes', days: 2 },
@@ -24,8 +27,36 @@ const CLOGGING_PER_DAY = 1.1
 // Urgency colors by days left.
 const urgency = (days) => (days <= 7 ? 'danger' : days <= 21 ? 'warning' : 'success')
 
-const maintenanceItems = (el) => {
-  const items = [...MAINTENANCE_STUBS]
+// From the base process's metrics (control.ts) and settings.
+const liveItems = (control) => {
+  const m = control?.metrics ?? {}
+  const cfg = control?.config ?? {}
+  const items = []
+  if (typeof m.uvLampHoursLeft === 'number') {
+    const hoursPerDay = (cfg.uv?.windows ?? [{ on: '12:00', off: '14:00' }]).reduce((sum, w) => {
+      const [a, b] = [w.on, w.off].map((t) => Number(t.slice(0, 2)) + Number(t.slice(3, 5)) / 60)
+      return sum + (b > a ? b - a : 24 - a + b)
+    }, 0)
+    items.push({ id: 'uvLamp', title: 'UV lamp replacement', detail: `${m.uvLampHoursLeft} lamp hours left`, days: hoursPerDay > 0 ? m.uvLampHoursLeft / hoursPerDay : null })
+  }
+  if (m.services?.testsDue?.length) {
+    items.push({ id: 'tests', title: 'Manual water tests', detail: m.services.testsDue.join(', '), days: 0 })
+  }
+  if (m.services?.calibrationDue?.length) {
+    items.push({ id: 'calibration', title: 'Probe calibration', detail: m.services.calibrationDue.join(', '), days: 0 })
+  }
+  const times = cfg.waterChange?.times ?? []
+  if (times.length > 0 && m.dosePerSlotL) {
+    const now = new Date()
+    const minute = now.getHours() * 60 + now.getMinutes()
+    const next = times.map((t) => Number(t.slice(0, 2)) * 60 + Number(t.slice(3, 5))).sort((a, b) => a - b).find((t) => t > minute)
+    items.push({ id: 'waterChange', title: 'Water change (automatic)', detail: `${m.dosePerSlotL} L at ${times.length} times a day`, days: next !== undefined ? (next - minute) / 1440 : (1440 - minute + Number(times[0].slice(0, 2)) * 60) / 1440 })
+  }
+  return items
+}
+
+const maintenanceItems = (el, control) => {
+  const items = control ? liveItems(control) : [...MAINTENANCE_STUBS]
   if (el.filterDays && el.filterDays.state !== 'absent') {
     const liters = el.filterDays.extra?.find((x) => x.key === 'liters')
     items.push({
@@ -67,10 +98,12 @@ const maintenanceItems = (el) => {
   return items.filter((i) => i.days != null).sort((a, b) => a.days - b.days)
 }
 
-const ServiceTab = ({ elements }) => {
+// `live` - useAquariumLive's result, absent in the demo.
+const ServiceTab = ({ elements, live }) => {
   const el = Object.fromEntries(elements.map((e) => [e.id, e]))
-  const items = maintenanceItems(el)
+  const items = maintenanceItems(el, live?.control)
   return (
+    <>
     // the photo sets the row height; the list fills it and scrolls
     <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 3fr) minmax(0, 2fr)', gap: '1rem' }}>
       <img src={aquariumImage} alt="Aquarium" style={{ width: '100%', display: 'block', borderRadius: 6 }} />
@@ -85,13 +118,19 @@ const ServiceTab = ({ elements }) => {
                 <div className="small text-body-secondary text-truncate">{item.detail}</div>
               </div>
               <CBadge color={urgency(item.days)} className="flex-none" style={{ minWidth: '4.5rem' }}>
-                {Math.round(item.days)} d
+                {item.days < 1 ? (item.days <= 0 ? 'now' : 'today') : `${Math.round(item.days)} d`}
               </CBadge>
             </div>
           ))}
         </div>
       </div>
     </div>
+    {live?.aquarium && (
+      <div className="mt-3">
+        <TestsAndCalibrationCard aquariumNodeId={live.aquarium.id} services={live.control?.metrics?.services} />
+      </div>
+    )}
+    </>
   )
 }
 

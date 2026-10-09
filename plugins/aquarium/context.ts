@@ -12,6 +12,8 @@
  * TOPOLOGY_TTL_MS so a 1 Hz tick doesn't refetch nodes every second.
  */
 
+import { snapshotFrom } from "./gauges.ts";
+
 export interface TopologyDevice {
   id: number;
   role: string;
@@ -124,4 +126,75 @@ export function createWindowTracker() {
       return now < (last.get(deviceId)?.endsAt ?? 0);
     },
   };
+}
+
+/**
+ * Today's light period of the aquarium, minutes of the day - from the
+ * attached light's own per-minute plan (`/dmctw`, its active profile),
+ * refreshed every LIGHT_PERIOD_TTL_MS. Null when no light is attached
+ * (M3: options tied to photosynthesis are then unavailable) or the plan
+ * is dark all day.
+ */
+const LIGHT_PERIOD_TTL_MS = 10 * 60_000;
+
+// eslint-disable-next-line @typescript-eslint/no-explicit-any -- see createTopologyCache
+export function createLightPeriodCache(apiClient: any) {
+  const cache = new Map<number, { at: number; period: { on: number; off: number } | null }>();
+  return async (topology: Topology): Promise<{ on: number; off: number } | null> => {
+    const light = topology.lightProcess;
+    if (!light) return null;
+    const cached = cache.get(light.id);
+    if (cached && Date.now() - cached.at < LIGHT_PERIOD_TTL_MS) return cached.period;
+    let period: { on: number; off: number } | null = null;
+    try {
+      const dmctw = await apiClient.request(`/dmctw?processId=${light.id}`);
+      const lit = (dmctw.rows ?? [])
+        .map((r: any, minute: number) => ({ minute, w: (r.channelWatts ?? []).reduce((a: number, b: number) => a + b, 0) }))
+        .filter((r: any) => r.w > 0);
+      if (lit.length > 0) period = { on: lit[0].minute, off: lit[lit.length - 1].minute + 1 };
+    } catch {
+      period = cached?.period ?? null;
+    }
+    cache.set(light.id, { at: Date.now(), period });
+    return period;
+  };
+}
+
+/**
+ * A module node's own status LEDs (roles led-ok/led-warning/led-alarm):
+ * the worst state of the process driving that node. Written on change
+ * only (`last` keeps what was written per device).
+ */
+export async function driveStatusLeds(
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  apiClient: any,
+  node: TopologyNode | undefined,
+  state: "ok" | "warning" | "error",
+  last: Map<number, boolean>,
+): Promise<void> {
+  if (!node) return;
+  const wanted: Record<string, boolean> = {
+    "led-ok": state === "ok",
+    "led-warning": state === "warning",
+    "led-alarm": state === "error",
+  };
+  await Promise.all(
+    Object.entries(wanted).map(async ([role, on]) => {
+      const device = node.devices.get(role);
+      if (!device || last.get(device.id) === on) return;
+      await apiClient.setDeviceAuto(device.id, on);
+      last.set(device.id, on);
+    }),
+  );
+}
+
+/**
+ * The aquarium's live state by module (gauges.ts snapshotFrom) from the
+ * cached topology's nodes and a fresh process list (metrics change every
+ * tick, unlike the topology).
+ */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+export function buildSnapshot(topology: Topology, processes: any[], controlMetrics: any) {
+  const nodes = topology.nodes.map((n) => ({ id: n.id, type: n.type, parent_id: n.id === topology.aquariumNodeId ? null : topology.aquariumNodeId }));
+  return snapshotFrom(topology.aquariumNodeId, nodes, processes, controlMetrics);
 }

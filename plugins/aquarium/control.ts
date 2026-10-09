@@ -1,0 +1,661 @@
+/**
+ * "aquarium-control" process kind (AGENTS_TO_DO.md 2026-10-07..09,
+ * answers C/O/T5) - the base module's control loop, one per aquarium
+ * (`node_id` = its Aquarium Control node). Its config also holds the
+ * aquarium's `equipment` and `biology` (sections Equipment/Biology, N1),
+ * which the other modules and the simulation read.
+ *
+ * Every tick (1 Hz):
+ * - heater: thermostat between `heater.onBelow` and `heater.offAbove`;
+ *   forced off on a failed water-temperature sensor, and - each optional -
+ *   on no flow or low water level;
+ * - circulation pump: closed loop on `pump.targetFlowLph` (stepless PWM,
+ *   the node ramps). Feed-forward from the flow calibration curve, then a
+ *   slow integral correction. Clogging = 1 - flow / calibrated flow at the
+ *   same power, against the curve of the current filter path (biofilter
+ *   only, or with the optional filter in line). Calibration = pump off
+ *   until the flow settles, then a sweep 0 -> 100 % over
+ *   `pump.calibrationMinutes`, storing flow per 1 % (readings shifted by
+ *   `calibrationLagSeconds` - pump ramp + sensor update interval);
+ * - aeration: by schedule, or by dissolved O2 % (needs a Water Quality
+ *   module); a failed/missing O2 sensor falls back to the schedule;
+ * - daily water change: `dailyPercent` of the volume in equal doses at
+ *   the configured times; a dose is a timed-output window on the valve,
+ *   measured by the fresh-water meter and closed when complete. Guarded
+ *   by supply pressure, no meter progress, a dose timeout, overflow, and
+ *   a leaking valve (meter moving while closed);
+ * - UV: by schedule, or the Treatment schedule while a treatment runs
+ *   (O6); lamp hours counted, replacement reminder;
+ * - water level: overflow stops fresh water; low level stops what
+ *   `lowLevel` selects (pump, heater, water change, UV; dosing reads it
+ *   too);
+ * - fresh-water cartridge: liters through the meter since replacement.
+ *
+ * One-shot commands arrive as `config.actionRequest {id, action}` (same
+ * pattern as the light's Test): calibrateFlow, cancelCalibration,
+ * filterCleaned, cartridgeReplaced, uvLampReplaced, treatmentStart,
+ * treatmentStop. Counters/curves persist through
+ * /aquarium-processes/:id/state.
+ */
+
+import { buildSnapshot, createTopologyCache, deviceByRole, NODE_TYPES, type Topology } from "./context.ts";
+import { GAUGE_DEFS, gaugeSettings, moduleInstalled, sampleExtras, sampleValues, zoneOf } from "./gauges.ts";
+import { DEFAULT_EQUIPMENT } from "./model.ts";
+import { withControlDefaults } from "./controlConfig.ts";
+
+const SAVE_INTERVAL_MS = 30_000;
+const REASSERT_MS = 60_000;
+const FLOW_LOOP_INTERVAL_MS = 5_000;
+const CURVE_POINTS = 101; // flow at 0..100 % power
+const NO_PROGRESS_S = 20;
+const SETTLE_MAX_S = 30;
+const LEAK_WINDOW_MS = 10 * 60_000;
+const LEAK_LITERS = 0.5;
+const SERVICES_TTL_MS = 60_000;
+const SAMPLE_MS = 10_000;
+
+// Calibratable probes of an aquarium -> their device role (any module).
+export const PROBE_ROLES: Record<string, string> = {
+  ph: "ph",
+  ec: "conductivity",
+  no3: "nitrate",
+  nh4: "ammonium",
+  do: "do-saturation",
+};
+export const PROBE_LABELS: Record<string, string> = { ph: "pH", ec: "EC", no3: "NO3", nh4: "NH4", do: "DO" };
+// manual test parameter -> the probe it checks
+const TEST_PROBE: Record<string, string> = { pH: "ph", NO3: "no3", NH4: "nh4" };
+
+interface Curve {
+  points: number[]; // L/h at 0..100 %
+  at: number;
+}
+
+interface ControlState {
+  curves: { clean?: Curve; optional?: Curve };
+  // settle (pump off until the flow reads ~0) -> sweep 0..100 %;
+  // samples = [seconds since the sweep started, flow]
+  calibration: { startedAt: number; sweepStartedAt: number | null; inLine: boolean; samples: number[][] } | null;
+  pumpPower: number | null;
+  uvLampHours: number;
+  cartridgeBaselineL: number | null;
+  slotsDone: Record<string, string>; // "HH:MM" -> local date it ran
+  dose: { slot: string; startL: number; doseL: number; startedAt: number; windowMs: number } | null;
+  closedSince: { counterL: number; at: number } | null;
+  treatmentUntil: number | null;
+  unreachableSince: number | null;
+  lastActionId: number | null;
+}
+
+const freshState = (): ControlState => ({
+  curves: {},
+  calibration: null,
+  pumpPower: null,
+  uvLampHours: 0,
+  cartridgeBaselineL: null,
+  slotsDone: {},
+  dose: null,
+  closedSince: null,
+  treatmentUntil: null,
+  unreachableSince: null,
+  lastActionId: null,
+});
+
+type Msg = { code: string; level: number; text: string };
+
+// --- small pure helpers (exported for the UI/tests) ---------------------
+
+const toMinute = (hhmm: string): number => {
+  const [h, m] = String(hhmm).split(":").map(Number);
+  return (h || 0) * 60 + (m || 0);
+};
+
+/** Is `minuteOfDay` inside any window? A window may cross midnight; "24:00" = end of day. */
+export function inWindows(windows: { on: string; off: string }[] | undefined, minuteOfDay: number): boolean {
+  return (windows ?? []).some(({ on, off }) => {
+    const a = toMinute(on);
+    const b = toMinute(off);
+    return a <= b ? minuteOfDay >= a && minuteOfDay < b : minuteOfDay >= a || minuteOfDay < b;
+  });
+}
+
+/** Flow on a calibration curve at a power % (linear between points). */
+export function curveAt(points: number[], power: number): number {
+  const p = Math.max(0, Math.min(100, power));
+  const i = Math.floor(p);
+  if (i >= 100) return points[100];
+  return points[i] + (points[i + 1] - points[i]) * (p - i);
+}
+
+/** Lowest power % at which the curve reaches `flow` (null when it never does). */
+export function powerFor(points: number[], flow: number): number | null {
+  for (let i = 1; i < points.length; i++) {
+    if (points[i] >= flow) {
+      const span = points[i] - points[i - 1];
+      return i - 1 + (span > 0 ? (flow - points[i - 1]) / span : 0);
+    }
+  }
+  return null;
+}
+
+function curveFromSamples(samples: number[][]): number[] {
+  // samples: [power, flow] - average per integer %, then fill gaps linearly
+  const sum = new Array(CURVE_POINTS).fill(0);
+  const count = new Array(CURVE_POINTS).fill(0);
+  for (const [p, f] of samples) {
+    const i = Math.round(p);
+    if (i < 0 || i > 100 || !(f >= 0)) continue;
+    sum[i] += f;
+    count[i] += 1;
+  }
+  const points: (number | null)[] = sum.map((s, i) => (count[i] ? s / count[i] : null));
+  points[0] = points[0] ?? 0;
+  let last = 0;
+  for (let i = 1; i < CURVE_POINTS; i++) {
+    if (points[i] !== null) {
+      const from = last;
+      for (let j = from + 1; j < i; j++) {
+        points[j] = (points[from] as number) + (((points[i] as number) - (points[from] as number)) * (j - from)) / (i - from);
+      }
+      last = i;
+    }
+  }
+  for (let j = last + 1; j < CURVE_POINTS; j++) points[j] = points[last];
+  // monotone: a pump never pushes less with more power
+  const out = points as number[];
+  for (let i = 1; i < CURVE_POINTS; i++) out[i] = Math.max(out[i], out[i - 1]);
+  return out.map((v) => Math.round(v));
+}
+
+const localDate = (now: number) => {
+  const d = new Date(now);
+  return `${d.getFullYear()}-${d.getMonth() + 1}-${d.getDate()}`;
+};
+
+// --- the process ---------------------------------------------------------
+
+// eslint-disable-next-line @typescript-eslint/no-explicit-any -- orchestrator types aren't importable from a plugin
+export function registerAquariumControl(register: any, { apiClient, logger }: any): void {
+  const topologies = createTopologyCache(apiClient);
+  const states = new Map<number, { state: ControlState; savedAt: number; loaded: boolean }>();
+  const written = new Map<number, { value: unknown; at: number }>();
+  const flowLoopAt = new Map<number, number>();
+
+  async function load(processId: number) {
+    let entry = states.get(processId);
+    if (entry) return entry;
+    let state = freshState();
+    try {
+      const saved = await apiClient.request(`/aquarium-processes/${processId}/state`);
+      if (saved?.state) state = { ...state, ...saved.state };
+    } catch {
+      // never saved yet
+    }
+    entry = { state, savedAt: Date.now(), loaded: true };
+    states.set(processId, entry);
+    return entry;
+  }
+
+  // Writes only on change, re-asserting every REASSERT_MS (a device that
+  // drifted, e.g. a manual override released, gets corrected).
+  async function write(deviceId: number | undefined, value: unknown, now: number, force = false) {
+    if (deviceId === undefined) return;
+    const prev = written.get(deviceId);
+    if (!force && prev && prev.value === value && now - prev.at < REASSERT_MS) return;
+    await apiClient.setDeviceAuto(deviceId, value);
+    written.set(deviceId, { value, at: now });
+  }
+
+  register("aquarium-control", async (process: any) => {
+    if (process.node_id == null) return;
+    const now = Date.now();
+    const topology = await topologies.get(process.node_id);
+    const entry = await load(process.id);
+    const st = entry.state;
+    const cfg: any = withControlDefaults(process.config ?? {});
+    const eq = { ...DEFAULT_EQUIPMENT, ...(process.config?.equipment ?? {}) };
+    const warnings: Msg[] = [];
+    const errors: Msg[] = [];
+    const messages: Msg[] = [];
+
+    const dev = (role: string) => deviceByRole(topology, role, NODE_TYPES.control)?.id;
+    const read = async (role: string, nodeType: string = NODE_TYPES.control): Promise<unknown> => {
+      const d = deviceByRole(topology, role, nodeType);
+      if (!d) return undefined;
+      try {
+        return (await apiClient.getDevice(d.id)).value;
+      } catch {
+        return undefined;
+      }
+    };
+    const [tempRaw, roomRaw, flowRaw, levelHigh, levelLow, counterRaw, supplyRaw, o2Raw] = await Promise.all([
+      read("water-temperature"),
+      read("room-temperature"),
+      read("circulation-flow"),
+      read("level-high"),
+      read("level-low"),
+      read("fresh-water-counter"),
+      read("fresh-water-pressure"),
+      read("do-saturation", NODE_TYPES.waterQuality),
+    ]);
+    const temp = validNumber(tempRaw, 0, 45);
+    const room = validNumber(roomRaw, -20, 60);
+    const flow = validNumber(flowRaw, 0, 100_000);
+    const counter = validNumber(counterRaw, 0, Number.MAX_SAFE_INTEGER);
+    const supply = validNumber(supplyRaw, 0, 100);
+    const o2 = validNumber(o2Raw, 0, 250);
+    const overflow = levelHigh === true;
+    const low = levelLow === false;
+    const minuteOfDay = new Date(now).getHours() * 60 + new Date(now).getMinutes();
+
+    applyAction(st, cfg, process.config?.actionRequest, now, counter, messages);
+
+    // --- level
+    if (overflow) errors.push({ code: "level_overflow", level: 1, text: "Water level above the overflow - drain blocked? Fresh water stopped" });
+    if (low) errors.push({ code: "level_low", level: 1, text: "Water level low - leak? Selected equipment stopped" });
+    const lowStops = (what: keyof typeof cfg.lowLevel) => low && cfg.lowLevel[what];
+
+    // --- pump: calibration sweep or closed flow loop
+    let pumpPower = st.pumpPower ?? 0;
+    let reseedLoop = false;
+    const inLine = Boolean(cfg.optionalFilter.inLine);
+    const curve = (inLine ? st.curves.optional : st.curves.clean)?.points;
+    let clogPercent: number | null = null;
+    if (st.calibration) {
+      const total = cfg.pump.calibrationMinutes * 60;
+      const cal = st.calibration;
+      if (cal.sweepStartedAt === null) {
+        // settle: pump off until the flow reads (almost) nothing
+        pumpPower = 0;
+        const settledS = (now - cal.startedAt) / 1000;
+        if ((flow !== null && flow < 0.02 * eq.pumpMaxLph && settledS > 5) || settledS > SETTLE_MAX_S) {
+          cal.sweepStartedAt = now;
+        }
+      } else {
+        const elapsed = (now - cal.sweepStartedAt) / 1000;
+        pumpPower = Math.min(100, (elapsed / total) * 100);
+        if (flow !== null) cal.samples.push([elapsed, flow]);
+      }
+      const elapsed = cal.sweepStartedAt === null ? 0 : (now - cal.sweepStartedAt) / 1000;
+      if (elapsed >= total + cfg.pump.calibrationLagSeconds) {
+        // a reading belongs to the power commanded `lag` seconds earlier
+        // (pump ramp + sensor update interval)
+        const lag = cfg.pump.calibrationLagSeconds;
+        const points = curveFromSamples(
+          cal.samples.map(([t, f]) => [Math.min(100, ((t - lag) / total) * 100), f]).filter(([p]) => p >= 0),
+        );
+        st.curves[st.calibration.inLine ? "optional" : "clean"] = { points, at: now };
+        messages.push({
+          code: `calibration_done_${now}`,
+          level: 1,
+          text: `Flow calibration done (${st.calibration.inLine ? "with the optional filter" : "biofilter only"}): ${points[100]} L/h at 100 %`,
+        });
+        st.calibration = null;
+        reseedLoop = true; // the flow loop restarts from the new curve
+      }
+    } else if (lowStops("pump")) {
+      pumpPower = 0;
+    } else {
+      const target = cfg.pump.targetFlowLph;
+      if (st.pumpPower === null) {
+        pumpPower = curve ? (powerFor(curve, target) ?? 100) : 60;
+      } else if (flow !== null && now - (flowLoopAt.get(process.id) ?? 0) >= FLOW_LOOP_INTERVAL_MS) {
+        flowLoopAt.set(process.id, now);
+        const step = (0.6 * (target - flow)) / Math.max(eq.pumpMaxLph, 1) * 100;
+        pumpPower = Math.max(0, Math.min(100, pumpPower + Math.max(-5, Math.min(5, step))));
+      }
+      if (pumpPower >= 99.5 && flow !== null && flow < 0.95 * target) {
+        st.unreachableSince ??= now;
+        if (now - st.unreachableSince > 60_000) {
+          warnings.push({ code: "flow_unreachable", level: 1, text: `Target flow ${target} L/h unreachable at full power (${Math.round(flow)} L/h) - filter clogged?` });
+        }
+      } else {
+        st.unreachableSince = null;
+      }
+    }
+    if (reseedLoop) st.pumpPower = null;
+    else if (!st.calibration) st.pumpPower = pumpPower;
+    if (curve && flow !== null && !st.calibration) {
+      const expected = curveAt(curve, pumpPower);
+      if (expected > 50) clogPercent = Math.max(0, Math.round((1 - flow / expected) * 1000) / 10);
+    }
+    if (flow === null) errors.push({ code: "flow_sensor", level: 1, text: "Flow sensor failed - pump holds its power" });
+    if (!curve) warnings.push({ code: "flow_uncalibrated", level: 1, text: `Flow not calibrated${inLine ? " for the optional filter" : ""} - run the flow calibration` });
+    await write(dev("circulation-pump"), Math.round(pumpPower * 10) / 10, now);
+
+    // --- heater
+    let heaterOn = (written.get(dev("heater") ?? -1)?.value as boolean) ?? false;
+    let heaterBlocked: string | null = null;
+    if (temp === null) heaterBlocked = "water temperature sensor failed";
+    else if (cfg.heater.stopOnNoFlow && (flow === null || flow < 100)) heaterBlocked = "no flow";
+    else if (cfg.heater.stopOnLowLevel && low) heaterBlocked = "low water level";
+    if (heaterBlocked) heaterOn = false;
+    else if (temp !== null && temp < cfg.heater.onBelow) heaterOn = true;
+    else if (temp !== null && temp > cfg.heater.offAbove) heaterOn = false;
+    if (temp === null) errors.push({ code: "temp_sensor", level: 1, text: "Water temperature sensor failed - heater off" });
+    else if (heaterBlocked) warnings.push({ code: "heater_blocked", level: 1, text: `Heater off: ${heaterBlocked}` });
+    if (temp !== null && temp > cfg.heater.offAbove + 2) errors.push({ code: "overheat", level: 1, text: `Water ${temp.toFixed(1)} C - above the heater's off point by more than 2 C` });
+    if (room === null) warnings.push({ code: "room_sensor", level: 1, text: "Room temperature sensor failed" });
+    await write(dev("heater"), heaterOn, now);
+
+    // --- aeration
+    let aerationOn = inWindows(cfg.aeration.windows, minuteOfDay);
+    let aerationBy = "schedule";
+    if (cfg.aeration.mode === "oxygen") {
+      if (o2 === null) {
+        warnings.push({ code: "aeration_fallback", level: 1, text: "No valid O2 reading - aeration runs by schedule" });
+      } else {
+        const prev = (written.get(dev("aeration") ?? -1)?.value as boolean) ?? false;
+        aerationOn = o2 < cfg.aeration.o2OnBelow ? true : o2 > cfg.aeration.o2OffAbove ? false : prev;
+        aerationBy = "oxygen";
+      }
+    }
+    if (o2 !== null && o2 < cfg.aeration.o2Emergency) {
+      aerationOn = true;
+      aerationBy = "O2 emergency";
+      errors.push({ code: "o2_emergency", level: 1, text: `Dissolved O2 ${o2.toFixed(0)} % - emergency aeration` });
+    }
+    await write(dev("aeration"), aerationOn, now);
+
+    // --- water change
+    const valveId = dev("fresh-water-valve");
+    const dosePerSlot = (eq.volumeL * cfg.waterChange.dailyPercent) / 100 / Math.max(1, cfg.waterChange.times.length);
+    if (st.dose) {
+      const delivered = counter !== null ? counter - st.dose.startL : 0;
+      const elapsedS = (now - st.dose.startedAt) / 1000;
+      let stop: Msg | null = null;
+      if (overflow) stop = { code: "dose_overflow", level: 1, text: "Water change stopped - overflow" };
+      else if (lowStops("waterChange")) stop = { code: "dose_low_level", level: 1, text: "Water change stopped - low level" };
+      else if (elapsedS > NO_PROGRESS_S && delivered < 0.05) stop = { code: "dose_no_flow", level: 1, text: "Water change: the meter doesn't move with the valve open - no fresh water?" };
+      else if (now - st.dose.startedAt > st.dose.windowMs) stop = { code: "dose_timeout", level: 1, text: `Water change dose timed out at ${delivered.toFixed(1)} of ${st.dose.doseL.toFixed(1)} L` };
+      if (stop || delivered >= st.dose.doseL) {
+        await write(valveId, 0, now, true);
+        if (stop) errors.push(stop);
+        else messages.push({ code: `water_change_${st.dose.slot}_${localDate(now)}`, level: 1, text: `Water change ${st.dose.slot}: ${delivered.toFixed(1)} L` });
+        st.dose = null;
+        st.closedSince = counter !== null ? { counterL: counter, at: now } : null;
+      }
+    } else {
+      const today = localDate(now);
+      const due = cfg.waterChange.times.find((t: string) => {
+        const m = toMinute(t);
+        return minuteOfDay >= m && minuteOfDay < m + 30 && st.slotsDone[t] !== today;
+      });
+      if (due && cfg.waterChange.dailyPercent > 0) {
+        st.slotsDone[due] = today;
+        if (overflow || lowStops("waterChange")) {
+          warnings.push({ code: "dose_skipped", level: 1, text: `Water change ${due} skipped - water level` });
+        } else if (supply === null || supply < cfg.waterChange.minSupplyBar) {
+          errors.push({ code: "dose_no_pressure", level: 1, text: `Water change ${due} skipped - supply pressure ${supply ?? "?"} bar` });
+        } else if (counter === null) {
+          errors.push({ code: "dose_no_meter", level: 1, text: `Water change ${due} skipped - fresh-water meter failed` });
+        } else {
+          const windowMs = Math.min(30 * 60_000, Math.ceil((dosePerSlot / cfg.waterChange.expectedLpm) * 60_000 * 2));
+          st.dose = { slot: due, startL: counter, doseL: dosePerSlot, startedAt: now, windowMs };
+          // a value change opens the window (timed-output) - never re-write the same N
+          const prev = written.get(valveId ?? -1)?.value;
+          await write(valveId, prev === windowMs ? windowMs + 1 : windowMs, now, true);
+        }
+      }
+      // leak: the meter moves while the valve is closed
+      if (counter !== null) {
+        if (!st.closedSince || now - st.closedSince.at > LEAK_WINDOW_MS) st.closedSince = { counterL: counter, at: now };
+        else if (counter - st.closedSince.counterL > LEAK_LITERS) {
+          errors.push({ code: "valve_leak", level: 1, text: "Fresh water flows with the valve closed - the valve leaks" });
+        }
+      }
+    }
+
+    // --- cartridge
+    if (counter !== null && st.cartridgeBaselineL === null) st.cartridgeBaselineL = counter;
+    const cartridgeLeftL =
+      counter !== null && st.cartridgeBaselineL !== null
+        ? Math.round(eq.cartridgeL - (counter - st.cartridgeBaselineL))
+        : null;
+    if (cartridgeLeftL !== null && cartridgeLeftL < cfg.cartridge.warnLeftL) {
+      warnings.push({ code: "cartridge", level: 1, text: `Fresh-water cartridge: ${Math.max(0, cartridgeLeftL)} L left - replace it` });
+    }
+
+    // --- UV (+ treatment)
+    const treatment = st.treatmentUntil !== null && now < st.treatmentUntil;
+    if (st.treatmentUntil !== null && !treatment) {
+      st.treatmentUntil = null;
+      messages.push({ code: `treatment_done_${now}`, level: 1, text: "Treatment finished - switch the optional filter back to bypass" });
+    }
+    let uvOn = inWindows(treatment ? cfg.treatment.uvWindows : cfg.uv.windows, minuteOfDay);
+    if (lowStops("uv")) uvOn = false;
+    if (uvOn) st.uvLampHours += 1 / 3600;
+    const lampLeft = cfg.uv.lampLifeHours - st.uvLampHours;
+    if (lampLeft < cfg.uv.lampLifeHours * 0.05) {
+      warnings.push({ code: "uv_lamp", level: 1, text: `UV lamp: ${Math.max(0, Math.round(lampLeft))} h left - replace it` });
+    }
+    await write(dev("uv"), uvOn, now);
+
+    // --- aquarium-wide services: manual tests, probe calibration (T7/N4)
+    const services = await aquariumServices(process.id, topology, cfg, now, warnings);
+
+    // --- publish
+    const metrics = {
+      services,
+      waterTemp: temp,
+      roomTemp: room,
+      heaterOn,
+      heaterBlocked,
+      flowLph: flow,
+      targetFlowLph: cfg.pump.targetFlowLph,
+      pumpPower: Math.round(pumpPower * 10) / 10,
+      clogPercent,
+      calibration: st.calibration
+        ? {
+            inLine: st.calibration.inLine,
+            phase: st.calibration.sweepStartedAt === null ? "settle" : "sweep",
+            progress:
+              st.calibration.sweepStartedAt === null
+                ? 0
+                : Math.min(1, (now - st.calibration.sweepStartedAt) / (cfg.pump.calibrationMinutes * 60_000)),
+          }
+        : null,
+      curves: { clean: st.curves.clean?.at ?? null, optional: st.curves.optional?.at ?? null },
+      aerationOn,
+      aerationBy,
+      uvOn,
+      uvLampHoursLeft: Math.round(lampLeft),
+      treatmentUntil: st.treatmentUntil,
+      level: overflow ? "overflow" : low ? "low" : "normal",
+      supplyBar: supply,
+      freshTotalL: counter,
+      cartridgeLeftL,
+      dose: st.dose ? { slot: st.dose.slot, doseL: st.dose.doseL } : null,
+      dosePerSlotL: Math.round(dosePerSlot * 10) / 10,
+      optionalFilterInLine: inLine,
+    };
+    await apiClient.setMetrics(process.id, metrics as any);
+
+    // --- the aquarium's gauges: zone WEM + the per-minute history sample
+    await gaugesAndHistory(process, topology, metrics, eq, { heaterOn, aerationOn, uvOn, pumpPower }, now, warnings, errors);
+    await apiClient.setCritical(process.id, errors.length > 0);
+    await apiClient.setWarning(process.id, warnings.length > 0);
+    await apiClient.syncMessages(process.id, "error", errors);
+    await apiClient.syncMessages(process.id, "warning", warnings);
+    if (messages.length > 0) await apiClient.syncMessages(process.id, "message", messages, "never");
+
+    if (now - entry.savedAt >= SAVE_INTERVAL_MS || messages.length > 0) {
+      entry.savedAt = now;
+      await apiClient
+        .request(`/aquarium-processes/${process.id}/state`, { method: "PUT", body: JSON.stringify({ state: st, t: now }) })
+        .catch((err: Error) => logger.warn({ processId: process.id, err }, "failed to save aquarium-control state"));
+    }
+  });
+
+  // Latest manual tests and calibrations, refreshed every SERVICES_TTL_MS.
+  const servicesCache = new Map<number, { at: number; tests: any[]; calibrations: any[] }>();
+
+  async function aquariumServices(processId: number, topology: Topology, cfg: any, now: number, warnings: Msg[]) {
+    let cached = servicesCache.get(processId);
+    if (!cached || now - cached.at > SERVICES_TTL_MS) {
+      const q = `aquariumNodeId=${topology.aquariumNodeId}`;
+      const [tests, calibrations] = await Promise.all([
+        apiClient.request(`/aquarium-manual-tests/latest?${q}`).catch(() => []),
+        apiClient.request(`/aquarium-calibrations/latest?${q}`).catch(() => []),
+      ]);
+      cached = { at: now, tests, calibrations };
+      servicesCache.set(processId, cached);
+    }
+    const days = (iso: string | undefined) => (iso ? (now - Date.parse(iso)) / 86_400_000 : Infinity);
+
+    const testsDue = Object.entries(cfg.manualTests.intervalDays as Record<string, number>)
+      .filter(([param, interval]) => interval > 0 && days(cached!.tests.find((t) => t.parameter === param)?.tested_at) > interval)
+      .map(([param]) => param);
+    if (testsDue.length > 0) warnings.push({ code: "tests_due", level: 1, text: `Manual tests due: ${testsDue.join(", ")}` });
+
+    const installed = Object.entries(PROBE_ROLES).filter(([, role]) => deviceByRole(topology, role));
+    const calibrationDue = installed
+      .filter(([probe]) => {
+        const interval = cfg.calibration.intervalDays[probe] ?? 0;
+        return interval > 0 && days(cached!.calibrations.find((c) => c.probe === probe)?.calibrated_at) > interval;
+      })
+      .map(([probe]) => PROBE_LABELS[probe]);
+    if (calibrationDue.length > 0) warnings.push({ code: "calibration_due", level: 1, text: `Probe calibration due: ${calibrationDue.join(", ")}` });
+
+    // a fresh test (< 6 h) against the probe's current reading
+    const mismatches: string[] = [];
+    for (const [param, probe] of Object.entries(TEST_PROBE)) {
+      const test = cached.tests.find((t) => t.parameter === param);
+      const device = deviceByRole(topology, PROBE_ROLES[probe]);
+      if (!test || !device || days(test.tested_at) > 0.25) continue;
+      let reading: number;
+      try {
+        reading = Number((await apiClient.getDevice(device.id)).value);
+      } catch {
+        continue;
+      }
+      const tolerance = cfg.manualTests.tolerance[param] ?? Infinity;
+      if (Number.isFinite(reading) && Math.abs(reading - test.value) > tolerance) {
+        mismatches.push(`${PROBE_LABELS[probe]} reads ${reading}, test ${test.value}`);
+      }
+    }
+    if (mismatches.length > 0) {
+      warnings.push({ code: "probe_mismatch", level: 1, text: `Calibrate: ${mismatches.join("; ")}` });
+    }
+    return {
+      testsDue,
+      calibrationDue,
+      lastTests: Object.fromEntries(cached.tests.map((t) => [t.parameter, { value: t.value, at: t.tested_at }])),
+      lastCalibrations: Object.fromEntries(cached.calibrations.map((c) => [c.probe, c.calibrated_at])),
+      probes: installed.map(([probe]) => probe),
+    };
+  }
+
+  // Every SAMPLE_MS: a fresh snapshot of all modules -> zone WEM by each
+  // value's settings (gauges.ts; levels from the Configuration tab) and an
+  // accumulated sample; every minute the averages go to the history
+  // (activities as the share of the minute they were on).
+  const samplers = new Map<number, { at: number; minute: number; sums: Record<string, number>; counts: Record<string, number>; zoneMsgs: Msg[][] }>();
+
+  async function gaugesAndHistory(process: any, topology: Topology, metrics: any, eq: any, actuators: any, now: number, warnings: Msg[], errors: Msg[]) {
+    let sm = samplers.get(process.id);
+    const minute = Math.floor(now / 60_000);
+    if (!sm) {
+      sm = { at: 0, minute, sums: {}, counts: {}, zoneMsgs: [[], []] };
+      samplers.set(process.id, sm);
+    }
+    if (now - sm.at >= SAMPLE_MS) {
+      sm.at = now;
+      const processes = await apiClient.listProcesses().catch(() => []);
+      const snap = buildSnapshot(topology, processes, metrics);
+      const gaugeConfig = process.config?.gauges ?? {};
+      const warnZ: Msg[] = [];
+      const errZ: Msg[] = [];
+      for (const g of GAUGE_DEFS) {
+        for (const v of g.values) {
+          if (v.onoff || !moduleInstalled(snap, v.module)) continue;
+          const x = v.read(snap);
+          if (typeof x !== "number" || !Number.isFinite(x)) continue;
+          const set = gaugeSettings(gaugeConfig, g, v, snap);
+          const zone = zoneOf(x, set.limits);
+          const level = zone === "error" ? set.wem.error : zone === "warning" ? set.wem.warning : null;
+          if (level == null) continue;
+          const name = v.key === "main" ? g.name : `${g.name} ${v.title ?? v.key}`;
+          const text = `${name}: ${x.toFixed(v.decimals)} ${v.unit} - ${zone === "error" ? "out of the safe range" : "outside the normal range"}`;
+          (zone === "error" ? errZ : warnZ).push({ code: `zone_${g.id}_${v.key}`, level, text });
+        }
+      }
+      sm.zoneMsgs = [warnZ, errZ];
+      const sample: Record<string, number> = {
+        ...sampleValues(snap),
+        ...sampleExtras(snap),
+        "power.heater": actuators.heaterOn ? eq.heaterWatts : 0,
+        "power.pump": eq.pumpWatts * Math.pow((actuators.pumpPower ?? 0) / 100, 2),
+        "power.aerator": actuators.aerationOn ? eq.aeratorWatts : 0,
+        "power.uv": actuators.uvOn ? eq.uvWatts : 0,
+      };
+      if (snap.light) sample["power.light"] = Number(snap.light.totalPowerW) || 0;
+      if (typeof metrics.freshTotalL === "number") sample["counter.freshL"] = metrics.freshTotalL;
+      if (typeof snap.co2?.bubbleCount === "number") sample["counter.bubbles"] = snap.co2.bubbleCount;
+      (snap.dosing?.totalMl ?? []).forEach((ml: number, i: number) => {
+        if (typeof ml === "number") sample[`counter.dosed${i + 1}`] = ml;
+      });
+      for (const [k, x] of Object.entries(sample)) {
+        sm.sums[k] = (sm.sums[k] ?? 0) + x;
+        sm.counts[k] = (sm.counts[k] ?? 0) + 1;
+      }
+    }
+    warnings.push(...sm.zoneMsgs[0]);
+    errors.push(...sm.zoneMsgs[1]);
+    if (minute !== sm.minute) {
+      const v: Record<string, number> = {};
+      for (const [k, sum] of Object.entries(sm.sums)) {
+        // counters are averaged too - they only grow, so minute-to-minute deltas still add up
+        v[k] = Math.round((sum / sm.counts[k]) * 1000) / 1000;
+      }
+      const t = sm.minute * 60_000;
+      sm.minute = minute;
+      sm.sums = {};
+      sm.counts = {};
+      if (Object.keys(v).length > 0) {
+        await apiClient
+          .request("/aquarium-history", { method: "POST", body: JSON.stringify({ aquariumNodeId: topology.aquariumNodeId, t, v }) })
+          .catch((err: Error) => logger.warn({ processId: process.id, err }, "failed to write aquarium history"));
+      }
+    }
+  }
+
+  function applyAction(st: ControlState, cfg: any, request: any, now: number, counter: number | null, messages: Msg[]) {
+    if (!request || request.id === undefined || request.id === st.lastActionId) return;
+    st.lastActionId = request.id;
+    if (now - request.id > 10 * 60_000) return; // stale - e.g. replayed after a long restart
+    switch (request.action) {
+      case "calibrateFlow":
+      case "filterCleaned":
+        st.calibration = { startedAt: now, sweepStartedAt: null, inLine: Boolean(cfg.optionalFilter.inLine), samples: [] };
+        break;
+      case "cancelCalibration":
+        st.calibration = null;
+        st.pumpPower = null;
+        break;
+      case "cartridgeReplaced":
+        st.cartridgeBaselineL = counter;
+        messages.push({ code: `cartridge_replaced_${now}`, level: 1, text: "Fresh-water cartridge replaced" });
+        break;
+      case "uvLampReplaced":
+        st.uvLampHours = 0;
+        messages.push({ code: `uv_replaced_${now}`, level: 1, text: "UV lamp replaced" });
+        break;
+      case "treatmentStart":
+        st.treatmentUntil = now + cfg.treatment.days * 24 * 3600_000;
+        messages.push({ code: `treatment_start_${now}`, level: 1, text: `Treatment started for ${cfg.treatment.days} days - put the optional filter in line` });
+        break;
+      case "treatmentStop":
+        st.treatmentUntil = now; // ends on this tick, with the "back to bypass" reminder
+        break;
+    }
+  }
+}
+
+function validNumber(v: unknown, min: number, max: number): number | null {
+  const n = Number(v);
+  return v !== undefined && v !== null && Number.isFinite(n) && n >= min && n <= max ? n : null;
+}
+
+
+export type { Topology };

@@ -21,7 +21,7 @@
  *
  * Config (`process.config`): `params` (partial SimParams), `faults`
  * (model.ts Faults - the Simulation tab's fault injection),
- * `actionRequest` {id, action, channel?} - one-shot "physical" acts
+ * `actionRequest` {id, action, channels?, ml?, probe?} - one-shot "physical" acts
  * done by a person in the real world (clean the filter, refill a
  * bottle, swap the CO2 cylinders...), same monotonic-id command pattern
  * as the light's testRequest. `publishIntervalSeconds` (default 5).
@@ -34,6 +34,7 @@ import {
   FERTILIZER_CHANNELS,
   co2FullKg,
   derive,
+  applyRecords,
   initialState,
   readSensors,
   stepModel,
@@ -50,6 +51,7 @@ const SAVE_INTERVAL_MS = 30_000;
 const LIGHT_READ_INTERVAL_MS = 5_000;
 const MAX_CATCH_UP_S = 24 * 3600;
 const DEFAULT_PUBLISH_INTERVAL_S = 5;
+const RECORDS_INTERVAL_MS = 30_000; // manual tests / calibrations people entered
 
 // Switch-like sensor roles are written as soon as they change.
 const IMMEDIATE_ROLES = new Set(["level-high", "level-low", "bubble-counter"]);
@@ -63,6 +65,7 @@ interface Runtime {
   written: Map<number, number | boolean>; // deviceId -> last written value
   lightWatts: number;
   lightReadAt: number;
+  recordsReadAt: number;
 }
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- orchestrator types aren't importable from a plugin (see aquarium-light-control/process.ts header)
@@ -102,6 +105,15 @@ export function registerAquariumSimulation(register: any, { apiClient, logger }:
     }
 
     applyAction(rt, process.config?.actionRequest, eq);
+    if (now - rt.recordsReadAt >= RECORDS_INTERVAL_MS) {
+      rt.recordsReadAt = now;
+      const q = `aquariumNodeId=${topology.aquariumNodeId}`;
+      const [tests, calibrations] = await Promise.all([
+        apiClient.request(`/aquarium-manual-tests?${q}&limit=50`).catch(() => []),
+        apiClient.request(`/aquarium-calibrations/latest?${q}`).catch(() => []),
+      ]);
+      applyRecords(rt.state, tests, calibrations);
+    }
 
     const inputs = await readInputs(topology, rt, control, now);
     const dt = Math.min(MAX_CATCH_UP_S, Math.max(0, (now - rt.t) / 1000));
@@ -161,7 +173,9 @@ export function registerAquariumSimulation(register: any, { apiClient, logger }:
     try {
       const saved = await apiClient.request(`/aquarium-processes/${processId}/state`);
       if (saved?.state) {
-        state = { ...initialState(eq, sim), ...saved.state };
+        const fresh = initialState(eq, sim);
+        state = { ...fresh, ...saved.state, sync: { ...fresh.sync, ...(saved.state.sync ?? {}) } };
+        state.bottleWater = saved.state.bottleWater ?? fresh.bottleWater;
         t = Number(saved.t) || now;
       }
     } catch {
@@ -176,6 +190,7 @@ export function registerAquariumSimulation(register: any, { apiClient, logger }:
       written: new Map(),
       lightWatts: 0,
       lightReadAt: 0,
+      recordsReadAt: 0,
     };
   }
 
@@ -194,9 +209,18 @@ export function registerAquariumSimulation(register: any, { apiClient, logger }:
       case "refillCo2":
         s.co2GasKg = co2FullKg(eq);
         break;
+      // Bottles: `channels` = 0-based channel indexes (all when absent) -
+      // a person refilling, emptying, or pouring a calibration portion.
       case "refillBottle":
+      case "emptyBottle":
+      case "addToBottle":
         for (let i = 0; i < FERTILIZER_CHANNELS; i++) {
-          if (request.channel === undefined || request.channel === i + 1) s.bottleMl[i] = eq.bottleMl;
+          if (Array.isArray(request.channels) && !request.channels.includes(i)) continue;
+          if (request.action === "refillBottle") s.bottleMl[i] = eq.bottleMl;
+          else if (request.action === "emptyBottle") s.bottleMl[i] = 0;
+          else s.bottleMl[i] = Math.min(eq.bottleMl, s.bottleMl[i] + (Number(request.ml) || 0));
+          // `water: true` - filled with water (calibrations); otherwise fertilizer
+          if (request.action !== "emptyBottle") s.bottleWater[i] = Boolean(request.water);
         }
         break;
       case "triggerBloom":

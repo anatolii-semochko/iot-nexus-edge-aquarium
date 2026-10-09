@@ -1,40 +1,44 @@
 import React, { useMemo, useRef, useState } from 'react'
 import { CButton, CButtonGroup, CFormCheck, CFormInput } from '@coreui/react'
-import { demoSeries } from '../demoSeries'
+import { useSeriesSource } from '../seriesSource'
 import { PERIODS, gaugeValues, periodDomain, withDeviceValues } from '../gaugeModel'
 
 // History tab (AGENTS_TO_DO.md 2026-10-06): the aquarium devices that log
 // their state, with checkboxes, on the left; on the right the checked
 // ones over one shared time axis - sensor curves on top (each scaled to
 // its own gauge range, so different units share one chart; hover shows
-// the real values), activity strips below (on/off, pump speed level).
+// the real values), activity strips below (on/off, pump power).
 // Period: the gauge periods plus a custom range.
-// Temporary: the history is static demo data (demoSeries.js) until the
-// data logger is wired in.
+// The curves come from seriesSource.jsx: the aquarium's own history (live)
+// or the demo shapes (demo mode).
 
 // Sensors - `gauge` element id + value key (gaugeModel.js); `off` =
-// unchecked by default (fertilizer levels, salinity, clogging).
+// unchecked by default. `series` = the history key ("<gauge>.<value>",
+// written by the base process - plugins/aquarium/gauges.ts).
 const SENSORS = [
   { id: 'temp', gauge: 'temp', key: 'main', label: 'Temperature', color: '#e55353' },
   { id: 'o2', gauge: 'o2', key: 'main', label: 'O2', color: '#2f7fe6' },
   { id: 'ph', gauge: 'ph', key: 'main', label: 'pH', color: '#8e44ad' },
-  { id: 'salt', gauge: 'salt', key: 'main', label: 'Salinity', color: '#16a085', off: true },
+  { id: 'ec', gauge: 'ec', key: 'main', label: 'Conductivity (EC)', color: '#16a085', off: true },
+  { id: 'no3', gauge: 'no3', key: 'main', label: 'Nitrate NO3', color: '#65a30d', off: true },
+  { id: 'nh4', gauge: 'nh4', key: 'main', label: 'Ammonium NH4', color: '#b45309', off: true },
   { id: 'flow', gauge: 'flow', key: 'main', label: 'Flow', color: '#0e7490' },
   { id: 'clogging', gauge: 'clogging', key: 'main', label: 'Bio-filter clogging', color: '#a16207', off: true },
   { id: 'filterLiters', gauge: 'filterDays', key: 'liters', label: 'Water filter, left', color: '#64748b' },
-  { id: 'co2Pressure', gauge: 'co2Days', key: 'pressure', label: 'CO2 cylinder', color: '#1f2937' },
-  ...['1', '2', '3', '4', '5'].map((n) => ({ id: `bottle${n}`, gauge: `bottle${n}`, key: 'main', bottle: true, off: true })),
-]
-// Activities - a gauge's own on/off value, the pump speed level, or a
-// device element's state (UV, dosing pumps).
+  { id: 'co2Pressure', gauge: 'co2Days', key: 'pressure', label: 'CO2 storage', color: '#1f2937' },
+  { id: 'roomTemp', gauge: 'roomTemp', key: 'main', label: 'Room temperature', color: '#f97316', off: true },
+  ...['1', '2', '3', '4', '5'].map((n) => ({ id: `bottle${n}`, gauge: `bottle${n}`, key: 'main', series: `bottle${n}.level`, bottle: true, off: true })),
+].map((c) => ({ series: `${c.gauge}.${c.key}`, ...c }))
+// Activities - a gauge's own on/off value, the pump power, or a device
+// element's state (UV, dosing pumps).
 const ACTIVITIES = [
   { id: 'heater', gauge: 'temp', key: 'heating', label: 'Heater', color: '#e55353' },
   { id: 'compressor', gauge: 'o2', key: 'aeration', label: 'Compressor (O2)', color: '#2f7fe6' },
   { id: 'co2Supply', gauge: 'co2Days', key: 'supply', label: 'CO2 supply', color: '#1f2937' },
-  { id: 'pumpSpeed', gauge: 'flow', key: 'level', label: 'Circulation pump speed', color: '#0e7490' },
-  { id: 'uv', device: 'uv', activity: 'uv', label: 'UV sterilizer', color: '#06b6d4' },
-  ...['1', '2', '3', '4', '5'].map((n) => ({ id: `dosing${n}`, device: `pump${n}`, bottle: `bottle${n}`, activity: 'dosing' })),
-]
+  { id: 'pumpPower', gauge: 'flow', key: 'power', label: 'Circulation pump power', color: '#0e7490' },
+  { id: 'uv', device: 'uv', activity: 'uv', series: 'uv.on', label: 'UV sterilizer', color: '#06b6d4' },
+  ...['1', '2', '3', '4', '5'].map((n) => ({ id: `dosing${n}`, device: `pump${n}`, series: `pump${n}.on`, bottle: `bottle${n}`, activity: 'dosing' })),
+].map((c) => ({ series: `${c.gauge}.${c.key}`, ...c }))
 const PERIOD_OPTIONS = [...PERIODS.map((p) => ({ id: p.id, label: p.title })), { id: 'custom', label: 'Custom' }]
 
 const GUTTER = 150 // left: y labels / activity names
@@ -123,9 +127,12 @@ const HistoryTab = ({ elements }) => {
       return next
     })
 
+  const source = useSeriesSource()
   const seriesOf = (ch) => {
     const v = channelValue(ch, el)
-    return v && v.value != null ? { v, points: demoSeries(ch.gauge ?? ch.device, v, range, range.end) } : null
+    if (!v || v.value == null) return null
+    const points = source(ch.series, v, range, range.end)
+    return points && points.length > 0 ? { v, points } : null
   }
   const shownSensors = sensors.filter((c) => checked.has(c.id)).map((c) => ({ ...c, data: seriesOf(c) })).filter((c) => c.data)
   const shownActivities = activities.filter((c) => checked.has(c.id)).map((c) => ({ ...c, data: seriesOf(c) })).filter((c) => c.data)

@@ -1,0 +1,130 @@
+import { GAUGE_DEFS, gaugeSettings, moduleInstalled } from '../../aquarium/gauges.ts'
+
+// The info panel's elements from the aquarium's live state
+// (AGENTS_TO_DO.md 2026-10-09) - the same shape as demoElements.js, so the
+// scene, the tabs and the demo all draw the same way. Values come from
+// the modules' process metrics through the shared gauge definitions
+// (../../aquarium/gauges.ts); a module that isn't attached to this
+// aquarium leaves its elements "absent" - drawn as placeholders, nothing
+// re-laid out (T1).
+
+// Cap colors of the fertilizer channels (by position).
+export const CHANNEL_COLORS = ['#2f7fe6', '#f39c12', '#8e44ad', '#a0522d', '#16a085']
+
+const onState = (installed, on) => (!installed ? 'absent' : on ? 'active' : 'inactive')
+
+/** One gauge element (scene or not) - its values with their settings. */
+export const gaugeElement = (g, snap, gaugeConfig) => {
+  const installed = (v) => moduleInstalled(snap, v.module)
+  const toValue = (v) => {
+    const set = gaugeSettings(gaugeConfig, g, v, snap)
+    const raw = installed(v) ? v.read(snap) : null
+    return {
+      key: v.key,
+      title: v.title,
+      unit: v.unit,
+      decimals: v.decimals,
+      value: typeof raw === 'number' && Number.isFinite(raw) ? raw : null,
+      limits: v.onoff ? { min: 0, max: 1 } : set.limits,
+      target: set.target,
+      wem: set.wem,
+      steps: v.steps,
+      onoff: v.onoff,
+      device: v.device,
+    }
+  }
+  const [main, ...extra] = g.values
+  const m = toValue(main)
+  return {
+    id: g.id,
+    kind: 'gauge',
+    name: g.name,
+    label: g.label,
+    title: g.title,
+    unit: m.unit,
+    decimals: m.decimals,
+    state: installed(main) ? 'active' : 'absent',
+    value: m.value,
+    limits: m.limits,
+    target: m.target,
+    wem: m.wem,
+    // on/off activities are filled from their device element (withDeviceValues)
+    extra: extra.map(toValue).map((x) => (x.device ? { ...x, value: null } : x)),
+    modes: g.modes,
+    graphPeriod: g.graphPeriod,
+    scene: g.scene,
+  }
+}
+
+/**
+ * `snap` - gauges.ts AquariumSnapshot; `gaugeConfig` - the base process's
+ * config `gauges`; `light` / `dosing` - those processes (config) or null.
+ */
+export const liveElements = (snap, gaugeConfig, { light, dosing, weather }) => {
+  const c = snap.control
+  const has = { control: Boolean(c), co2: Boolean(snap.co2), dosing: Boolean(snap.dosing), light: Boolean(snap.light) }
+  const gauges = GAUGE_DEFS.map((g) => gaugeElement(g, snap, gaugeConfig))
+
+  const lightChannels = light?.config?.mainChannels ?? []
+  const lamp = {
+    id: 'lamp',
+    kind: 'lamp',
+    name: 'Main Light',
+    unit: 'W',
+    state: has.light ? 'active' : 'absent',
+    value: has.light ? Number(snap.light.totalPowerW) || 0 : null,
+    whDay: light?.config?.whDay ?? null,
+    limits: { max: lightChannels.reduce((sum, ch) => sum + (ch.enabled === false ? 0 : Number(ch.maxPowerWatts) || 0), 0) || 100 },
+  }
+
+  const clog = c?.clogPercent
+  const devices = [
+    { id: 'tap', name: 'Fresh water refill', state: onState(has.control, Boolean(c?.dose)) },
+    { id: 'filter', name: 'Water filter', state: has.control ? (c.cartridgeLeftL !== null && c.cartridgeLeftL <= 0 ? 'error' : 'active') : 'absent' },
+    { id: 'heater', name: 'Heater', state: onState(has.control, c?.heaterOn) },
+    { id: 'pump', name: 'Circulation pump', state: has.control ? (c.flowLph === null ? 'error' : c.flowLph > 0 ? 'active' : 'inactive') : 'absent' },
+    { id: 'strainer', name: 'Bio-filter', state: has.control ? (typeof clog === 'number' && clog > 80 ? 'error' : 'active') : 'absent' },
+    { id: 'airPump', name: 'Air pump (O2)', state: onState(has.control, c?.aerationOn) },
+    { id: 'co2', name: 'CO2 supply', state: onState(has.co2, snap.co2?.valveOpen) },
+    { id: 'uv', name: 'UV sterilizer', state: onState(has.control, c?.uvOn) },
+  ].map((d) => ({ ...d, kind: 'device' }))
+
+  const channels = snap.dosing?.channels ?? []
+  const bottleMl = snap.equipment.bottleMl ?? 2000
+  const fertilizer = [1, 2, 3, 4, 5].flatMap((n, i) => {
+    const ch = channels[i]
+    const enabled = has.dosing && ch?.enabled !== false
+    const name = ch?.name ?? dosing?.config?.channels?.[i]?.name ?? `Ch ${n}`
+    return [
+      {
+        id: `pump${n}`,
+        kind: 'device',
+        name: `Dosing pump ${n} (${name})`,
+        state: !enabled ? 'absent' : snap.dosing.running?.channel === i ? 'active' : 'inactive',
+      },
+      {
+        id: `bottle${n}`,
+        kind: 'bottle',
+        name: `Fertilizer bottle ${n}`,
+        unit: '%',
+        state: !enabled ? 'absent' : ch?.percent === null || ch?.percent === undefined ? 'inactive' : 'active',
+        value: ch?.percent ?? null,
+        fertilizer: name,
+        volumeL: bottleMl / 1000,
+        capColor: CHANNEL_COLORS[i],
+        daysLeft: ch?.daysLeft ?? null,
+        limits: { min: 0, max: 100, errLow: 10, warnLow: 25, warnHigh: null, errHigh: null },
+      },
+    ]
+  })
+
+  return [
+    ...gauges,
+    // no rain sensing yet - a present weather station shows its cloud without rain
+    { id: 'weather', kind: 'weather', name: 'Weather', state: weather ? 'inactive' : 'absent', thunder: false },
+    lamp,
+    ...devices,
+    ...fertilizer,
+    { id: 'water', kind: 'water', name: 'Water level', state: has.control ? 'active' : 'absent', level: c?.level ?? 'normal' },
+  ]
+}

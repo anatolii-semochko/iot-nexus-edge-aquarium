@@ -1,0 +1,5 @@
+{
+  "id": "process-aquarium-water-quality",
+  "name": "Aquarium Water Quality",
+  "description": "Chemistry probes of one aquarium's Water Quality module - dissolved O2 (%, mg/L), conductivity (+TDS), nitrate, ammonium - checked against zone limits, with the node's status LEDs."
+}

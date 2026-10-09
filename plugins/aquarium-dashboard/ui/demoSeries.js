@@ -10,7 +10,7 @@ import { periodDomain } from './gaugeModel'
 // daily waves (temperature, O2, pH), a slow climb with resets (salinity
 // between refills, bio-filter clogging between cleanings), a slow fall
 // with resets (filter liters between cartridge changes, CO2 days between
-// cylinder swaps), a stepped level (pump power), plain noise otherwise.
+// cylinder swaps), plain noise otherwise (pump power too).
 
 const HOUR = 3600 * 1000
 const POINTS = 240
@@ -62,14 +62,14 @@ const SHAPE_BY_KEY = {
   'temp:main': SHAPES.wave(0.04),
   'o2:main': SHAPES.wave(0.08),
   'ph:main': SHAPES.wave(0.04, 3),
-  'salt:main': SHAPES.climb(3),
+  'ec:main': SHAPES.climb(3),
   'clogging:main': SHAPES.climb(60),
   'co2Days:main': SHAPES.fall(120, 120),
   'filterDays:main': SHAPES.fall(180, 180),
   'filterDays:liters': SHAPES.fall(180, 6000),
   'filterDays:pressure': SHAPES.noise(0.05),
   'flow:main': SHAPES.noise(0.03),
-  'flow:level': SHAPES.steps(),
+  'flow:power': SHAPES.noise(0.03),
   'co2Days:pressure': SHAPES.noise(0.01),
   // fertilizer bottles: emptied by dosing, refilled when low
   'bottle1:main': SHAPES.fall(70, 100),

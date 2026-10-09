@@ -13,8 +13,9 @@ import { WEM_TYPE_META } from 'src/components/header/wemTypeMeta'
 // Logs tab (AGENTS_TO_DO.md 2026-10-06): the aquarium's WEM log - real
 // data, the same `GET /log-messages` the header's notification center
 // pages through, with its "X" (mark as read) per row. New / All, filter
-// by type, process and text, server-side pagination. Every process of this
-// target project is the aquarium's, so no extra scoping yet.
+// by type, process and text, server-side pagination. Live (2026-10-09):
+// `processes` = the aquarium's own processes (its nodes' - by id); the
+// list then shows only theirs (`processIds`). The demo shows all.
 
 const TYPE_OPTIONS = [
   { key: 'all', icon: cilBell, color: 'secondary', label: 'All' },
@@ -25,7 +26,7 @@ const SCOPES = [
   { key: 'all', label: 'All' },
 ]
 
-const LogsTab = () => {
+const LogsTab = ({ processes: scoped }) => {
   const [type, setType] = useState('all')
   const [scope, setScope] = useState('new')
   const [processId, setProcessId] = useState('')
@@ -40,16 +41,27 @@ const LogsTab = () => {
   const [reload, setReload] = useState(0)
   const [processes, setProcesses] = useState([])
 
+  const scopedIds = scoped?.map((p) => p.id).join(',')
   useEffect(() => {
-    api.listProcesses().then(setProcesses).catch(() => {})
-  }, [])
+    if (scoped) setProcesses(scoped)
+    else api.listProcesses().then(setProcesses).catch(() => {})
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [scopedIds])
 
   useEffect(() => {
     let cancelled = false
     setLoading(true)
     setError(null)
     api
-      .listProcessMessages({ type, scope, processId: processId || undefined, search: search || undefined, page, pageSize })
+      .listProcessMessages({
+        type,
+        scope,
+        processId: processId || undefined,
+        processIds: scopedIds ? scopedIds.split(',').map(Number) : undefined,
+        search: search || undefined,
+        page,
+        pageSize,
+      })
       .then((result) => {
         if (cancelled) return
         setItems(result.items)
@@ -60,7 +72,7 @@ const LogsTab = () => {
     return () => {
       cancelled = true
     }
-  }, [type, scope, processId, search, page, pageSize, reload])
+  }, [type, scope, processId, search, page, pageSize, reload, scopedIds])
 
   // every filter change starts again from page 1
   const withPageReset = (setter) => (value) => {
@@ -101,7 +113,7 @@ const LogsTab = () => {
       <CRow className="mb-2 g-2">
         <CCol xs="auto">
           <CFormSelect size="sm" value={processId} onChange={(e) => withPageReset(setProcessId)(e.target.value)}>
-            <option value="">All processes</option>
+            <option value="">{scoped ? 'All of this aquarium' : 'All processes'}</option>
             {processes.map((p) => (
               <option key={p.id} value={p.id}>
                 {p.name}

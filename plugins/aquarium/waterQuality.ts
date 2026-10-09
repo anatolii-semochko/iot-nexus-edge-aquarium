@@ -1,0 +1,94 @@
+/**
+ * "aquarium-water-quality" process kind (AGENTS_TO_DO.md 2026-10-09) -
+ * one per Water Quality node (`node_id`), attached to its aquarium by
+ * `nodes.parent_id`. Reads the chemistry probes present on the node (each
+ * is optional: DO %, DO mg/L, EC, NO3, NH4), publishes them (+ TDS) as
+ * metrics, raises a failed probe, and drives the node's status LEDs from
+ * the values' zones. The zone LIMITS are the aquarium's gauge settings
+ * (gauges.ts, the base process's config) and the zone WEM is raised by
+ * the base process - one place for a value's limits. Probe calibration
+ * reminders and the probe-vs-test check are base-process services too.
+ */
+
+import { createTopologyCache, driveStatusLeds } from "./context.ts";
+import { GAUGE_DEFS, gaugeSettings, zoneOf } from "./gauges.ts";
+import { withWqDefaults } from "./wqConfig.ts";
+
+type Msg = { code: string; level: number; text: string };
+
+// `key` = the gauge id in gauges.ts (zones) and the metrics field
+const PROBES = [
+  { role: "do-saturation", key: "o2", label: "Dissolved O2", unit: "%", min: 0, max: 250 },
+  { role: "do-concentration", key: "o2mgl", label: "Dissolved O2", unit: "mg/L", min: 0, max: 30 },
+  { role: "conductivity", key: "ec", label: "Conductivity", unit: "uS/cm", min: 0, max: 20000 },
+  { role: "nitrate", key: "no3", label: "Nitrate", unit: "mg/L", min: 0, max: 500 },
+  { role: "ammonium", key: "nh4", label: "Ammonium", unit: "mg/L", min: 0, max: 50 },
+];
+
+// eslint-disable-next-line @typescript-eslint/no-explicit-any -- orchestrator types aren't importable from a plugin
+export function registerAquariumWaterQuality(register: any, { apiClient }: any): void {
+  const topologies = createTopologyCache(apiClient);
+  const leds = new Map<number, boolean>();
+
+  register("aquarium-water-quality", async (process: any) => {
+    if (process.node_id == null) return;
+    const nodes = await apiClient.listNodes();
+    const self = nodes.find((n: any) => n.id === process.node_id);
+    if (!self?.parent_id) {
+      await apiClient.setWarning(process.id, true);
+      await apiClient.syncMessages(process.id, "warning", [
+        { code: "not_attached", level: 1, text: "Water Quality is not attached to an aquarium (Node settings -> Attached to)" },
+      ]);
+      return;
+    }
+    const topology = await topologies.get(self.parent_id);
+    const node = topology.nodes.find((n) => n.id === process.node_id);
+    const cfg = withWqDefaults(process.config ?? {});
+    const errors: Msg[] = [];
+    const warnings: Msg[] = [];
+    const values: Record<string, number | null> = {};
+    const gaugeConfig = topology.controlProcess?.config?.gauges ?? {};
+    // limits of these values don't depend on the snapshot - a stub is enough
+    const snapshotStub: any = { equipment: { volumeL: 0, pumpMaxLph: 0, cartridgeL: 0 }, waterChangeDailyPercent: 0 };
+    let ledState: "ok" | "warning" | "error" = "ok";
+
+    await Promise.all(
+      PROBES.map(async (p) => {
+        const device = node?.devices.get(p.role);
+        if (!device) return; // probe not installed - optional
+        let raw: unknown;
+        try {
+          raw = (await apiClient.getDevice(device.id)).value;
+        } catch {
+          raw = undefined;
+        }
+        const n = Number(raw);
+        const valid = raw !== undefined && raw !== null && Number.isFinite(n) && n >= p.min && n <= p.max;
+        values[p.key] = valid ? n : null;
+        if (!valid) {
+          if (p.key !== "o2mgl") errors.push({ code: `${p.key}_sensor`, level: 1, text: `${p.label} probe failed` });
+          return;
+        }
+        // the node's LEDs follow the values' zones (no WEM here - see header)
+        const g = GAUGE_DEFS.find((x) => x.id === p.key);
+        const v = g?.values[0];
+        if (!g || !v) return;
+        const zone = zoneOf(n, gaugeSettings(gaugeConfig, g, v, snapshotStub).limits);
+        if (zone === "error") ledState = "error";
+        else if (zone === "warning" && ledState === "ok") ledState = "warning";
+      }),
+    );
+
+    const worst = errors.length > 0 ? "error" : warnings.length > 0 ? "warning" : ledState;
+    await driveStatusLeds(apiClient, node, worst, leds);
+    await apiClient.setMetrics(process.id, {
+      ...values,
+      tds: values.ec != null ? Math.round(values.ec * cfg.tdsFactor) : null,
+      installed: PROBES.filter((p) => node?.devices.has(p.role)).map((p) => p.key),
+    } as any);
+    await apiClient.setCritical(process.id, errors.length > 0);
+    await apiClient.setWarning(process.id, warnings.length > 0);
+    await apiClient.syncMessages(process.id, "error", errors);
+    await apiClient.syncMessages(process.id, "warning", warnings);
+  });
+}

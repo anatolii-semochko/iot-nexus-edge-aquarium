@@ -5923,6 +5923,10 @@ convenient.
 
 ## Aquarium info panel (Dashboard) - temporary template
 
+(Since 2026-10-09 the dashboard runs on live data - see "Dashboard on
+live data, gauges, history, Simulation tab" below. What follows still
+describes the scene, the gauges and the demo mode.)
+
 Added 2026-09-29 (AGENTS_TO_DO.md). `plugins/aquarium-dashboard/ui/`
 (UI-only plugin) registers the Dashboard page through nexus-edge's
 `dashboardRegistry` (core AGENTS.md section 85). Design first - wiring to
@@ -6299,3 +6303,249 @@ Performance note: every device read goes through EdgeX core-command
 (no cached batch read in core yet). The simulation does about 11
 actuator reads per second plus the light every 5 s. Fine on a PC; on a
 Pi, a cached batch-read route in core is the first optimization.
+
+## Aquarium Control process (2026-10-09)
+
+Stage 3. Process kind `aquarium-control` (`plugins/aquarium/control.ts`),
+one per aquarium, `node_id` = its Aquarium Control node. Seed 024
+"Planted Tank Control" carries the user's Equipment numbers. Seed 024
+also links the light process by `processes.node_id` - before, it was
+linked only through `config.lightNodeId`.
+
+- Config sections and defaults live in `controlConfig.ts` (shared by
+  process and UI): `equipment`, `biology`, `heater`, `pump`,
+  `aeration`, `uv`, `treatment`, `waterChange`, `optionalFilter`,
+  `lowLevel`, `cartridge`. Other modules and the simulation read
+  `equipment`/`biology`/`lowLevel`/`optionalFilter` from this process.
+- Behavior: see the file header (heater interlocks, the stepless pump
+  closed on a target flow in L/h, aeration schedule/O2 with fallback,
+  water change in metered doses with its guards, UV + Treatment,
+  level stops, cartridge).
+- Flow calibration (O7/T5):
+  - "Filter cleaned - calibrate" in the panel stops the pump until the
+    flow settles, sweeps 0 -> 100 % over `pump.calibrationMinutes`
+    (default 3), and stores L/h per 1 %;
+  - readings are shifted by `calibrationLagSeconds` (default 4: pump
+    ramp + the sensor's update interval);
+  - the curve is stored per filter path: `clean`, or `optional` while
+    the optional filter is in line. The person turns the bypass valve,
+    then flips "put in line" in the panel;
+  - clogging = 1 - flow / curve(power).
+  Live check: a 1-minute test sweep gave a curve within 3-10 % of the
+  simulated truth.
+- Commands = `config.actionRequest {id, action}`: calibrateFlow /
+  filterCleaned, cancelCalibration, cartridgeReplaced, uvLampReplaced,
+  treatmentStart, treatmentStop. A request older than 10 min is ignored.
+- Persistent state (curves, lamp hours, cartridge baseline, water-change
+  slots done today, the running dose) goes to `aquarium_process_state`.
+- WEM: errors (sensor failures, overflow/low level, dose failures, valve
+  leak, overheat) set critical; warnings (heater blocked, flow
+  unreachable/uncalibrated, cartridge, UV lamp, O2 fallback);
+  messages (each dose, calibration done, replacements, treatment).
+- UI (`plugins/aquarium/ui/`): `AquariumControlPanel` (live state +
+  service buttons); `AquariumControlSettingsSection` with tabs Equipment
+  / Biology / Heater & Pump / Aeration & UV / Water change / Level &
+  Filter. Paired limits are validated, and an invalid pair is not staged.
+  `fields.jsx` is the small form kit shared by the modules.
+
+## CO2 Control, Water Quality, manual tests and calibration (2026-10-09)
+
+Stages 4-5.
+
+**CO2 Control** - kind `aquarium-co2-control` (`plugins/aquarium/co2.ts`).
+One per CO2 Control node (`node_id`); it finds its aquarium by the node's
+`parent_id`, and an unattached node gives a warning. Seed 025. Settings
+are in `co2Config.ts`.
+- Modes:
+  - schedule;
+  - pH target (two hysteresis fields);
+  - **pH drop** (default) - target = morning baseline - 1.0. The baseline
+    is the average pH of the last 10 min before the window opens, once a
+    day;
+  - CO2 mg/L - pH target via the latest KH manual test, with
+    `khFallback` if none.
+- Never in the dark. The window is the light period from the attached
+  light's `/dmctw` plan (shared `createLightPeriodCache` in
+  context.ts), minus/plus offsets, or a schedule without a light.
+- A failed pH sensor -> schedule. No baseline yet -> schedule until the
+  next window.
+- Fish safety: pH below minimum or O2 below minimum closes the valve
+  (error). Optional interlocks: no flow, low level (warning). Emergency
+  aeration below `aeration.o2Emergency` (default 70 %) is done by the
+  base process in any aeration mode (T4).
+- Valve = timed-output lease of `leaseSeconds` (60), renewed every third
+  of it, alternating N / N+1.
+- Bubbles: rate over the last minute.
+  - Open and settled (`settleSeconds` 120): warning/error band -
+    "adjust the CO2 regulator".
+  - Closed and settled: any bubbles = valve leaks.
+- Storage % between `equipment.co2MinBar` and `co2FullBar`. Daily
+  pressure and bubble count are kept 60 days in the process state.
+  Days left come from the pressure trend over `storage.trendDays`.
+- The node's status LEDs show the worst state (`driveStatusLeds`,
+  context.ts). The buzzer is not driven yet (WEM casting to nodes, R1 -
+  a later signaling pass).
+
+**Water Quality** - kind `aquarium-water-quality` (`waterQuality.ts`),
+one per WQ node, seed 027.
+- Each probe is optional: DO %/mg/L, EC (+ TDS = EC x 0.64), NO3, NH4.
+- Zone limits in `wqConfig.ts` (O2 as agreed: red < 50, yellow 50-70,
+  green 70-110, yellow 110-130, red > 130 %).
+- A failed probe is an error.
+
+**Manual tests and probe calibration** (T7/N4), aquarium-wide:
+- Storage: tables `aquarium_manual_tests` and `aquarium_calibrations`
+  (migration 026), keyed by the aquarium node id.
+- Routes in `plugins/aquarium/api.ts`:
+  - `GET/POST /aquarium-manual-tests`, `GET .../latest`,
+    `DELETE .../:id`;
+  - `GET /aquarium-calibrations/latest`, `POST /aquarium-calibrations`.
+- The services run in the BASE process (`aquarium-control`), so the pH
+  reminder works without a Water Quality module:
+  - one combined "Manual tests due: ..." warning
+    (`manualTests.intervalDays`);
+  - one "Probe calibration due: ..." for installed probes
+    (`calibration.intervalDays`);
+  - "Calibrate: pH reads X, test Y" when a test < 6 h old differs from
+    the probe by more than `manualTests.tolerance`;
+  - `services` in its metrics.
+- The simulation takes people's records in (`applyRecords`, model.ts):
+  - a test is the truth at that moment (KH, NO3, NH4 directly; pH via
+    CO2);
+  - a calibration resets that probe's drift. Probes drift slowly in the
+    model, so the reminders and mismatch checks have something real to
+    catch.
+- UI: `TestsAndCalibrationCard` (in the Aquarium Control panel; meant
+  for the dashboard too); "Calibrated now" records a calibration. The
+  buffer-based calibration wizards are a later step.
+
+## Nutrient Dosing (2026-10-09)
+
+Stage 6. Kind `aquarium-nutrient-dosing` (`plugins/aquarium/dosing.ts`),
+one per dosing node, attached by `parent_id`, seed 028. Settings are in
+`dosingConfig.ts`.
+
+- **Channels.** 5 channels, user-named (N, P, K, Fe, Micro), each with
+  a daily norm in ml.
+- **Daily dose.** One dose per channel a day before photosynthesis
+  (Q2): at a set time, or `beforeLightMin` before the attached light
+  comes on (falls back to the time, with a warning, without a light).
+  A missed time is caught up within 2 h. Channels run sequentially with
+  `pauseSeconds` between them.
+- **Fail-safe dose.** Each dose = ONE timed-output window of
+  `dailyMl / rate` ms, so the node ends it alone. Low water level stops
+  it if the base module's `lowLevel.dosing` is set.
+- **Pump current** while running must stay in `current.minMa..maxMa`
+  (dry run / jammed).
+- **Bottle levels.** Raw counts are turned into ml through a per-bottle
+  calibration table, interpolated (`mlForRaw`). Reserve warning; days
+  left = ml / daily norm.
+- **Daily check (Q5).** Since the last refill (a refill = the level
+  jumps up by more than 10 % of the bottle), the level drop is compared
+  with the ml dispensed: a warning once beyond `check.warnPercent` (5),
+  an error every day beyond `check.errorPercent` (10). Checked after at
+  least `minDispensedMl` and never during calibrations.
+- **Batch calibrations** (answer 20), via `actionRequest`:
+  - levels: `levelCalStart {channels, portionMl}` (empty bottles = point
+    0) -> `levelCalStep` per poured portion -> `levelCalFinish`;
+  - pumps: `pumpCalStart {channels}` (full bottles) -> pulses of
+    `pulseSeconds` (30) with `pauseSeconds` (10) until the level shows
+    empty (two pulses with no raw change > 15, or ~0 ml). Rate =
+    bottle volume / effective pulse time. The current is not used (Q4).
+- **UI.**
+  - `DosingPanel`: channel table, today, the last days, and both
+    wizards. For a SIMULATED dosing node the wizard also performs the
+    person's step in the model (simulation actions `emptyBottle` /
+    `addToBottle {ml}` / `refillBottle`, with `channels`) and waits 7 s
+    for the sensors to publish before telling the process.
+  - `DosingSettingsSection`: tabs Channels / Checks & Calibration, with
+    validated pairs.
+- **Live check.** The level wizard for channel N (500 ml portions)
+  stored a 5-point non-linear table, and a full bottle then read
+  1996/2000 ml.
+
+## Dashboard on live data, gauges, history, Simulation tab (2026-10-09)
+
+Stage 7. The dashboard draws a REAL aquarium. The 60-second demo stays
+as a separate mode ("Play demo"); it is also shown when no aquarium
+exists.
+
+**One definition of the measured values** - `plugins/aquarium/gauges.ts`
+(`GAUGE_DEFS`):
+- What it defines: each gauge (scene or not - NO3, NH4 and room
+  temperature are History/Configuration only), its values, which
+  module's process metrics they come from, default limits and WEM
+  levels, modes and graph period.
+- `snapshotFrom(aquariumNodeId, nodes, processes)` builds the
+  aquarium's live state by module, found by `parent_id`/`node_id`. It is
+  used by the base process and the dashboard alike.
+- A value's settings = `gaugeSettings()`: the base process config
+  `gauges["<gauge>.<value>"] = {limits, target, wem}` over the defaults.
+  This is the ONLY place a value's limits live:
+  - the gear popup and the Configuration tab write it;
+  - the base process raises the zone WEM with the configured levels;
+  - the Water Quality node's LEDs read the same limits;
+  - `wqConfig` keeps only the TDS factor.
+- Salinity became conductivity (EC) everywhere, the demo included. The
+  pump's 10 speed levels became power %, the demo included (O5).
+
+**History** - table `aquarium_history` (migration 029). The base process
+writes one row per aquarium per minute:
+- all gauge values, with activities as the share of the minute they
+  were on;
+- `power.<device>` W, from equipment powers: `pumpWatts`,
+  `aeratorWatts`, `uvWatts`, `heaterWatts`, and the light's measured
+  W;
+- counters `counter.freshL`, `counter.bubbles`, `counter.dosedN` (the
+  dosing process now keeps `totalMl`);
+- bottle levels, dosing-pump and UV activity.
+
+Snapshots are taken every 10 s and averaged per minute. Kept 2 years.
+Routes:
+- `GET /aquarium-history?aquariumNodeId&from&to&keys&points` -
+  `date_bin` averages, used by the graphs and the History tab;
+- `GET /aquarium-statistics` - counter growth, CO2 storage pressure
+  drops (refills ignored), energy Wh per device, used by the Statistic
+  tab.
+
+**Dashboard** (`plugins/aquarium-dashboard/ui/`):
+- `useAquariumLive(aquariumId)`:
+  - aquariums = Aquarium Control nodes; a header select appears when
+    there is more than one;
+  - lists nodes and processes every 30 s, with live metrics overlaid;
+  - returns the module processes, the snapshot and `elements`.
+- `liveModel.js` `liveElements()` gives the same shape as
+  demoElements:
+  - an absent module -> its elements "absent" (grey placeholders, T1);
+  - device states from the processes' on/off;
+  - a `water` element with `level` normal/overflow/low;
+  - bottles = dosing channels, with `percent` null until the level is
+    calibrated.
+- The scene's water level (answer 8): overflow raises the water to the
+  top with a translucent red layer over the elements above the normal
+  line; low drops it to half the depth; both are red.
+- Gauge graphs and the History tab take their curves from
+  `seriesSource.jsx`: the demo shapes, or `LiveSeriesProvider` (the
+  history route, cached per key/range).
+- Per-gauge views are kept in the cookie `aquarium.<nodeId>.dashboard.*`
+  (the demo's: `aquarium.demo`); the tab and the chosen aquarium in
+  `aquarium.dashboard`.
+- Tabs on live data:
+  - Service - maintenance from the base process (UV lamp hours, due
+    tests and calibrations, next water change, cartridge, CO2,
+    bottles, clogging) plus `TestsAndCalibrationCard`;
+  - Logs - the aquarium's processes only, via core's new
+    `/log-messages?processIds=`;
+  - History;
+  - Main Light - the light attached to this aquarium;
+  - Statistic;
+  - Configuration - persisted;
+  - **Simulation** (S2), only with a simulation process: its switch,
+    the model's truth, fault toggles (dosing per channel), a person's
+    physical acts, and "Take test samples" (files KH/pH/NO3/NH4 from
+    the truth with a drop test's error).
+- Simulated bottles hold fertilizer or water (`bottleWater`).
+  Calibrations fill with water (answer 20), so they no longer dump
+  "fertilizer" into the tank.
+- The weather has no rain sensing yet: a present station draws its
+  cloud without rain.

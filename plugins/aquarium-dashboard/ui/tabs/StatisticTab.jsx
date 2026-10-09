@@ -1,10 +1,13 @@
-import React from 'react'
-import { CTable, CTableBody, CTableDataCell, CTableHead, CTableHeaderCell, CTableRow } from '@coreui/react'
+import React, { useEffect, useState } from 'react'
+import { CSpinner, CTable, CTableBody, CTableDataCell, CTableHead, CTableHeaderCell, CTableRow } from '@coreui/react'
+import { request } from 'src/api/client'
 
 // Statistic tab (AGENTS_TO_DO.md 2026-10-06): what the aquarium consumes -
 // water, CO2, each fertilizer, electricity per device - today, this month
-// and this year. Temporary: demo daily rates (DEMO_RATES) spread over the
-// calendar, until consumption is logged for real.
+// and this year. Live (2026-10-09): GET /aquarium-statistics over the
+// aquarium's history (counters' growth, CO2 storage pressure drops
+// converted to grams, energy from the per-device power samples). The demo
+// keeps its fixed daily rates (DEMO_RATES).
 
 // [group, name, unit, per day, decimals]
 const DEMO_RATES = [
@@ -23,7 +26,105 @@ const DEMO_RATES = [
   ['Other', 'Filter cartridges', 'pcs', 1 / 180, 2],
 ]
 
-const StatisticTab = () => {
+const startOf = (unit) => {
+  const d = new Date()
+  d.setHours(0, 0, 0, 0)
+  if (unit !== 'day') d.setDate(1)
+  if (unit === 'year') d.setMonth(0)
+  return d.getTime()
+}
+const LIVE_PERIODS = [
+  ['Today', 'day'],
+  ['This month', 'month'],
+  ['This year', 'year'],
+]
+const ENERGY = [
+  ['light', 'Main Light'],
+  ['heater', 'Heater'],
+  ['pump', 'Circulation pump'],
+  ['aerator', 'Air compressor'],
+  ['uv', 'UV sterilizer'],
+]
+
+// Rows from the three periods' statistics: [group, name, unit, values[], decimals].
+const liveRows = (stats, live) => {
+  const eq = live.snap.equipment
+  // CO2 gas mass per bar of storage pressure (gas phase, ~linear - answer 17)
+  const gramsPerBar = ((eq.co2StorageL ?? 100) / 1000) * 1e5 / (188.9 * 293) * 1000
+  const names = live.snap.dosing?.channels?.map((c) => c.name) ?? []
+  const rows = [
+    ['Water', 'Fresh water (water change)', 'L', stats.map((s) => s.counters.freshL ?? 0), 1],
+    ['CO2', 'CO2 (from the storage pressure)', 'g', stats.map((s) => s.co2PressureDropBar * gramsPerBar), 0],
+  ]
+  if (live.snap.dosing) {
+    names.forEach((name, i) => rows.push(['Fertilizers', name, 'ml', stats.map((s) => s.counters[`dosed${i + 1}`] ?? 0), 1]))
+  }
+  ENERGY.forEach(([key, name]) => {
+    if (stats.some((s) => key in s.energyWh)) rows.push(['Electricity', name, 'kWh', stats.map((s) => (s.energyWh[key] ?? 0) / 1000), 2])
+  })
+  return rows
+}
+
+const LiveStatistic = ({ live }) => {
+  const [stats, setStats] = useState(null)
+  const [error, setError] = useState(null)
+  useEffect(() => {
+    const now = Date.now()
+    Promise.all(
+      LIVE_PERIODS.map(([, unit]) => request(`/aquarium-statistics?aquariumNodeId=${live.aquarium.id}&from=${startOf(unit)}&to=${now}`)),
+    )
+      .then(setStats)
+      .catch((err) => setError(err.message))
+  }, [live.aquarium.id])
+  if (error) return <div className="text-danger">{error}</div>
+  if (!stats) return <CSpinner size="sm" />
+  return <StatTable periods={LIVE_PERIODS.map(([label]) => label)} rows={liveRows(stats, live)} />
+}
+
+const StatTable = ({ periods, rows }) => (
+  <CTable small hover responsive className="align-middle mb-0">
+    <CTableHead>
+      <CTableRow>
+        <CTableHeaderCell>Resource</CTableHeaderCell>
+        <CTableHeaderCell>Unit</CTableHeaderCell>
+        {periods.map((label) => (
+          <CTableHeaderCell key={label} className="text-end">
+            {label}
+          </CTableHeaderCell>
+        ))}
+      </CTableRow>
+    </CTableHead>
+    <CTableBody>
+      {rows.map(([group, name, unit, values, decimals], i) => {
+        const firstOfGroup = i === 0 || rows[i - 1][0] !== group
+        return (
+          <React.Fragment key={`${group}:${name}`}>
+            {firstOfGroup && (
+              <CTableRow>
+                <CTableDataCell colSpan={2 + periods.length} className="small text-uppercase fw-semibold text-body-secondary pt-3">
+                  {group}
+                </CTableDataCell>
+              </CTableRow>
+            )}
+            <CTableRow>
+              <CTableDataCell className="ps-3">{name}</CTableDataCell>
+              <CTableDataCell className="text-body-secondary">{unit}</CTableDataCell>
+              {values.map((v, j) => (
+                <CTableDataCell key={j} className="text-end" style={{ fontVariantNumeric: 'tabular-nums' }}>
+                  {v.toFixed(decimals)}
+                </CTableDataCell>
+              ))}
+            </CTableRow>
+          </React.Fragment>
+        )
+      })}
+    </CTableBody>
+  </CTable>
+)
+
+// `live` - useAquariumLive's result, absent in the demo.
+const StatisticTab = ({ live }) => {
+  if (live?.aquarium) return <LiveStatistic live={live} />
   const now = new Date()
   const dayFraction = (now.getHours() * 60 + now.getMinutes()) / 1440
   const dayOfMonth = now.getDate() - 1 + dayFraction
@@ -35,44 +136,10 @@ const StatisticTab = () => {
     ['This year', dayOfYear],
   ]
   return (
-    <CTable small hover responsive className="align-middle mb-0">
-      <CTableHead>
-        <CTableRow>
-          <CTableHeaderCell>Resource</CTableHeaderCell>
-          <CTableHeaderCell>Unit</CTableHeaderCell>
-          {periods.map(([label]) => (
-            <CTableHeaderCell key={label} className="text-end">
-              {label}
-            </CTableHeaderCell>
-          ))}
-        </CTableRow>
-      </CTableHead>
-      <CTableBody>
-        {DEMO_RATES.map(([group, name, unit, rate, decimals], i) => {
-          const firstOfGroup = i === 0 || DEMO_RATES[i - 1][0] !== group
-          return (
-            <React.Fragment key={name}>
-              {firstOfGroup && (
-                <CTableRow>
-                  <CTableDataCell colSpan={2 + periods.length} className="small text-uppercase fw-semibold text-body-secondary pt-3">
-                    {group}
-                  </CTableDataCell>
-                </CTableRow>
-              )}
-              <CTableRow>
-                <CTableDataCell className="ps-3">{name}</CTableDataCell>
-                <CTableDataCell className="text-body-secondary">{unit}</CTableDataCell>
-                {periods.map(([label, days]) => (
-                  <CTableDataCell key={label} className="text-end" style={{ fontVariantNumeric: 'tabular-nums' }}>
-                    {(rate * days).toFixed(decimals)}
-                  </CTableDataCell>
-                ))}
-              </CTableRow>
-            </React.Fragment>
-          )
-        })}
-      </CTableBody>
-    </CTable>
+    <StatTable
+      periods={periods.map(([label]) => label)}
+      rows={DEMO_RATES.map(([group, name, unit, rate, decimals]) => [group, name, unit, periods.map(([, days]) => rate * days), decimals])}
+    />
   )
 }
 

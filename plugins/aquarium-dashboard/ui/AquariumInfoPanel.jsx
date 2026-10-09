@@ -2,7 +2,6 @@ import React, { useEffect, useId, useState } from 'react'
 import SimpleRoundGauge from './SimpleRoundGauge'
 import { zoneAt } from 'src/components/indicators/PrecisionRoundGauge'
 import { usePersistedState } from 'src/hooks/usePersistedState'
-import { AQUARIUM_ID } from './demoElements'
 import { gaugeModes, nextPeriod, withDeviceValues } from './gaugeModel'
 import { BioFilter, Diffuser, DosingPump, FertilizerBottle, SpiralHeater, UV_GLASS_TOP, UV_WIDTH, UvSterilizer, WaterFilter, WaterPump } from './panelEquipment'
 import {
@@ -33,23 +32,32 @@ const GLASS_STROKE = 23
 const VIEW_LEFT = TANK.left - GLASS_STROKE / 2
 const VIEW_WIDTH = TANK.right - TANK.left + GLASS_STROKE
 
-// Gentle wave along the water surface.
-const surfacePath = (() => {
-  let d = `M${TANK.left} ${SURFACE} q20 -6 40 0`
+// Gentle wave along the water surface at height `y`.
+const wavePath = (y) => {
+  let d = `M${TANK.left} ${y} q20 -6 40 0`
   for (let px = TANK.left + 40; px < TANK.right; px += 40) d += ' t40 0'
   return d
-})()
+}
+const surfacePath = wavePath(SURFACE)
+
+// Water level (AGENTS_TO_DO.md 2026-10-09, answer 8): overflow (drain
+// blocked) - the water rises and floods the elements above the normal
+// line, drawn as a layer over them; low (leak) - the surface drops to half
+// the depth. Both red instead of blue.
+const OVERFLOW_SURFACE = 95
+const LOW_SURFACE = SURFACE + (TANK.bottom - SURFACE) / 2
+const WATER_COLORS = { normal: ['#e6f3fc', '#b7daf1', '#8ec5ea'], alarm: ['#fde4e4', '#f3b0b0', '#e55353'] }
 
 // Layout after the user's REFACTORING.png (2026-10-04), measured and
 // converted to scene units (scene = mockup * ~0.91). Gauges come in three
 // sizes on four levels: small r 63 (filter y 298, bottom row y 740),
-// medium r 92 (Temp, Salinity, y 366), big r 120 (O2, pH, y 407).
+// medium r 92 (Temp, EC, y 366), big r 120 (O2, pH, y 407).
 // [id, x, y, r] - all SimpleRoundGauge.
 const GAUGES = [
   ['temp', 205, 366, 92],
   ['o2', 493, 407, 120],
   ['ph', 797, 407, 120],
-  ['salt', 1068, 366, 92],
+  ['ec', 1068, 366, 92],
   ['filterDays', 1308, 298, 63],
   ['flow', 205, 740, 63],
   ['clogging', 400, 740, 63],
@@ -103,9 +111,9 @@ const CHANNELS = ['1', '2', '3', '4', '5']
 // `<aquarium id>.dashboard.<gauge id>` (AGENTS_TO_DO.md 2026-10-06);
 // analog by default. A saved mode the gauge no longer offers falls back
 // to analog.
-const PanelGauge = ({ element, x, y, r, now, onConfigure }) => {
+const PanelGauge = ({ element, x, y, r, now, onConfigure, storageKey }) => {
   const modes = gaugeModes(element)
-  const [view, setView] = usePersistedState(`${AQUARIUM_ID}.dashboard.${element.id}`, {
+  const [view, setView] = usePersistedState(`${storageKey}.dashboard.${element.id}`, {
     mode: 'analog',
     period: element.graphPeriod ?? '2d',
   })
@@ -140,9 +148,11 @@ const useMinuteClock = () => {
   return now
 }
 
-// `onConfigureGauge(id)` - the gauge gear was clicked.
-const AquariumInfoPanel = ({ elements, onConfigureGauge }) => {
+// `onConfigureGauge(id)` - the gauge gear was clicked. `storageKey` -
+// namespace of the per-gauge views in the cookie (one per aquarium).
+const AquariumInfoPanel = ({ elements, onConfigureGauge, storageKey }) => {
   const gradId = useId()
+  const floodId = useId()
   const now = useMinuteClock()
   const el = Object.fromEntries(elements.map((e) => [e.id, e]))
   const st = (id) => el[id]?.state ?? 'absent'
@@ -151,6 +161,9 @@ const AquariumInfoPanel = ({ elements, onConfigureGauge }) => {
   const flow = el.flow
   const pumpHousing =
     flow && flow.state !== 'absent' && flow.value != null ? ZONE_COLORS[zoneAt(flow.value, flow.limits)] : '#d7263d'
+  const level = el.water?.state === 'active' ? el.water.level : 'normal'
+  const [waterTop, waterMid, waterLine] = WATER_COLORS[level === 'normal' ? 'normal' : 'alarm']
+  const waterSurface = level === 'low' ? wavePath(LOW_SURFACE) : surfacePath
 
   return (
     <svg viewBox={`${VIEW_LEFT} 0 ${VIEW_WIDTH} ${H}`} style={{ width: '100%', height: 'auto', display: 'block', fontFamily: 'inherit' }}>
@@ -169,15 +182,15 @@ const AquariumInfoPanel = ({ elements, onConfigureGauge }) => {
       `}</style>
       <defs>
         <linearGradient id={gradId} x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0" stopColor="#e6f3fc" />
-          <stop offset="1" stopColor="#b7daf1" />
+          <stop offset="0" stopColor={waterTop} />
+          <stop offset="1" stopColor={waterMid} />
         </linearGradient>
       </defs>
 
       {/* Water + glass - the water's top edge is the wave itself, so no flat
           seam shows between the crests */}
-      <path d={`${surfacePath} V${TANK.bottom} H${TANK.left} Z`} fill={`url(#${gradId})`} />
-      <path d={surfacePath} fill="none" stroke="#8ec5ea" strokeWidth={2} />
+      <path d={`${waterSurface} V${TANK.bottom} H${TANK.left} Z`} fill={`url(#${gradId})`} />
+      <path d={waterSurface} fill="none" stroke={waterLine} strokeWidth={2} />
       <path
         d={`M${TANK.left} 30 V${TANK.bottom} H${TANK.right} V30`}
         fill="none"
@@ -240,7 +253,7 @@ const AquariumInfoPanel = ({ elements, onConfigureGauge }) => {
 
       {GAUGES.map(([id, x, y, r]) =>
         el[id] ? (
-          <PanelGauge key={id} element={withDeviceValues(el[id], el)} x={x} y={y} r={r} now={now} onConfigure={onConfigureGauge} />
+          <PanelGauge key={id} element={withDeviceValues(el[id], el)} x={x} y={y} r={r} now={now} onConfigure={onConfigureGauge} storageKey={storageKey} />
         ) : null,
       )}
 
@@ -306,6 +319,21 @@ const AquariumInfoPanel = ({ elements, onConfigureGauge }) => {
           </g>
         )
       })}
+
+      {/* Overflow: the risen water as a translucent layer over everything
+          between its surface and the normal line */}
+      {level === 'overflow' && (
+        <g pointerEvents="none">
+          <defs>
+            <linearGradient id={floodId} x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0" stopColor="#e55353" stopOpacity={0.35} />
+              <stop offset="1" stopColor="#e55353" stopOpacity={0.2} />
+            </linearGradient>
+          </defs>
+          <path d={`${wavePath(OVERFLOW_SURFACE)} V${SURFACE} H${TANK.left} Z`} fill={`url(#${floodId})`} />
+          <path d={wavePath(OVERFLOW_SURFACE)} fill="none" stroke="#e55353" strokeWidth={2} />
+        </g>
+      )}
     </svg>
   )
 }

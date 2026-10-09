@@ -13,10 +13,9 @@
 // values per display mode (analog always offered), `graphPeriod` = the
 // graph's default period.
 
-// Namespace of this aquarium's browser-side settings (gauge views are
-// kept in the cookie `<AQUARIUM_ID>.dashboard.<gauge id>`). One aquarium
-// for now - becomes the real aquarium's id once there can be several.
-export const AQUARIUM_ID = 'aquarium'
+// Namespace of the demo's browser-side settings (gauge views, the open
+// tab) - a real aquarium's are `aquarium.<its node id>`.
+export const DEMO_STORAGE_KEY = 'aquarium.demo'
 
 // Analog + graph, for the single-value gauges.
 const ANALOG_GRAPH = { analog: ['main'], graph: ['main'] }
@@ -32,8 +31,9 @@ export const DEMO_ELEMENTS = [
     limits: { min: 18, max: 34, errLow: 22, warnLow: 24, warnHigh: 28, errHigh: 30 },
     extra: [activity('heating', 'Heater', 'heater')],
     modes: { analog: ['main'], graph: ['main', 'heating'] }, graphPeriod: '2d' },
-  { id: 'salt', kind: 'gauge', name: 'Salinity', label: 'Salinity', unit: 'ppt', decimals: 1, state: 'active', value: 3.4,
-    limits: { min: 0, max: 8, errLow: null, warnLow: null, warnHigh: 4, errHigh: 5 },
+  // Conductivity (EC) - fresh water's "salinity" (AGENTS_TO_DO.md 2026-10-09)
+  { id: 'ec', kind: 'gauge', name: 'Conductivity', label: 'EC', unit: 'µS/cm', decimals: 0, state: 'active', value: 420,
+    limits: { min: 0, max: 1000, errLow: null, warnLow: 150, warnHigh: 600, errHigh: 800 },
     modes: ANALOG_GRAPH, graphPeriod: '2d' },
   { id: 'o2', kind: 'gauge', name: 'Oxygen', label: 'O2', unit: '%', decimals: 0, state: 'active', value: 84,
     limits: { min: 50, max: 130, errLow: 60, warnLow: 75, warnHigh: 105, errHigh: 115 },
@@ -43,15 +43,15 @@ export const DEMO_ELEMENTS = [
     limits: { min: 5, max: 9, errLow: 6, warnLow: 6.5, warnHigh: 7.8, errHigh: 8.2 },
     extra: [activity('supply', 'CO2', 'co2')],
     modes: { analog: ['main'], graph: ['main', 'supply'] }, graphPeriod: '2d' },
-  // Circulation pump: flow and its speed level 1-10 (8-9 yellow, 10 red).
+  // Circulation pump: flow and the stepless pump power % the flow loop holds
+  // it with (AGENTS_TO_DO.md 2026-10-09 - no more 10 levels).
   { id: 'flow', kind: 'gauge', name: 'Flow', label: 'Flow', unit: 'l/h', decimals: 0, state: 'active', value: 823,
     limits: { min: 0, max: 1500, errLow: 300, warnLow: 600, warnHigh: null, errHigh: null },
     extra: [
-      { key: 'level', title: 'Speed', unit: '', decimals: 0, value: 6, steps: true,
-        // min/max half a level beyond 1 and 10, so every level gets an equal segment
-        limits: { min: 0.5, max: 10.5, errLow: null, warnLow: null, warnHigh: 7.5, errHigh: 9.5 } },
+      { key: 'power', title: 'Power', unit: '%', decimals: 0, value: 62,
+        limits: { min: 0, max: 100, errLow: null, warnLow: null, warnHigh: 90, errHigh: 99 } },
     ],
-    modes: { analog: ['main', 'level'], digital: ['main', 'level'], graph: ['main', 'level'] },
+    modes: { analog: ['main', 'power'], digital: ['main', 'power'], graph: ['main', 'power'] },
     graphPeriod: '2d' },
   { id: 'clogging', kind: 'gauge', name: 'Bio-filter clogging', label: 'Clogging', unit: '%', decimals: 0, state: 'active', value: 17,
     limits: { min: 0, max: 100, errLow: null, warnLow: null, warnHigh: 60, errHigh: 80 },

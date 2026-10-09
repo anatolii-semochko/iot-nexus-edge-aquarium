@@ -36,7 +36,7 @@ const SLOW = (ERROR_START - APPEAR_END) / 10
 // Gauge view steps: from `at` seconds each gauge (in GAUGE_ORDER, STAGGER
 // apart) switches to `mode` if it offers it; `periods` - period chip
 // clicks on one gauge's graph.
-const GAUGE_ORDER = ['temp', 'o2', 'ph', 'salt', 'flow', 'clogging', 'co2Days', 'filterDays']
+const GAUGE_ORDER = ['temp', 'o2', 'ph', 'ec', 'flow', 'clogging', 'co2Days', 'filterDays']
 const STAGGER = 0.35
 const VIEW_STEPS = [
   { at: 20, mode: 'digital' },
@@ -58,7 +58,7 @@ const APPEAR_ORDER = [
   ['o2', 'ph'],
   ['co2', 'co2Days'],
   ['tap', 'filter', 'filterDays'],
-  ['salt'],
+  ['ec'],
   [...PUMPS, ...BOTTLES],
   ['uv'],
   ['weather:cloud'],
@@ -85,7 +85,7 @@ const LOOPS = {
   co2: { start: 25, down: 8, up: 12, on: 9.5, off: 33 },
   // salinity: rises without refill, drops while fresh water flows in; the
   // tap opens in the yellow zone (> warnHigh 4) and closes back in green
-  salt: { start: 3.4, down: 0.55, up: 0.3, on: 4.3, off: 3.2 },
+  ec: { start: 420, down: 55, up: 30, on: 510, off: 400 },
 }
 // Fertilizer dosing: per channel, % per second while its pump runs and the
 // pump's pulse phase; P and Fe run out before the error stage.
@@ -129,7 +129,7 @@ export const buildDemoFrames = (base) => {
     air: false,
     co2: LOOPS.co2.start,
     co2On: false,
-    salt: LOOPS.salt.start,
+    ec: LOOPS.ec.start,
     tap: false,
     levels: BOTTLES.map(() => 100),
   }
@@ -153,9 +153,9 @@ export const buildDemoFrames = (base) => {
       step('o2', LOOPS.o2, 'air')
       step('co2', LOOPS.co2, 'co2On')
       // salinity runs the other way round: the tap opens when it is HIGH
-      sim.salt += (sim.tap ? -LOOPS.salt.down : LOOPS.salt.up) * FRAME_DT
-      if (!sim.tap && sim.salt >= LOOPS.salt.on) sim.tap = true
-      if (sim.tap && sim.salt <= LOOPS.salt.off) sim.tap = false
+      sim.ec += (sim.tap ? -LOOPS.ec.down : LOOPS.ec.up) * FRAME_DT
+      if (!sim.tap && sim.ec >= LOOPS.ec.on) sim.tap = true
+      if (sim.tap && sim.ec <= LOOPS.ec.off) sim.tap = false
     }
     const pumpOn = DOSING.map((d, i) => running && sim.levels[i] > 0 && ((tau + d.phase) % 2) < 0.6)
     pumpOn.forEach((on, i) => {
@@ -207,8 +207,8 @@ export const buildDemoFrames = (base) => {
           return { ...e, value: clamp(45 + 45 * Math.sin((2 * Math.PI * tau) / (2.7 * SLOW) + 1), 0, 100), state: stateOf(id, true) }
         case 'filterDays':
           return { ...e, value: running ? Math.max(0, 134 * (1 - tau / (ERROR_START - APPEAR_END))) : 134, state: stateOf(id, true) }
-        case 'salt':
-          return { ...e, value: sim.salt, state: stateOf(id, true) }
+        case 'ec':
+          return { ...e, value: sim.ec, state: stateOf(id, true) }
         case 'tap':
           return { ...e, state: stateOf(id, sim.tap) }
         case 'filter':

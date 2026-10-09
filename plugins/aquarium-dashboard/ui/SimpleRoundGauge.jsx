@@ -2,7 +2,7 @@ import React, { useId } from 'react'
 import { zoneAt } from 'src/components/indicators/PrecisionRoundGauge'
 import { INK, STATE_COLORS, ZONE_COLORS } from './panelTheme'
 import { PERIODS, SERIES_COLORS, formatValue, hasReading, periodDomain, valuesForMode, worstZone } from './gaugeModel'
-import { demoSeries } from './demoSeries'
+import { useSeriesSource } from './seriesSource'
 import SevenSegment, { sevenSegmentWidth } from './SevenSegment'
 
 // Simple round gauge for the aquarium info panel (AGENTS_TO_DO.md
@@ -457,7 +457,9 @@ const DigitalFace = ({ values, r, label, muted }) => {
 
 const GraphStrip = ({ gaugeId, v, i, top, bottom, r, period, now, muted }) => {
   const [start, end] = periodDomain(period, now)
-  const series = hasReading(v) ? demoSeries(gaugeId, v, period, now) : []
+  // demo shapes or the aquarium's history - seriesSource.jsx; null while loading
+  const source = useSeriesSource()
+  const series = hasReading(v) ? (source(`${gaugeId}.${v.key}`, v, period, now) ?? []) : []
   const x = (t) => -r + ((t - start) / (end - start)) * 2 * r
   let lo = Math.min(...series.map((p) => p.v))
   let hi = Math.max(...series.map((p) => p.v))

@@ -1,0 +1,5 @@
+{
+  "id": "process-aquarium-nutrient-dosing",
+  "name": "Aquarium Nutrient Dosing",
+  "description": "Five fertilizer channels of one aquarium - one daily dose per channel (schedule or before the light), sequential, each dose a self-ending pump window; pump current check, bottle levels via calibrated tables, daily dispensed-vs-level check, batch level and pump calibrations."
+}
