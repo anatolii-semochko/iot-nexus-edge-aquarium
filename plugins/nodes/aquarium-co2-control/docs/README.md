@@ -42,3 +42,44 @@ Back to normal automatically when the orchestrator is heard again.
 LEDs and buzzer show WEM states cast to this node by configuration
 (the same message casting as the other signaling nodes), and the node's own
 fail-safe state when the orchestrator is lost.
+
+## Control (process `aquarium-co2-control`)
+
+Never any CO2 in the dark. The CO2 window is the attached light's
+period (start N min before the light comes on, stop N min before it
+goes off), or a schedule without a light. Modes:
+- **pH drop** (default, the professional method) - every morning, just
+  before the window, the process takes the degassed water's pH as the
+  baseline. Target = baseline - 1.0 (~30 mg/L CO2), +/- hysteresis. It
+  doesn't depend on test-kit errors.
+- **pH target** - two fields (open above / close below).
+- **CO2 mg/L** - pH target from the latest KH manual test:
+  CO2 = 3 KH 10^(7-pH).
+- **Schedule** - open for the whole window. This is also the fallback
+  for a failed pH sensor.
+
+Fish safety: pH below the minimum or O2 below the minimum closes the
+valve, in any mode. The base module also aerates below its emergency O2
+level.
+
+## Procedures
+
+**Bubble rate** - set the regulator's needle valve until the bubble
+counter shows a rate inside the warning band (default 40-80/min). The
+process checks it after the valve settles (2 min - bubbles follow the
+valve slowly); out of band = "adjust the CO2 regulator". Bubbles with
+the valve closed = the valve leaks or sticks.
+
+**CO2 storage** - 0 % = the minimum pressure that still pushes bubbles,
+100 % = full (30 bar), both configured on the aquarium. Gas phase:
+the amount is ~linear with pressure. Days left come from the daily
+pressure trend. Swap or refill when the warning comes.
+
+**pH probe calibration** - Tests & calibration -> pH -> Calibrate...:
+1. Rinse the probe.
+2. Buffer 7.00: wait until the reading is stable, then Record.
+3. Rinse, then buffer 4.01: stable, then Record.
+4. Save - offset and slope are stored.
+During it CO2 stays closed. A reminder comes after the interval
+(default 30 days), or when a fresh manual pH test differs from the
+probe by more than 0.2.

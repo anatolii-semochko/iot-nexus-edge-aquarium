@@ -35,3 +35,31 @@ lights; the buzzer only if enabled for the node.
 LEDs and buzzer show WEM states cast to this node by configuration
 (the same message casting as the other signaling nodes), and the node's own
 fail-safe state when the orchestrator is lost.
+
+## Values and limits
+
+DO is shown to people as % of saturation (100 % = in balance with air;
+the agreed zones: red < 50, yellow 50-70, green 70-110, yellow 110-130,
+red > 130). mg/L is kept in the history. EC (+ TDS) shows the overall
+mineral load, NO3 the main plant nutrient and fish-waste product, and
+NH4 is the alarm value (should be ~0). The zone limits are the
+aquarium's gauge settings (dashboard). The base process raises their
+WEM; this node's LEDs show them.
+
+## Procedures - probe calibration (Tests & calibration -> Calibrate...)
+
+| Probe | Reference | Default reminder |
+|---|---|---|
+| DO | 100 % in moist air (or air-saturated water) | 90 days |
+| EC | 1413 uS/cm standard | 60 days |
+| NO3 | 10 and 100 mg/L standards | 14 days |
+| NH4 | 1 and 10 mg/L standards | 14 days |
+
+Each step:
+1. Rinse the probe and put it into the reference.
+2. Wait until it is stable, then Record.
+3. Save - the offset (and the slope with two points) is stored.
+
+The value isn't used while calibrating. A fresh manual NO3/NH4 test
+far from the probe also asks for calibration (ion-selective probes
+drift).

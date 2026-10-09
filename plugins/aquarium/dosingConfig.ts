@@ -19,9 +19,11 @@ export const DEFAULT_DOSING_CONFIG = {
   ],
   timing: { mode: "schedule", time: "09:00", beforeLightMin: 30 },
   pauseSeconds: 60,
-  // daily check: the bottle's level drop since the last refill vs. what
-  // was dispensed - warning once / error every day (Q5)
-  check: { warnPercent: 5, errorPercent: 10, minDispensedMl: 20 },
+  // daily check (once a day, before the day's dose): the bottle's level
+  // drop since the last refill vs. what was dispensed - warning once /
+  // error every day (Q5). Not before `minDispensedMl` (the level sensor's
+  // few-ml noise would dominate small volumes).
+  check: { warnPercent: 5, errorPercent: 10, minDispensedMl: 100 },
   reserve: { warnPercent: 15 },
   // pump supply current while dosing (Q22) - outside = dry run / jammed
   current: { minMa: 140, maxMa: 240 },

@@ -198,3 +198,54 @@ export function buildSnapshot(topology: Topology, processes: any[], controlMetri
   const nodes = topology.nodes.map((n) => ({ id: n.id, type: n.type, parent_id: n.id === topology.aquariumNodeId ? null : topology.aquariumNodeId }));
   return snapshotFrom(topology.aquariumNodeId, nodes, processes, controlMetrics);
 }
+
+/**
+ * A module node's signaling (R1, AGENTS_TO_DO.md 2026-10-09): the node
+ * shows any WEM cast to it by configuration - `config.messageGroupIds`
+ * (the same message groups the light panel and the annunciators react
+ * to) - on top of its own process's state:
+ * - status LEDs (led-ok/warning/alarm): the worst of the own state and
+ *   the selected groups' state;
+ * - buzzer (role `buzzer`): sounds for the selected groups by the core's
+ *   alarm policy (Message Levels: mode, beeps, repeat); silent without
+ *   groups.
+ * `alarm` = the core's alarm helpers handed to process plugins
+ * (determineAlarmPlan, driveSoundOutput, silenceSoundOutput).
+ */
+export async function driveNodeSignaling(
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  ctx: any,
+  processId: number,
+  config: { messageGroupIds?: number[] } | undefined,
+  node: TopologyNode | undefined,
+  ownState: "ok" | "warning" | "error",
+  ledMemory: Map<number, boolean>,
+): Promise<void> {
+  if (!node) return;
+  const { apiClient, determineAlarmPlan, driveSoundOutput, silenceSoundOutput } = ctx;
+  const groupIds = Array.isArray(config?.messageGroupIds) ? config!.messageGroupIds : [];
+  let groupError = false;
+  let groupWarning = false;
+  if (groupIds.length > 0) {
+    const groups = await apiClient.getMessageGroupsActiveState();
+    for (const id of groupIds) {
+      const g = groups.find((x: { id: number }) => x.id === id);
+      if (g?.hasActiveError) groupError = true;
+      if (g?.hasActiveWarning) groupWarning = true;
+    }
+  }
+  const state = ownState === "error" || groupError ? "error" : ownState === "warning" || groupWarning ? "warning" : "ok";
+  await driveStatusLeds(apiClient, node, state, ledMemory);
+
+  const buzzer = node.devices.get("buzzer");
+  if (!buzzer) return;
+  if (groupIds.length === 0 || (!groupError && !groupWarning)) {
+    silenceSoundOutput(processId, buzzer.id);
+    return;
+  }
+  const plan = determineAlarmPlan(
+    { error: groupError ? [1] : [], warning: groupWarning ? [1] : [] },
+    await apiClient.getMessageLevels(),
+  );
+  await driveSoundOutput(processId, buzzer.id, plan);
+}

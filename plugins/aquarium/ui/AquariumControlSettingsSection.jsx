@@ -2,7 +2,7 @@ import React, { useState } from 'react'
 import { CCol, CRow } from '@coreui/react'
 import { DEFAULT_EQUIPMENT, DEFAULT_BIOLOGY } from '../model.ts'
 import { withControlDefaults } from '../controlConfig.ts'
-import { NumberField, SelectField, SwitchField, TextField, TimesField, WindowsField } from './fields'
+import { NumberField, SelectField, SignalingField, SwitchField, TextField, TimesField, WindowsField } from './fields'
 
 /**
  * Settings popup section of the "aquarium-control" process kind
@@ -16,9 +16,9 @@ import { NumberField, SelectField, SwitchField, TextField, TimesField, WindowsFi
  * invalid pair is shown red and NOT staged - the last valid pair stays.
  */
 
-const TABS = ['Equipment', 'Biology', 'Heater & Pump', 'Aeration & UV', 'Water change', 'Level & Filter']
+const TABS = ['Equipment', 'Biology', 'Heater & Pump', 'Aeration & UV', 'Water change', 'Level & Filter', 'Signaling']
 
-const AquariumControlSettingsSection = ({ process, extraConfigRef, activeSettingsTab }) => {
+const AquariumControlSettingsSection = ({ process, groups, extraConfigRef, activeSettingsTab }) => {
   const [state, setState] = useState(() => {
     const merged = withControlDefaults(process.config ?? {})
     return {
@@ -26,6 +26,7 @@ const AquariumControlSettingsSection = ({ process, extraConfigRef, activeSetting
       equipment: { ...DEFAULT_EQUIPMENT, ...(process.config?.equipment ?? {}) },
       // Biology stays sparse - an empty field means "simulation default" (T8)
       biology: { ...(process.config?.biology ?? {}) },
+      messageGroupIds: process.config?.messageGroupIds ?? [],
     }
   })
   const [draftPairs, setDraftPairs] = useState({
@@ -225,6 +226,9 @@ const AquariumControlSettingsSection = ({ process, extraConfigRef, activeSetting
             />
           </CCol>
         </CRow>
+      )}
+      {tab === 'signaling' && (
+        <SignalingField groups={groups} hasLeds={false} value={state.messageGroupIds} onChange={(v) => stage({ ...state, messageGroupIds: v })} />
       )}
     </>
   )

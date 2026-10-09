@@ -9,7 +9,28 @@ place.
 Goal: maximum automation of maintenance and monitoring for a freshwater
 Dutch-style planted aquarium, with control decisions made by a human, an
 automated control system, or an AI. See [`AGENTS.md`](AGENTS.md) for the
-project vision, physical node topology, and the target device list.
+project vision, the modules and the fleet model, and every subsystem in
+detail.
+
+## What is in it
+
+- **Modules** (each an STM32 + CAN node with its control process):
+  Aquarium Control (the base: heating, stepless circulation pump on a flow
+  loop, aeration, daily water change, UV, water level), CO2 Control
+  (pH-driven CO2), Water Quality (DO, EC, NO3, NH4), Nutrient Dosing (5
+  channels), Light Control (built physically; the rest are virtual for
+  now). A fleet: several aquariums on one orchestrator, modules attached
+  to their aquarium by id.
+- **Simulation** - a physics model of the aquarium plays every virtual
+  node (sensors + firmware behavior), with fault injection and a
+  person's physical acts; switching a node to physical needs no code
+  change.
+- **Dashboard** - the aquarium scene with live gauges (analog / digital /
+  graph), history, consumption statistics, logs, light programs,
+  maintenance, manual water tests, calibration wizards, a Simulation
+  tab, and a 60-second demo mode.
+- Node docs with control behavior, procedures and fail-safe:
+  `plugins/nodes/*/docs/README.md`.
 
 ## Quick start
 

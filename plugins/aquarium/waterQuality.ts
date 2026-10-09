@@ -10,11 +10,14 @@
  * reminders and the probe-vs-test check are base-process services too.
  */
 
-import { createTopologyCache, driveStatusLeds } from "./context.ts";
+import { driveNodeSignaling, createTopologyCache } from "./context.ts";
 import { GAUGE_DEFS, gaugeSettings, zoneOf } from "./gauges.ts";
 import { withWqDefaults } from "./wqConfig.ts";
 
 type Msg = { code: string; level: number; text: string };
+
+// metrics key -> calibratable probe (aquarium_calibrations.probe)
+const PROBE_OF: Record<string, string> = { o2: "do", o2mgl: "do", ec: "ec", no3: "no3", nh4: "nh4" };
 
 // `key` = the gauge id in gauges.ts (zones) and the metrics field
 const PROBES = [
@@ -26,7 +29,8 @@ const PROBES = [
 ];
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- orchestrator types aren't importable from a plugin
-export function registerAquariumWaterQuality(register: any, { apiClient }: any): void {
+export function registerAquariumWaterQuality(register: any, ctx: any): void {
+  const { apiClient } = ctx;
   const topologies = createTopologyCache(apiClient);
   const leds = new Map<number, boolean>();
 
@@ -52,10 +56,16 @@ export function registerAquariumWaterQuality(register: any, { apiClient }: any):
     const snapshotStub: any = { equipment: { volumeL: 0, pumpMaxLph: 0, cartridgeL: 0 }, waterChangeDailyPercent: 0 };
     let ledState: "ok" | "warning" | "error" = "ok";
 
+    // a calibration wizard has this probe in a solution: no reading, no checks
+    const calibrating = process.config?.calibratingProbe?.until > Date.now() ? process.config.calibratingProbe.probe : null;
     await Promise.all(
       PROBES.map(async (p) => {
         const device = node?.devices.get(p.role);
         if (!device) return; // probe not installed - optional
+        if (calibrating && PROBE_OF[p.key] === calibrating) {
+          values[p.key] = null;
+          return;
+        }
         let raw: unknown;
         try {
           raw = (await apiClient.getDevice(device.id)).value;
@@ -80,7 +90,7 @@ export function registerAquariumWaterQuality(register: any, { apiClient }: any):
     );
 
     const worst = errors.length > 0 ? "error" : warnings.length > 0 ? "warning" : ledState;
-    await driveStatusLeds(apiClient, node, worst, leds);
+    await driveNodeSignaling(ctx, process.id, process.config, node, worst, leds);
     await apiClient.setMetrics(process.id, {
       ...values,
       tds: values.ec != null ? Math.round(values.ec * cfg.tdsFactor) : null,

@@ -137,3 +137,29 @@ export const Stat = ({ label, value, unit, tone }) => (
     </span>
   </div>
 )
+
+/**
+ * Signaling (R1): the message groups whose WEM this node shows - LEDs
+ * (worst of its own state and these groups) and its buzzer (these groups,
+ * by Message Levels). `groups` - the core's message groups.
+ */
+export const SignalingField = ({ groups, value, onChange, hasLeds = true }) => (
+  <div>
+    <div className="small text-body-secondary mb-2">
+      Message groups this node signals{hasLeds ? ' - on its LEDs (with its own state) and its buzzer' : ' - on its buzzer'}. None = the
+      buzzer stays silent{hasLeds ? ' and the LEDs show only the node itself' : ''}.
+    </div>
+    {(groups ?? []).length === 0 ? (
+      <div className="text-body-secondary small">No message groups yet - add some in Settings.</div>
+    ) : (
+      groups.map((g) => (
+        <CFormSwitch
+          key={g.id}
+          label={g.name}
+          checked={(value ?? []).includes(g.id)}
+          onChange={(e) => onChange(e.target.checked ? [...(value ?? []), g.id] : (value ?? []).filter((id) => id !== g.id))}
+        />
+      ))
+    )}
+  </div>
+)

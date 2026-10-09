@@ -17,6 +17,7 @@ import {
 } from '@coreui/react'
 import { request } from 'src/api/client'
 import { formatSmartDateTime } from 'src/utils/format'
+import ProbeCalibrationWizard from './ProbeCalibrationWizard'
 
 /**
  * Aquarium-wide manual tests and probe calibrations (AGENTS_TO_DO.md
@@ -24,9 +25,10 @@ import { formatSmartDateTime } from 'src/utils/format'
  * - Manual test: a drop-test result a person enters (with the unit of the
  *   parameter); the reminders, the KH-based CO2 mode and the probe-vs-test
  *   check use it; the simulation takes it in as the truth.
- * - Calibration: records "probe X calibrated now" (the full buffer
- *   wizard is a later step). `services` = the base process's metrics
- *   (what is due, the last records, which probes are installed).
+ * - Calibration: the probe's wizard (ProbeCalibrationWizard - reference
+ *   solutions, stable readings, offset/slope). `services` = the base
+ *   process's metrics (what is due, the last records, which probes are
+ *   installed).
  */
 
 export const TEST_PARAMETERS = [
@@ -49,6 +51,7 @@ const TestsAndCalibrationCard = ({ aquariumNodeId, services }) => {
   const [error, setError] = useState(null)
   const [busy, setBusy] = useState(false)
   const [reload, setReload] = useState(0)
+  const [wizard, setWizard] = useState(null) // probe being calibrated
 
   useEffect(() => {
     request(`/aquarium-manual-tests?aquariumNodeId=${aquariumNodeId}&limit=20`)
@@ -76,8 +79,6 @@ const TestsAndCalibrationCard = ({ aquariumNodeId, services }) => {
       })
       setValue('')
     })
-  const calibrated = (probe) =>
-    run(() => request('/aquarium-calibrations', { method: 'POST', body: JSON.stringify({ aquariumNodeId, probe }) }))
   const remove = (id) => run(() => request(`/aquarium-manual-tests/${id}`, { method: 'DELETE' }))
 
   const due = new Set(services?.testsDue ?? [])
@@ -151,13 +152,21 @@ const TestsAndCalibrationCard = ({ aquariumNodeId, services }) => {
                 </span>{' '}
                 {calDue.has(PROBE_LABELS[probe]) && <CBadge color="warning">due</CBadge>}
               </span>
-              <CButton size="sm" color="secondary" variant="outline" disabled={busy} onClick={() => calibrated(probe)}>
-                Calibrated now
+              <CButton size="sm" color="secondary" variant="outline" disabled={busy} onClick={() => setWizard(probe)}>
+                Calibrate...
               </CButton>
             </div>
           ))}
         </CCol>
       </CRow>
+      {wizard && (
+        <ProbeCalibrationWizard
+          aquariumNodeId={aquariumNodeId}
+          probe={wizard}
+          onClose={() => setWizard(null)}
+          onSaved={() => setReload((r) => r + 1)}
+        />
+      )}
     </div>
   )
 }

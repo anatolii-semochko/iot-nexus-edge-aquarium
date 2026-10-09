@@ -54,7 +54,13 @@ const DEFAULT_PUBLISH_INTERVAL_S = 5;
 const RECORDS_INTERVAL_MS = 30_000; // manual tests / calibrations people entered
 
 // Switch-like sensor roles are written as soon as they change.
-const IMMEDIATE_ROLES = new Set(["level-high", "level-low", "bubble-counter"]);
+// Pump currents too: a dose can be a few seconds - shorter than the analog interval.
+const IMMEDIATE_ROLES = new Set([
+  "level-high",
+  "level-low",
+  "bubble-counter",
+  ...[1, 2, 3, 4, 5].map((n) => `pump-${n}-current`),
+]);
 
 interface Runtime {
   state: ModelState;
@@ -176,6 +182,7 @@ export function registerAquariumSimulation(register: any, { apiClient, logger }:
         const fresh = initialState(eq, sim);
         state = { ...fresh, ...saved.state, sync: { ...fresh.sync, ...(saved.state.sync ?? {}) } };
         state.bottleWater = saved.state.bottleWater ?? fresh.bottleWater;
+        state.probeInSolution = saved.state.probeInSolution ?? {};
         t = Number(saved.t) || now;
       }
     } catch {
@@ -228,6 +235,10 @@ export function registerAquariumSimulation(register: any, { apiClient, logger }:
         break;
       case "fishDeath":
         s.nh4 += 0.5;
+        break;
+      // a calibration wizard step: the probe into a solution (value), or back (null)
+      case "probeInSolution":
+        if (request.probe) s.probeInSolution = { ...(s.probeInSolution ?? {}), [request.probe]: request.value ?? null };
         break;
       case "calibrateProbe":
         if (request.probe && request.probe in s.drift) (s.drift as any)[request.probe] = 0;

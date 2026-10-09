@@ -52,3 +52,39 @@ Back to normal automatically when the orchestrator is heard again.
 LEDs and buzzer show WEM states cast to this node by configuration
 (the same message casting as the other signaling nodes), and the node's own
 fail-safe state when the orchestrator is lost.
+
+## Dosing (process `aquarium-nutrient-dosing`)
+
+One dose per channel a day, before photosynthesis: at a set time, or
+automatically N min before the attached light comes on. Channels are
+dosed one after another, with a pause (e.g. Fe and P never together).
+A dose is one pump window: the node ends it even without the
+orchestrator. While a pump runs, its current must stay in the
+configured band - below = dry run / no pump, above = jammed / blocked
+hose.
+
+**Daily check** - once a day, before the dose, the bottle's level drop
+since the last refill is compared with what was dispensed (after at
+least 100 ml - the level sensor's noise is a few ml):
+- more than 5 % off = a warning (once);
+- more than 10 % off = an error, active until the next check or a
+  refill.
+Either one means: recalibrate the pump or check the hose.
+
+## Procedures (both batch: any set of channels at once)
+
+**Bottle level sensors** (resistive, not linear) - with water:
+1. Choose the channels and the portion (e.g. 50 ml).
+2. Empty the bottles -> Start (point 0).
+3. Pour one portion into each bottle -> Next. Repeat until full.
+4. Finish - a raw -> ml table per bottle.
+
+**Dosing pumps** - pulses, so start/stop transients are included:
+1. Calibrate the level sensors first (recommended; the process doesn't
+   check).
+2. Fill the bottles to 100 % with water (it goes into the aquarium).
+3. Start - pulses of 30 s with 10 s pauses (both configurable) until
+   the level sensor shows each bottle empty.
+4. Rate = bottle volume / pumping time.
+
+Refill the bottles with fertilizer afterwards.

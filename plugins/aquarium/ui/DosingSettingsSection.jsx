@@ -1,7 +1,7 @@
 import React, { useState } from 'react'
 import { CCol, CFormCheck, CFormInput, CRow, CTable, CTableBody, CTableDataCell, CTableHead, CTableHeaderCell, CTableRow } from '@coreui/react'
 import { withDosingDefaults } from '../dosingConfig.ts'
-import { NumberField, SelectField } from './fields'
+import { NumberField, SelectField, SignalingField } from './fields'
 
 /**
  * Settings section of "aquarium-nutrient-dosing" (AGENTS_TO_DO.md
@@ -10,10 +10,10 @@ import { NumberField, SelectField } from './fields'
  * validated - an invalid pair is not staged.
  */
 
-const TABS = ['Channels', 'Checks & Calibration']
+const TABS = ['Channels', 'Checks & Calibration', 'Signaling']
 
-const DosingSettingsSection = ({ process, extraConfigRef, activeSettingsTab }) => {
-  const [state, setState] = useState(() => withDosingDefaults(process.config ?? {}))
+const DosingSettingsSection = ({ process, groups, extraConfigRef, activeSettingsTab }) => {
+  const [state, setState] = useState(() => ({ ...withDosingDefaults(process.config ?? {}), messageGroupIds: process.config?.messageGroupIds ?? [] }))
   const [drafts, setDrafts] = useState(() => ({ current: { ...state.current }, check: { ...state.check } }))
   const stage = (next) => {
     setState(next)
@@ -103,6 +103,9 @@ const DosingSettingsSection = ({ process, extraConfigRef, activeSettingsTab }) =
             <NumberField label="Pause between pulses" unit="s" placeholder="10" value={state.pumpCalibration.pauseSeconds} onChange={(v) => patch('pumpCalibration', { pauseSeconds: v })} />
           </CCol>
         </CRow>
+      )}
+      {tab === 'signaling' && (
+        <SignalingField groups={groups} value={state.messageGroupIds} onChange={(v) => stage({ ...state, messageGroupIds: v })} />
       )}
     </>
   )

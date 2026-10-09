@@ -6440,11 +6440,15 @@ one per dosing node, attached by `parent_id`, seed 028. Settings are in
 - **Bottle levels.** Raw counts are turned into ml through a per-bottle
   calibration table, interpolated (`mlForRaw`). Reserve warning; days
   left = ml / daily norm.
-- **Daily check (Q5).** Since the last refill (a refill = the level
-  jumps up by more than 10 % of the bottle), the level drop is compared
-  with the ml dispensed: a warning once beyond `check.warnPercent` (5),
-  an error every day beyond `check.errorPercent` (10). Checked after at
-  least `minDispensedMl` and never during calibrations.
+- **Daily check (Q5).** Once a day, just before the day's dose, and
+  since the last refill (a refill = the level jumps up by more than
+  10 % of the bottle), the level drop is compared with the ml
+  dispensed:
+  - a warning once beyond `check.warnPercent` (5);
+  - an error beyond `check.errorPercent` (10), which stays active until
+    the next check or a refill.
+  Only after `minDispensedMl` (100), because the level sensor's few-ml
+  noise would dominate small volumes. Never during calibrations.
 - **Batch calibrations** (answer 20), via `actionRequest`:
   - levels: `levelCalStart {channels, portionMl}` (empty bottles = point
     0) -> `levelCalStep` per poured portion -> `levelCalFinish`;
@@ -6549,3 +6553,83 @@ Routes:
   "fertilizer" into the tank.
 - The weather has no rain sensing yet: a present station draws its
   cloud without rain.
+
+## Calibration wizards (2026-10-09)
+
+Stage 8 (N3). All calibrations the user described now have a UI:
+- **Flow** - Aquarium Control panel: "Filter cleaned - calibrate" (with
+  progress and cancel).
+- **Bottle levels and dosing pumps** - DosingPanel wizards (stage 6).
+- **Probes** (pH, EC, NO3, NH4, DO) - `ProbeCalibrationWizard`, opened
+  from `TestsAndCalibrationCard` ("Calibrate..."):
+  - steps: intro -> each reference solution in turn (pH 7.00 / 4.01,
+    EC 1413 uS/cm, NO3 10 / 100 mg/L, NH4 1 / 10 mg/L, DO 100 % in
+    air) -> live reading polled every 2 s, "stable" when 5 readings
+    stay within the procedure's tolerance -> Record;
+  - the summary gives offset (+ slope with two points);
+  - Save posts `aquarium_calibrations` with `data {points, slope,
+    offset}`.
+- While a probe is calibrated, the wizard sets
+  `calibratingProbe {probe, until}` (30 min) on the process owning the
+  probe's node:
+  - CO2 Control then publishes no pH and keeps the valve closed
+    ("pH probe calibration");
+  - Water Quality publishes that value as null;
+  - so the base process raises no zone WEM for it.
+  Cancel or Save clears the flag.
+- For a simulated node the wizard also does the person's part in the
+  model: simulation action `probeInSolution {probe, value|null}`. The
+  probe then reads the solution + its current drift - exactly what the
+  calibration corrects. Saving a calibration removes the drift in the
+  model (`applyRecords`).
+- The correction is recorded for the future firmware (the node's probe
+  interface applies it). Today's control uses the probe's reported
+  value.
+
+Live check: a pH probe "in buffer 7.00" read 6.986. The CO2 process
+showed pH null, valve closed, reason "pH probe calibration".
+
+## Node signaling - WEM cast to nodes (2026-10-09)
+
+R1: "a node signals any WEM by configuration".
+`driveNodeSignaling()` (`plugins/aquarium/context.ts`) is called by
+every module process for its own node.
+
+- **What to signal.** `config.messageGroupIds` - the core's message
+  groups, the same mechanism the light panel and the annunciators use.
+  Picked on the module's settings tab "Signaling" (`SignalingField`).
+- **LEDs** (CO2, Water Quality, Dosing nodes) show the worst of the
+  process's own state and the selected groups' state.
+- **Buzzer** (all four nodes, role `buzzer`) sounds only for the
+  selected groups, through the core's alarm policy: `determineAlarmPlan`
+  + `driveSoundOutput`, so Message Levels decide the mode, beeps and
+  repeat. It is silent with no groups selected.
+- **Fail-safe** (lost orchestrator) is firmware-side: LED Alarm always;
+  the buzzer only if enabled for the node, default off. See each node's
+  README.
+
+Also fixed after live fault tests:
+- A jammed pump or blocked loop (almost no flow at real power) is
+  reported as "No flow at X % pump power" instead of "clogging 100 %".
+- The CO2 valve-leak check waits 2 x settle + 1 min after closing, with
+  a threshold of 5 bubbles/min. Fading bubbles had raised a false
+  alarm.
+- A pump or flow calibration interrupted by a restart is cancelled with
+  a message, because its result would be wrong.
+
+Live-verified 2026-10-09 (evening):
+- **Pump calibration.** Channel N measured 0.995 ml/s (model truth
+  1.00). The batch run for P/K/Fe/Micro measured 1.042 / 0.952 / 0.995 /
+  1.093 (truth 1.05 / 0.95 / 1.00 / 1.10), all within 0.8 %.
+- **Daily dose.** All five channels dosed their norms in sequence.
+- **Two false alarms found and fixed.**
+  - "0 mA" on doses of a few seconds: the simulation now publishes pump
+    currents immediately.
+  - The level check fired every tick right after 20 ml: it now runs
+    daily with a 100 ml minimum.
+
+- **Node signaling.** With the "Aquarium" message group containing
+  Planted Tank Control and selected on the Water Quality node, a
+  jammed-pump error lit that node's LED Alarm. Its buzzer stayed silent
+  while Message Levels had error level 1 = "off", and sounded once it
+  was set to "constant". The test setup was reverted.

@@ -32,7 +32,7 @@
  * says what to do (and for a simulated node also does it in the model).
  */
 
-import { createLightPeriodCache, createTopologyCache, driveStatusLeds } from "./context.ts";
+import { createLightPeriodCache, createTopologyCache, driveNodeSignaling } from "./context.ts";
 import { DEFAULT_EQUIPMENT } from "./model.ts";
 import { CHANNELS, mlForRaw, withDosingDefaults } from "./dosingConfig.ts";
 
@@ -68,6 +68,8 @@ interface DosingState {
     done: boolean[];
   } | null;
   lastWindow: number[];
+  // the last daily check's failure per channel (null = fine / not checked)
+  checks: ({ at: number; error: string | null } | null)[];
   totalMl: number[]; // dosed since the start, per channel (statistics)
   lastActionId: number | null;
 }
@@ -84,6 +86,7 @@ const freshState = (): DosingState => ({
   levelCal: null,
   pumpCal: null,
   lastWindow: Array(CHANNELS).fill(0),
+  checks: Array(CHANNELS).fill(null),
   totalMl: Array(CHANNELS).fill(0),
   lastActionId: null,
 });
@@ -95,7 +98,8 @@ const localDate = (now: number) => {
 const toMinute = (hhmm: string) => Number(String(hhmm).slice(0, 2)) * 60 + Number(String(hhmm).slice(3, 5));
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- orchestrator types aren't importable from a plugin
-export function registerAquariumNutrientDosing(register: any, { apiClient, logger }: any): void {
+export function registerAquariumNutrientDosing(register: any, ctx: any): void {
+  const { apiClient, logger } = ctx;
   const topologies = createTopologyCache(apiClient);
   const lightPeriod = createLightPeriodCache(apiClient);
   const entries = new Map<number, { state: DosingState; savedAt: number }>();
@@ -121,11 +125,20 @@ export function registerAquariumNutrientDosing(register: any, { apiClient, logge
       try {
         const saved = await apiClient.request(`/aquarium-processes/${process.id}/state`);
         if (saved?.state) state = { ...state, ...saved.state };
+        state.checks ??= Array(CHANNELS).fill(null);
       } catch {
         // never saved
       }
       entry = { state, savedAt: now };
       entries.set(process.id, entry);
+      // A pump calibration can't survive a restart: the pulse running at
+      // that moment is lost but already counted - its rate would be wrong.
+      if (state.pumpCal) {
+        state.pumpCal = null;
+        await apiClient.syncMessages(process.id, "message", [
+          { code: `pump_cal_interrupted_${now}`, level: 1, text: "Pump calibration interrupted by a restart - refill the bottles and start it again" },
+        ], "never");
+      }
     }
     const st = entry.state;
     const cfg: any = withDosingDefaults(process.config ?? {});
@@ -184,30 +197,25 @@ export function registerAquariumNutrientDosing(register: any, { apiClient, logge
 
     applyAction(st, cfg, process.config?.actionRequest, raws, now, messages);
 
-    // --- refill detection + daily check (Q5)
+    // --- refill detection (the level jumps up) restarts the ledger
     for (const i of idx) {
       const m = ml[i];
       if (m === null) continue;
       if (st.pumpCal || st.levelCal) {
         st.sinceRefill[i] = null; // calibrations move liquid outside the dose ledger
+        st.checks[i] = null;
         continue;
       }
       const since = st.sinceRefill[i];
       if (!since || m > since.startMl - since.dispensedMl + eq.bottleMl * 0.1) {
         st.sinceRefill[i] = { startMl: m, dispensedMl: 0, warned: false, errorDate: null };
-        continue;
+        st.checks[i] = null;
       }
-      if (since.dispensedMl < cfg.check.minDispensedMl || st.running) continue;
-      const measuredDrop = since.startMl - m;
-      const diffPercent = ((measuredDrop - since.dispensedMl) / since.dispensedMl) * 100;
-      const text = `${channelName(i)}: level dropped ${measuredDrop.toFixed(0)} ml, dispensed ${since.dispensedMl.toFixed(0)} ml (${diffPercent > 0 ? "+" : ""}${diffPercent.toFixed(0)} %) - recalibrate the pump or check the hose`;
-      if (Math.abs(diffPercent) > cfg.check.errorPercent) {
-        if (since.errorDate !== today) since.errorDate = today; // re-raised every day while it lasts
-        errors.push({ code: `check_${i + 1}_${today}`, level: 1, text });
-      } else if (Math.abs(diffPercent) > cfg.check.warnPercent && !since.warned) {
-        since.warned = true; // a warning only once
-        messages.push({ code: `check_warn_${i + 1}_${now}`, level: 1, text });
-      }
+    }
+    // a failed daily check stays active until the next check or a refill
+    for (const i of idx) {
+      const c = st.checks[i];
+      if (c?.error) errors.push({ code: `check_${i + 1}`, level: 1, text: c.error });
     }
 
     // --- calibrations take the pumps over
@@ -226,6 +234,7 @@ export function registerAquariumNutrientDosing(register: any, { apiClient, logge
       const late = (minute - doseMinute + 1440) % 1440;
       if (st.lastDoseDate !== today && !st.running && st.queue.length === 0 && late < CATCH_UP_MIN) {
         st.lastDoseDate = today;
+        dailyCheck(st, cfg, ml, channelName, now, messages);
         if (lowLevelStop) {
           warnings.push({ code: "skipped_low_level", level: 1, text: "Today's dosing skipped - low water level" });
         } else {
@@ -280,7 +289,7 @@ export function registerAquariumNutrientDosing(register: any, { apiClient, logge
     }
 
     const worst = errors.length > 0 ? "error" : warnings.length > 0 ? "warning" : "ok";
-    await driveStatusLeds(apiClient, node, worst, leds);
+    await driveNodeSignaling(ctx, process.id, process.config, node, worst, leds);
     await apiClient.setMetrics(process.id, {
       channels: idx.map((i) => ({
         name: channelName(i),
@@ -425,6 +434,30 @@ export function registerAquariumNutrientDosing(register: any, { apiClient, logge
         }
         await startWindow(c, pulseMs);
         cal.pumpSeconds[k] += cfg.pumpCalibration.pulseSeconds;
+      }
+    }
+  }
+}
+
+// Once a day, before the day's dose (Q5): per channel, the level drop
+// since the last refill vs. what was dispensed. Beyond errorPercent - an
+// error that stays until the next check or refill; beyond warnPercent - a
+// one-time warning message.
+function dailyCheck(st: DosingState, cfg: any, ml: (number | null)[], channelName: (i: number) => string, now: number, messages: { code: string; level: number; text: string }[]) {
+  for (let i = 0; i < CHANNELS; i++) {
+    const since = st.sinceRefill[i];
+    const m = ml[i];
+    if (!since || m === null || since.dispensedMl < cfg.check.minDispensedMl) continue;
+    const measuredDrop = since.startMl - m;
+    const diffPercent = ((measuredDrop - since.dispensedMl) / since.dispensedMl) * 100;
+    const text = `${channelName(i)}: level dropped ${measuredDrop.toFixed(0)} ml, dispensed ${since.dispensedMl.toFixed(0)} ml (${diffPercent > 0 ? "+" : ""}${diffPercent.toFixed(0)} %) - recalibrate the pump or check the hose`;
+    if (Math.abs(diffPercent) > cfg.check.errorPercent) {
+      st.checks[i] = { at: now, error: text };
+    } else {
+      st.checks[i] = { at: now, error: null };
+      if (Math.abs(diffPercent) > cfg.check.warnPercent && !since.warned) {
+        since.warned = true;
+        messages.push({ code: `check_warn_${i + 1}_${now}`, level: 1, text });
       }
     }
   }

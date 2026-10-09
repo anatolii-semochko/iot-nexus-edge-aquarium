@@ -23,7 +23,7 @@
  * - the node's status LEDs show this process's worst state.
  */
 
-import { createLightPeriodCache, createTopologyCache, deviceByRole, driveStatusLeds, NODE_TYPES } from "./context.ts";
+import { createLightPeriodCache, createTopologyCache, driveNodeSignaling, deviceByRole, NODE_TYPES } from "./context.ts";
 import { inWindows } from "./control.ts";
 import { DEFAULT_EQUIPMENT } from "./model.ts";
 import { phForCo2, withCo2Defaults } from "./co2Config.ts";
@@ -70,7 +70,8 @@ const hhmm = (minute: number) =>
   `${String(Math.floor(((minute + 1440) % 1440) / 60)).padStart(2, "0")}:${String(((minute % 60) + 60) % 60).padStart(2, "0")}`;
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- orchestrator types aren't importable from a plugin
-export function registerAquariumCo2Control(register: any, { apiClient, logger }: any): void {
+export function registerAquariumCo2Control(register: any, ctx: any): void {
+  const { apiClient, logger } = ctx;
   const topologies = createTopologyCache(apiClient);
   const lightPeriod = createLightPeriodCache(apiClient);
   const entries = new Map<number, { state: Co2State; savedAt: number }>();
@@ -127,7 +128,9 @@ export function registerAquariumCo2Control(register: any, { apiClient, logger }:
       read("circulation-flow", NODE_TYPES.control),
       read("level-low", NODE_TYPES.control),
     ]);
-    const ph = validNumber(phRaw, 3, 11);
+    // a calibration wizard has the pH probe in a buffer: no reading, no control on it
+    const calibratingPh = process.config?.calibratingProbe?.probe === "ph" && process.config.calibratingProbe.until > now;
+    const ph = calibratingPh ? null : validNumber(phRaw, 3, 11);
     const bar = validNumber(barRaw, 0, 300);
     const count = validNumber(countRaw, 0, Number.MAX_SAFE_INTEGER);
     const o2 = validNumber(o2Raw, 0, 250);
@@ -193,7 +196,9 @@ export function registerAquariumCo2Control(register: any, { apiClient, logger }:
 
     // --- decide
     let mode = cfg.mode;
-    if (ph === null && mode !== "schedule") {
+    if (calibratingPh) {
+      warnings.push({ code: "ph_calibrating", level: 1, text: "pH probe is being calibrated - CO2 closed" });
+    } else if (ph === null && mode !== "schedule") {
       mode = "schedule";
       errors.push({ code: "ph_sensor", level: 1, text: "pH sensor failed - CO2 runs by schedule (whole window)" });
     }
@@ -213,7 +218,9 @@ export function registerAquariumCo2Control(register: any, { apiClient, logger }:
     const wasOpen = st.leaseValue > 0;
     let open = false;
     let reason = "outside the CO2 window";
-    if (windowOpen) {
+    if (calibratingPh) {
+      reason = "pH probe calibration";
+    } else if (windowOpen) {
       if (mode === "schedule") {
         open = true;
         reason = "schedule";
@@ -276,7 +283,9 @@ export function registerAquariumCo2Control(register: any, { apiClient, logger }:
         if (bpm < b.errMin || bpm > b.errMax) errors.push({ code: "bubbles", level: 1, text: `Bubbles ${bpm.toFixed(0)}/min outside ${b.errMin}-${b.errMax} - adjust the CO2 regulator` });
         else if (bpm < b.warnMin || bpm > b.warnMax) warnings.push({ code: "bubbles", level: 1, text: `Bubbles ${bpm.toFixed(0)}/min outside ${b.warnMin}-${b.warnMax} - adjust the CO2 regulator` });
       }
-      if (!open && st.valveClosedSince !== null && now - st.valveClosedSince > (b.settleSeconds + 60) * 1000 && bpm > 3) {
+      // bubbles fade out slowly after closing (inertia): judge only after
+      // twice the settle time, and allow a few stragglers
+      if (!open && st.valveClosedSince !== null && now - st.valveClosedSince > (2 * b.settleSeconds + 60) * 1000 && bpm > 5) {
         errors.push({ code: "valve_leak", level: 1, text: `Bubbles ${bpm.toFixed(0)}/min with the valve closed - the CO2 valve leaks or sticks` });
       }
     }
@@ -290,7 +299,7 @@ export function registerAquariumCo2Control(register: any, { apiClient, logger }:
     }
 
     const worst = errors.length > 0 ? "error" : warnings.length > 0 ? "warning" : "ok";
-    await driveStatusLeds(apiClient, node, worst, leds);
+    await driveNodeSignaling(ctx, process.id, process.config, node, worst, leds);
     await apiClient.setMetrics(process.id, {
       mode: cfg.mode,
       effectiveMode: mode,

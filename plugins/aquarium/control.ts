@@ -38,7 +38,7 @@
  * /aquarium-processes/:id/state.
  */
 
-import { buildSnapshot, createTopologyCache, deviceByRole, NODE_TYPES, type Topology } from "./context.ts";
+import { buildSnapshot, createTopologyCache, deviceByRole, driveNodeSignaling, NODE_TYPES, type Topology } from "./context.ts";
 import { GAUGE_DEFS, gaugeSettings, moduleInstalled, sampleExtras, sampleValues, zoneOf } from "./gauges.ts";
 import { DEFAULT_EQUIPMENT } from "./model.ts";
 import { withControlDefaults } from "./controlConfig.ts";
@@ -175,11 +175,13 @@ const localDate = (now: number) => {
 // --- the process ---------------------------------------------------------
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- orchestrator types aren't importable from a plugin
-export function registerAquariumControl(register: any, { apiClient, logger }: any): void {
+export function registerAquariumControl(register: any, ctx: any): void {
+  const { apiClient, logger } = ctx;
   const topologies = createTopologyCache(apiClient);
   const states = new Map<number, { state: ControlState; savedAt: number; loaded: boolean }>();
   const written = new Map<number, { value: unknown; at: number }>();
   const flowLoopAt = new Map<number, number>();
+  const ledMemory = new Map<number, boolean>();
 
   async function load(processId: number) {
     let entry = states.get(processId);
@@ -193,6 +195,15 @@ export function registerAquariumControl(register: any, { apiClient, logger }: an
     }
     entry = { state, savedAt: Date.now(), loaded: true };
     states.set(processId, entry);
+    // A flow sweep can't survive a restart (its samples and timing are
+    // gone) - drop it; the panel shows no calibration running.
+    if (state.calibration) {
+      state.calibration = null;
+      state.pumpPower = null;
+      await apiClient.syncMessages(processId, "message", [
+        { code: `calibration_interrupted_${Date.now()}`, level: 1, text: "Flow calibration interrupted by a restart - start it again" },
+      ], "never");
+    }
     return entry;
   }
 
@@ -317,7 +328,13 @@ export function registerAquariumControl(register: any, { apiClient, logger }: an
     else if (!st.calibration) st.pumpPower = pumpPower;
     if (curve && flow !== null && !st.calibration) {
       const expected = curveAt(curve, pumpPower);
-      if (expected > 50) clogPercent = Math.max(0, Math.round((1 - flow / expected) * 1000) / 10);
+      if (expected > 50 && flow < 0.05 * expected && pumpPower > 20) {
+        // (almost) nothing moves at real power: not clogging - the pump
+        // failed or the loop is blocked/closed
+        errors.push({ code: "no_flow", level: 1, text: `No flow at ${Math.round(pumpPower)} % pump power - pump failed or the loop is blocked` });
+      } else if (expected > 50) {
+        clogPercent = Math.max(0, Math.round((1 - flow / expected) * 1000) / 10);
+      }
     }
     if (flow === null) errors.push({ code: "flow_sensor", level: 1, text: "Flow sensor failed - pump holds its power" });
     if (!curve) warnings.push({ code: "flow_uncalibrated", level: 1, text: `Flow not calibrated${inLine ? " for the optional filter" : ""} - run the flow calibration` });
@@ -478,6 +495,15 @@ export function registerAquariumControl(register: any, { apiClient, logger }: an
     await apiClient.syncMessages(process.id, "error", errors);
     await apiClient.syncMessages(process.id, "warning", warnings);
     if (messages.length > 0) await apiClient.syncMessages(process.id, "message", messages, "never");
+    // the node's buzzer: WEM cast to it by its message groups (R1)
+    await driveNodeSignaling(
+      ctx,
+      process.id,
+      process.config,
+      topology.nodes.find((n) => n.id === process.node_id),
+      errors.length > 0 ? "error" : warnings.length > 0 ? "warning" : "ok",
+      ledMemory,
+    );
 
     if (now - entry.savedAt >= SAVE_INTERVAL_MS || messages.length > 0) {
       entry.savedAt = now;

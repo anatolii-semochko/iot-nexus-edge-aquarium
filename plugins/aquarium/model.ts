@@ -180,6 +180,9 @@ export interface ModelState {
   // What of the people's records the model has already taken in: the
   // last manual test id, the last calibration time per probe.
   sync: { testId: number; calibrations: Record<string, string> };
+  // A probe taken out of the tank into a calibration solution (a
+  // calibration wizard step): it reads the solution's value + its drift.
+  probeInSolution: Record<string, number | null>;
 }
 
 const CO2_BACKGROUND = 2.5; // mg/L a degassed tank still holds (respiration, decay)
@@ -211,6 +214,7 @@ export function initialState(eq: Equipment, sim: SimParams): ModelState {
     bottleWater: Array.from({ length: FERTILIZER_CHANNELS }, () => false),
     drift: { ph: 0, ec: 0, no3: 0, nh4: 0, doSat: 0 },
     sync: { testId: 0, calibrations: {} },
+    probeInSolution: {},
   };
 }
 
@@ -480,6 +484,19 @@ export function readSensors(
     nitrate: r(Math.max(0, s.no3 + s.drift.no3 + 0.3 * noise()), 0.1),
     ammonium: r(Math.max(0, s.nh4 + s.drift.nh4 + 0.004 * noise()), 0.001),
   };
+  // probes in a calibration solution read it (+ drift + noise) instead of the tank
+  const inSolution = s.probeInSolution ?? {};
+  const solution: [string, string, number, number][] = [
+    ["ph", "ph", s.drift.ph, 0.01],
+    ["ec", "conductivity", s.drift.ec, 2],
+    ["no3", "nitrate", s.drift.no3, 0.3],
+    ["nh4", "ammonium", s.drift.nh4, 0.004],
+    ["do", "do-saturation", s.drift.doSat, 0.4],
+  ];
+  for (const [probe, role, drift, sd] of solution) {
+    const v = inSolution[probe];
+    if (typeof v === "number") out[role] = r(Math.max(0, v + drift + sd * noise()), sd >= 1 ? 1 : sd >= 0.1 ? 0.1 : 0.001);
+  }
   for (let i = 0; i < FERTILIZER_CHANNELS; i++) {
     const f = Math.max(0, Math.min(1, s.bottleMl[i] / eq.bottleMl));
     out[`bottle-${i + 1}-level`] = Math.round(300 + 3400 * Math.pow(f, 0.85) + 4 * noise());

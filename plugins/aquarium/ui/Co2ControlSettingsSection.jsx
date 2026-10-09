@@ -1,7 +1,7 @@
 import React, { useState } from 'react'
 import { CCol, CRow } from '@coreui/react'
 import { withCo2Defaults } from '../co2Config.ts'
-import { NumberField, SelectField, SwitchField, WindowsField } from './fields'
+import { NumberField, SelectField, SignalingField, SwitchField, WindowsField } from './fields'
 
 /**
  * Settings popup section of "aquarium-co2-control" (AGENTS_TO_DO.md
@@ -10,7 +10,7 @@ import { NumberField, SelectField, SwitchField, WindowsField } from './fields'
  * validated - an invalid pair is shown red and not staged.
  */
 
-const TABS = ['Control', 'Safety & Bubbles']
+const TABS = ['Control', 'Safety & Bubbles', 'Signaling']
 
 const MODES = [
   ['phDrop', 'pH drop from the morning baseline (recommended)'],
@@ -19,8 +19,8 @@ const MODES = [
   ['schedule', 'Schedule only (whole window)'],
 ]
 
-const Co2ControlSettingsSection = ({ process, extraConfigRef, activeSettingsTab }) => {
-  const [state, setState] = useState(() => withCo2Defaults(process.config ?? {}))
+const Co2ControlSettingsSection = ({ process, groups, extraConfigRef, activeSettingsTab }) => {
+  const [state, setState] = useState(() => ({ ...withCo2Defaults(process.config ?? {}), messageGroupIds: process.config?.messageGroupIds ?? [] }))
   const [drafts, setDrafts] = useState(() => ({
     ph: { ...state.ph },
     warn: { min: state.bubbles.warnMin, max: state.bubbles.warnMax },
@@ -128,6 +128,9 @@ const Co2ControlSettingsSection = ({ process, extraConfigRef, activeSettingsTab 
             <NumberField label="Valve lease" unit="s" min={10} value={state.leaseSeconds} onChange={(v) => stage({ ...state, leaseSeconds: v })} help="The node closes the valve by itself if the lease isn't renewed (lost orchestrator)." />
           </CCol>
         </CRow>
+      )}
+      {tab === 'signaling' && (
+        <SignalingField groups={groups} value={state.messageGroupIds} onChange={(v) => stage({ ...state, messageGroupIds: v })} />
       )}
     </>
   )

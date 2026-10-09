@@ -44,3 +44,57 @@ configured timeout - seconds, per node) the node goes fail-safe on its own:
 
 LED Alarm lights; the buzzer sounds only if enabled for the node (off by default).
 Back to normal automatically when the orchestrator is heard again.
+
+## Control (process `aquarium-control`)
+
+- **Heater** - thermostat between "on below" / "off above". Always off
+  on a failed water-temperature sensor. Optionally also off with no flow
+  or a low water level.
+- **Circulation pump** - stepless PWM. The target is a FLOW in L/h; the
+  process finds the power (feed-forward from the calibration curve, then
+  a slow correction). Warns when even 100 % can't reach the target.
+- **Aeration** - by schedule, or by dissolved O2 % (needs a Water
+  Quality module; a failed O2 sensor falls back to the schedule).
+  Below the emergency O2 level it always runs.
+- **Daily water change** - N % of the volume a day, in equal doses at
+  the configured times (1-24). Each dose = one valve window, sized 2x
+  the expected time. The fresh-water meter measures it, and the valve
+  closes when it is complete. The dose is refused or stopped on low
+  supply pressure, a meter that doesn't move, timeout, overflow, or low
+  level (optional). The meter moving with the valve closed = the valve
+  leaks.
+- **UV** - by schedule; lamp hours are counted, with a reminder at 5 %
+  life left.
+- **Water level** - two discrete detectors: overflow (drain blocked)
+  stops fresh water; low (leak) stops what the settings select (pump,
+  heater, dosing, water change, UV).
+
+## Procedures
+
+**Flow calibration** - after cleaning the biofilter:
+1. Panel: "Filter cleaned - calibrate".
+2. The pump stops until the flow reads ~0, then sweeps 0 -> 100 % over
+   1-5 min (default 3).
+3. The flow at every 1 % is stored: the 100 % reference that clogging
+   is measured against.
+
+**Optional filter** (e.g. a sand filter in series, normally bypassed):
+1. Turn the valve so the filter is in line.
+2. Panel: "<filter>: put in line".
+3. Calibrate again: a second curve, for this path.
+4. Turn it back and mark "back to bypass".
+Clogging always uses the curve of the current path.
+
+**Treatment** (biological bloom):
+1. Panel: "Start treatment" - the UV runs on the treatment schedule for
+   N days.
+2. Put the optional filter in line.
+3. When the treatment ends, a message reminds you to go back to bypass.
+
+**Fresh-water cartridge** - replace it, then panel: "Cartridge
+replaced" (the liters left restart from the capacity).
+
+**UV lamp** - replace it, then "Lamp replaced".
+
+**Fresh-water meter calibration** (pulses per liter) - firmware side,
+not built yet: fill a known volume and compare it with the meter.
