@@ -1,0 +1,83 @@
+# Planted Tank CO2 (aquarium-co2-control, seed key aquarium-co2-control-01) - EdgeX device-list entries for
+# migrations/022_seed_virtual_aquarium.sql (generated together - keep in
+# sync). All `backend: virtual` - no hardware yet.
+deviceList:
+  - name: "aquarium-co2-control-01-heartbeat"
+    profileName: "NexusEdge-Heartbeat"
+    description: "Node liveness counter"
+    labels: [ "sensor" ]
+    protocols:
+      backend: { mode: "virtual" }
+      virtual: { "initial.Heartbeat": 0 }
+
+  - name: "aquarium-co2-control-01-ph"
+    profileName: "NexusEdge-Ph"
+    description: "pH probe"
+    labels: [ "sensor" ]
+    protocols:
+      backend: { mode: "virtual" }
+      virtual: { "initial.PH": 7.4 }
+
+  - name: "aquarium-co2-control-01-ph-temperature"
+    profileName: "NexusEdge-Example-Temperature"
+    description: "pH probe's own temperature sensor (optional; else the aquarium's water temperature)"
+    labels: [ "sensor" ]
+    protocols:
+      backend: { mode: "virtual" }
+      virtual: { "initial.Temperature": 25.0 }
+
+  - name: "aquarium-co2-control-01-cylinder-pressure"
+    profileName: "NexusEdge-GaugePressure"
+    description: "CO2 storage pressure (cylinders, gas phase, 0-30 bar)"
+    labels: [ "sensor" ]
+    protocols:
+      backend: { mode: "virtual" }
+      virtual: { "initial.Pressure": 27.0 }
+
+  - name: "aquarium-co2-control-01-bubble-counter"
+    profileName: "NexusEdge-EventCounter"
+    description: "Optical bubble counter - cumulative bubbles"
+    labels: [ "sensor" ]
+    protocols:
+      backend: { mode: "virtual" }
+      virtual: { "initial.Count": 0 }
+
+  - name: "aquarium-co2-control-01-co2-valve"
+    profileName: "NexusEdge-TimedOutput"
+    description: "CO2 solenoid - held open by a lease the process renews"
+    labels: [ "actuator" ]
+    protocols:
+      backend: { mode: "virtual" }
+      virtual: { "initial.WindowMs": 0 }
+
+  - name: "aquarium-co2-control-01-led-ok"
+    profileName: "NexusEdge-Led"
+    description: "LED OK (green)"
+    labels: [ "actuator" ]
+    protocols:
+      backend: { mode: "virtual" }
+      virtual: { "initial.Led": false }
+
+  - name: "aquarium-co2-control-01-led-warning"
+    profileName: "NexusEdge-Led"
+    description: "LED Warning (yellow)"
+    labels: [ "actuator" ]
+    protocols:
+      backend: { mode: "virtual" }
+      virtual: { "initial.Led": false }
+
+  - name: "aquarium-co2-control-01-led-alarm"
+    profileName: "NexusEdge-Led"
+    description: "LED Alarm (red)"
+    labels: [ "actuator" ]
+    protocols:
+      backend: { mode: "virtual" }
+      virtual: { "initial.Led": false }
+
+  - name: "aquarium-co2-control-01-buzzer"
+    profileName: "NexusEdge-ActiveBuzzer"
+    description: "Alarm buzzer"
+    labels: [ "actuator" ]
+    protocols:
+      backend: { mode: "virtual" }
+      virtual: { "initial.Buzzer": false }

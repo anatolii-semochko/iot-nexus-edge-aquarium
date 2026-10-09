@@ -1,0 +1,5 @@
+{
+  "id": "node-aquarium-co2-control",
+  "name": "CO2 Control",
+  "description": "Optional module - pH-driven CO2 injection: pH probe, CO2 storage pressure, bubble counter, CO2 valve."
+}

@@ -380,7 +380,7 @@ const ControlTab = ({ process }) => {
   // same tab's own live AUTO output for that same selection today.
   const isTestingActive = isSameTestTarget(liveTest, 'profile', { profileType: activeType, profileId: activeId })
   const testActiveProfile = () =>
-    startAquariumTest({ kind: 'profile', profileType: activeType, profileId: activeId, durationMs: testDurationSec * 1000 })
+    startAquariumTest(process.id, { kind: 'profile', profileType: activeType, profileId: activeId, durationMs: testDurationSec * 1000 })
   // Accelerated-Test position along the SAME 0-1440 axis the real
   // `nowMinute` marker below already uses - see aquariumTest.js's own
   // `useTestVirtualMinute` header comment for why this needs no new
@@ -405,7 +405,7 @@ const ControlTab = ({ process }) => {
   // tick to tick, unlike `metrics` above (which does, over the live
   // WS `process` domain).
   const [dmctw, setDmctw] = useState(null)
-  const reloadDmctw = () => request('/dmctw').then(setDmctw).catch(() => setDmctw(null))
+  const reloadDmctw = () => request(`/dmctw?processId=${process.id}`).then(setDmctw).catch(() => setDmctw(null))
   // Also refetched when the SERVER's date rolls over (live metrics'
   // `serverDate`) - `/dmctw` resolves "today" on the server, so a panel
   // left open past midnight would otherwise keep yesterday's day plan.
@@ -643,7 +643,7 @@ const ControlTab = ({ process }) => {
               active={isTestingActive}
               disabled={activeId === null}
               onStart={testActiveProfile}
-              onStop={stopAquariumTest}
+              onStop={() => stopAquariumTest(process.id)}
             />
           </CInputGroup>
         </div>

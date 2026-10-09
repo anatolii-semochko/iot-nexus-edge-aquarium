@@ -1176,10 +1176,22 @@ export default async function (
   // already parameterized on these, only this route hardcoded reading
   // them from config.
   app.get<{
-    Querystring: { profileType?: ProfileType; profileId?: string; whDay?: string; spectrumOverrideId?: string };
+    Querystring: {
+      processId?: string;
+      profileType?: ProfileType;
+      profileId?: string;
+      whDay?: string;
+      spectrumOverrideId?: string;
+    };
   }>(
     "/dmctw",
     async (request, reply) => {
+    // Addressed by process id, never "the one aquarium-light-control
+    // process" - several light nodes (one per aquarium of a fleet) each
+    // have their own process with their own channels and active profile.
+    if (request.query.processId === undefined) {
+      return reply.code(400).send({ error: "processId is required" });
+    }
     const processResult = await pool.query<{
       config: {
         mainChannels?: { enabled?: boolean; isPlant?: boolean; maxPowerWatts?: number }[];
@@ -1187,10 +1199,10 @@ export default async function (
         activeProfileId?: number;
         whDay?: number;
       };
-    }>("SELECT config FROM processes WHERE kind = 'aquarium-light-control' LIMIT 1");
+    }>("SELECT config FROM processes WHERE id = $1 AND kind = 'aquarium-light-control'", [request.query.processId]);
     const config = processResult.rows[0]?.config;
     if (!config) {
-      return reply.code(409).send({ error: "aquarium-light-control process is not configured yet" });
+      return reply.code(404).send({ error: "aquarium-light-control process not found" });
     }
 
     const activeProfileType = request.query.profileType ?? config.activeProfileType;
@@ -1284,6 +1296,7 @@ export default async function (
   // nearly invisible in the UI.
   app.post<{
     Body: {
+      processId: number;
       kind: "template" | "liveSpectrum" | "profile";
       templateId?: number;
       channelSpectrum?: number[];
@@ -1294,20 +1307,32 @@ export default async function (
       durationMs: number;
     };
   }>("/aquarium-light-control/test/start", async (request, reply) => {
-    const testRequest = { id: Date.now(), action: "start" as const, ...request.body };
-    await pool.query("UPDATE processes SET config = config || $1::jsonb WHERE kind = 'aquarium-light-control'", [
-      JSON.stringify({ testRequest }),
-    ]);
+    const { processId, ...payload } = request.body;
+    const testRequest = { id: Date.now(), action: "start" as const, ...payload };
+    if (!(await writeTestRequest(pool, processId, testRequest))) {
+      return reply.code(404).send({ error: "aquarium-light-control process not found" });
+    }
     setTimeout(() => triggerUrgentBroadcast("aquarium-test-start"), 1200);
     return reply.code(204).send();
   });
 
-  app.post("/aquarium-light-control/test/stop", async (_request, reply) => {
+  app.post<{ Body: { processId: number } }>("/aquarium-light-control/test/stop", async (request, reply) => {
     const testRequest = { id: Date.now(), action: "stop" as const };
-    await pool.query("UPDATE processes SET config = config || $1::jsonb WHERE kind = 'aquarium-light-control'", [
-      JSON.stringify({ testRequest }),
-    ]);
+    if (!(await writeTestRequest(pool, request.body?.processId, testRequest))) {
+      return reply.code(404).send({ error: "aquarium-light-control process not found" });
+    }
     setTimeout(() => triggerUrgentBroadcast("aquarium-test-stop"), 1200);
     return reply.code(204).send();
   });
+}
+
+// Test/Stop target one light process by id (a fleet has one per light
+// node) - false when no aquarium-light-control process has that id.
+async function writeTestRequest(pool: Pool, processId: number | undefined, testRequest: object): Promise<boolean> {
+  if (processId === undefined) return false;
+  const result = await pool.query(
+    "UPDATE processes SET config = config || $1::jsonb WHERE id = $2 AND kind = 'aquarium-light-control'",
+    [JSON.stringify({ testRequest }), processId],
+  );
+  return (result.rowCount ?? 0) > 0;
 }

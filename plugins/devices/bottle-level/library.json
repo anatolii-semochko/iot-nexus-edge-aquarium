@@ -1,0 +1,5 @@
+{
+  "id": "device-bottle-level",
+  "name": "Bottle level (raw)",
+  "description": "Raw reading of a liquid-level sensor in a bottle (0-4095) - converted to milliliters by a calibration."
+}

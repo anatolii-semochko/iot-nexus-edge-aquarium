@@ -1,0 +1,19 @@
+apiVersion: "v2"
+name: "NexusEdge-PumpCurrent"
+manufacturer: "NexusEdge"
+model: "pump-current"
+labels:
+  - "sensor"
+description: "Supply current of a small pump, mA - shows that the pump really runs"
+
+deviceResources:
+  - name: "Current"
+    isHidden: false
+    description: "Supply current of a small pump, mA - shows that the pump really runs"
+    properties:
+      valueType: "Float32"
+      readWrite: "RW"
+      units: "mA"
+      defaultValue: "0"
+
+deviceCommands: []

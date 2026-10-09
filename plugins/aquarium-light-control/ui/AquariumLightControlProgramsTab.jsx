@@ -655,7 +655,7 @@ const AquariumLightControlProgramsTab = ({ process }) => {
   // spectrumOverrideId needed here, `/dmctw`'s own "spectrum" kind
   // resolution already does the right thing.
   const testProgram = (id) =>
-    startAquariumTest({
+    startAquariumTest(process.id, {
       kind: 'profile',
       profileType: 'dailyProfile',
       profileId: id,
@@ -884,14 +884,14 @@ const AquariumLightControlProgramsTab = ({ process }) => {
                 active={isTestingThis}
                 disabled={id === 'new'}
                 onStart={() =>
-                  startAquariumTest({
+                  startAquariumTest(process.id, {
                     kind: 'profile',
                     profileType: 'dailyProfile',
                     profileId: id,
                     durationMs: testDurationSec * 1000,
                   })
                 }
-                onStop={stopAquariumTest}
+                onStop={() => stopAquariumTest(process.id)}
                 label={draft.name || 'Test'}
               />
             </div>
@@ -1147,7 +1147,7 @@ const AquariumLightControlProgramsTab = ({ process }) => {
                     <AquariumTestStopButton
                       active={isSameTestTarget(liveTest, 'profile', { profileType: 'dailyProfile', profileId: p.id })}
                       onStart={() => testProgram(p.id)}
-                      onStop={stopAquariumTest}
+                      onStop={() => stopAquariumTest(process.id)}
                       label={p.name}
                     />
                     <ExpandToggleButton expanded={isExpanded(p.id)} onClick={() => toggleRow(p)} />

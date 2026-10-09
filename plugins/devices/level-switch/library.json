@@ -1,0 +1,5 @@
+{
+  "id": "device-level-switch",
+  "name": "Level switch",
+  "description": "Discrete water-level detector - true when water is present at the sensor."
+}

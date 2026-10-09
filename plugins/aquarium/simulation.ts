@@ -1,0 +1,316 @@
+/**
+ * "aquarium-simulation" process kind (AGENTS_TO_DO.md 2026-10-09) - one
+ * per aquarium (`node_id` = its Aquarium Control node). Plays the
+ * physical aquarium and the firmware of its virtual nodes:
+ *
+ * 1. reads every actuator of the aquarium (relays, pump power, timed
+ *    outputs - their windows are tracked like the firmware would) and
+ *    the attached light's measured power;
+ * 2. advances the physics model (model.ts) by the real elapsed time;
+ * 3. writes each sensor of every SIMULATED node of the aquarium
+ *    (`PUT /devices/:id/simulate-auto`), only when the value changed -
+ *    analog values every `publishIntervalSeconds`, switches at once.
+ *    Physical nodes are never written: their sensors are real.
+ *
+ * Runs while its ON/OFF switch is on and at least one node of the
+ * aquarium is simulated. The model state is saved through this plugin's
+ * own API (aquarium_process_state) every SAVE_INTERVAL_MS, so a
+ * restart doesn't refill the CO2 storage or unclog the filter; a gap
+ * (orchestrator down) is fast-forwarded with the last known actuators,
+ * capped at MAX_CATCH_UP_S.
+ *
+ * Config (`process.config`): `params` (partial SimParams), `faults`
+ * (model.ts Faults - the Simulation tab's fault injection),
+ * `actionRequest` {id, action, channel?} - one-shot "physical" acts
+ * done by a person in the real world (clean the filter, refill a
+ * bottle, swap the CO2 cylinders...), same monotonic-id command pattern
+ * as the light's testRequest. `publishIntervalSeconds` (default 5).
+ */
+
+import {
+  DEFAULT_BIOLOGY,
+  DEFAULT_EQUIPMENT,
+  DEFAULT_SIM_PARAMS,
+  FERTILIZER_CHANNELS,
+  co2FullKg,
+  derive,
+  initialState,
+  readSensors,
+  stepModel,
+  type Biology,
+  type Equipment,
+  type Faults,
+  type Inputs,
+  type ModelState,
+  type SimParams,
+} from "./model.ts";
+import { createTopologyCache, createWindowTracker, deviceByRole, NODE_TYPES, type Topology } from "./context.ts";
+
+const SAVE_INTERVAL_MS = 30_000;
+const LIGHT_READ_INTERVAL_MS = 5_000;
+const MAX_CATCH_UP_S = 24 * 3600;
+const DEFAULT_PUBLISH_INTERVAL_S = 5;
+
+// Switch-like sensor roles are written as soon as they change.
+const IMMEDIATE_ROLES = new Set(["level-high", "level-low", "bubble-counter"]);
+
+interface Runtime {
+  state: ModelState;
+  t: number; // ms epoch the state is valid for
+  lastSavedAt: number;
+  lastPublishedAt: number;
+  lastActionId: number | null;
+  written: Map<number, number | boolean>; // deviceId -> last written value
+  lightWatts: number;
+  lightReadAt: number;
+}
+
+// eslint-disable-next-line @typescript-eslint/no-explicit-any -- orchestrator types aren't importable from a plugin (see aquarium-light-control/process.ts header)
+export function registerAquariumSimulation(register: any, { apiClient, logger }: any): void {
+  const topologies = createTopologyCache(apiClient);
+  const windows = createWindowTracker();
+  const runtimes = new Map<number, Runtime>();
+  const gaussian = () => {
+    // Box-Muller, N(0,1)
+    const u = 1 - Math.random();
+    const v = Math.random();
+    return Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * v);
+  };
+
+  register("aquarium-simulation", async (process: any) => {
+    if (process.status !== "on" || process.node_id == null) return;
+    const topology = await topologies.get(process.node_id);
+    const now = Date.now();
+    if (!topology.nodes.some((n) => n.simulated)) {
+      // Everything physical - nothing to play. Restart the clock so a
+      // later switch back to simulated doesn't integrate the gap.
+      const rt = runtimes.get(process.id);
+      if (rt) rt.t = now;
+      return;
+    }
+
+    const control = topology.controlProcess?.config ?? {};
+    const eq: Equipment = { ...DEFAULT_EQUIPMENT, ...(control.equipment ?? {}) };
+    const bio: Biology = { ...DEFAULT_BIOLOGY, ...nonEmpty(control.biology) };
+    const sim: SimParams = { ...DEFAULT_SIM_PARAMS, ...(process.config?.params ?? {}) };
+    const faults: Faults = process.config?.faults ?? {};
+
+    let rt = runtimes.get(process.id);
+    if (!rt) {
+      rt = await loadRuntime(process.id, eq, sim, now);
+      runtimes.set(process.id, rt);
+    }
+
+    applyAction(rt, process.config?.actionRequest, eq);
+
+    const inputs = await readInputs(topology, rt, control, now);
+    const dt = Math.min(MAX_CATCH_UP_S, Math.max(0, (now - rt.t) / 1000));
+    stepModel(rt.state, dt, inputs, eq, bio, sim, faults);
+    rt.t = now;
+
+    const errors: { code: string; level: number; text: string }[] = [];
+    const publishEvery = (process.config?.publishIntervalSeconds ?? DEFAULT_PUBLISH_INTERVAL_S) * 1000;
+    const analogDue = now - rt.lastPublishedAt >= publishEvery;
+    const readings = readSensors(rt.state, inputs, eq, bio, sim, faults, gaussian);
+    const writes: Promise<unknown>[] = [];
+    for (const node of topology.nodes) {
+      if (!node.simulated) continue;
+      for (const [role, device] of node.devices) {
+        if (!device.readOnly || !(role in readings)) continue;
+        if (!analogDue && !IMMEDIATE_ROLES.has(role)) continue;
+        const value = readings[role];
+        if (rt.written.get(device.id) === value) continue;
+        rt.written.set(device.id, value);
+        writes.push(
+          apiClient.simulateDevice(device.id, value).catch((err: Error) => {
+            rt!.written.delete(device.id);
+            errors.push({ code: `write_${role}`, level: 1, text: `${node.name}: ${role}: ${err.message}` });
+          }),
+        );
+      }
+    }
+    await Promise.all(writes);
+
+    if (analogDue) {
+      rt.lastPublishedAt = now;
+      const d = derive(rt.state, inputs, eq, bio, sim, faults);
+      await apiClient.setMetrics(process.id, {
+        model: snapshot(rt.state, d, eq),
+        biologyDefaults: isEmpty(control.biology),
+        faults,
+        inputs,
+      } as any);
+    }
+    if (now - rt.lastSavedAt >= SAVE_INTERVAL_MS) {
+      rt.lastSavedAt = now;
+      await apiClient
+        .request(`/aquarium-processes/${process.id}/state`, {
+          method: "PUT",
+          body: JSON.stringify({ state: rt.state, t: rt.t }),
+        })
+        .catch((err: Error) => logger.warn({ processId: process.id, err }, "failed to save aquarium model state"));
+    }
+
+    await apiClient.setCritical(process.id, errors.length > 0);
+    await apiClient.syncMessages(process.id, "error", errors);
+  });
+
+  async function loadRuntime(processId: number, eq: Equipment, sim: SimParams, now: number): Promise<Runtime> {
+    let state: ModelState | null = null;
+    let t = now;
+    try {
+      const saved = await apiClient.request(`/aquarium-processes/${processId}/state`);
+      if (saved?.state) {
+        state = { ...initialState(eq, sim), ...saved.state };
+        t = Number(saved.t) || now;
+      }
+    } catch {
+      // 404 = never saved - a fresh aquarium
+    }
+    return {
+      state: state ?? initialState(eq, sim),
+      t,
+      lastSavedAt: now,
+      lastPublishedAt: 0,
+      lastActionId: null,
+      written: new Map(),
+      lightWatts: 0,
+      lightReadAt: 0,
+    };
+  }
+
+  function applyAction(rt: Runtime, request: any, eq: Equipment): void {
+    if (!request || request.id === undefined || request.id === rt.lastActionId) return;
+    const first = rt.lastActionId === null;
+    rt.lastActionId = request.id;
+    // A request already handled before a restart must not run again - only
+    // act on one that is newer than the saved state.
+    if (first && request.id <= rt.t) return;
+    const s = rt.state;
+    switch (request.action) {
+      case "cleanFilter":
+        s.clog = 0.02;
+        break;
+      case "refillCo2":
+        s.co2GasKg = co2FullKg(eq);
+        break;
+      case "refillBottle":
+        for (let i = 0; i < FERTILIZER_CHANNELS; i++) {
+          if (request.channel === undefined || request.channel === i + 1) s.bottleMl[i] = eq.bottleMl;
+        }
+        break;
+      case "triggerBloom":
+        s.bloom = 1;
+        break;
+      case "fishDeath":
+        s.nh4 += 0.5;
+        break;
+      case "calibrateProbe":
+        if (request.probe && request.probe in s.drift) (s.drift as any)[request.probe] = 0;
+        break;
+      case "reset":
+        Object.assign(s, initialState(eq, DEFAULT_SIM_PARAMS));
+        break;
+    }
+  }
+
+  async function readInputs(topology: Topology, rt: Runtime, control: any, now: number): Promise<Inputs> {
+    const value = async (role: string): Promise<unknown> => {
+      const device = deviceByRole(topology, role);
+      if (!device) return undefined;
+      try {
+        return (await apiClient.getDevice(device.id)).value;
+      } catch {
+        return undefined;
+      }
+    };
+    const windowOpen = async (role: string): Promise<boolean> => {
+      const device = deviceByRole(topology, role);
+      const v = Number(await value(role));
+      return device !== undefined && Number.isFinite(v) && windows.observe(device.id, v, now);
+    };
+    const [heater, aeration, uv, pump, fresh, co2, ...dosing] = await Promise.all([
+      value("heater"),
+      value("aeration"),
+      value("uv"),
+      value("circulation-pump"),
+      windowOpen("fresh-water-valve"),
+      windowOpen("co2-valve"),
+      ...Array.from({ length: FERTILIZER_CHANNELS }, (_, i) => windowOpen(`pump-${i + 1}`)),
+    ]);
+
+    if (now - rt.lightReadAt >= LIGHT_READ_INTERVAL_MS) {
+      rt.lightReadAt = now;
+      rt.lightWatts = await lightWatts(topology, control, now);
+    }
+
+    const date = new Date(now);
+    return {
+      heaterOn: heater === true,
+      aerationOn: aeration === true,
+      uvOn: uv === true,
+      pumpPowerCmd: Number(pump) || 0,
+      freshValveOpen: fresh as boolean,
+      co2ValveOpen: co2 as boolean,
+      dosingRunning: dosing as boolean[],
+      lightWatts: rt.lightWatts,
+      optionalFilterIn: Boolean(control.optionalFilter?.inLine),
+      hourOfDay: date.getHours() + date.getMinutes() / 60 + date.getSeconds() / 3600,
+    };
+  }
+
+  // The attached light's measured power, or - no light attached (M3) - the
+  // simulator's own day/night schedule (`params.dayNight`).
+  async function lightWatts(topology: Topology, control: any, now: number): Promise<number> {
+    const channels: any[] = topology.lightProcess?.config?.mainChannels ?? [];
+    if (topology.byType.has(NODE_TYPES.light) && channels.length > 0) {
+      const watts = await Promise.all(
+        channels
+          .filter((c) => c?.actualDeviceId !== undefined && c?.enabled !== false)
+          .map((c) =>
+            apiClient
+              .getDevice(c.actualDeviceId)
+              .then((d: any) => Number(d.value) || 0)
+              .catch(() => 0),
+          ),
+      );
+      return watts.reduce((a, b) => a + b, 0);
+    }
+    const schedule = control.lightSchedule ?? { on: "10:00", off: "20:00", watts: 100 };
+    const minute = new Date(now).getHours() * 60 + new Date(now).getMinutes();
+    const toMin = (hhmm: string) => Number(hhmm.slice(0, 2)) * 60 + Number(hhmm.slice(3, 5));
+    const on = toMin(schedule.on);
+    const off = toMin(schedule.off);
+    return minute >= on && minute < off ? schedule.watts : 0;
+  }
+}
+
+function snapshot(s: ModelState, d: ReturnType<typeof derive>, eq: Equipment) {
+  const round = (v: number, n = 2) => Math.round(v * 10 ** n) / 10 ** n;
+  return {
+    waterTemp: round(s.waterTemp),
+    roomTemp: round(d.roomTemp),
+    o2: round(s.o2),
+    o2Sat: round(d.o2Sat, 1),
+    co2: round(s.co2, 1),
+    ph: round(d.ph),
+    kh: s.kh,
+    ec: round(s.ec, 0),
+    no3: round(s.no3, 1),
+    nh4: round(s.nh4, 3),
+    bloom: round(s.bloom),
+    flowLph: round(d.flowLph, 0),
+    clogPercent: round(s.clog * 100, 1),
+    levelExcessL: round(s.levelExcessL, 1),
+    freshTotalL: round(s.freshTotalL, 1),
+    co2Bar: round(d.co2Bar),
+    co2Percent: round((s.co2GasKg / co2FullKg(eq)) * 100, 1),
+    bubbleRate: round(s.bubbleRate, 0),
+    bottleMl: s.bottleMl.map((v) => round(v, 0)),
+    photosynthesis: round(d.photosynthesis, 3),
+  };
+}
+
+const isEmpty = (o: unknown) => !o || Object.values(o as object).every((v) => v === null || v === undefined || v === "");
+const nonEmpty = (o: any) =>
+  Object.fromEntries(Object.entries(o ?? {}).filter(([, v]) => v !== null && v !== undefined && v !== ""));

@@ -1,0 +1,5 @@
+{
+  "id": "node-aquarium-nutrient-dosing",
+  "name": "Nutrient Dosing",
+  "description": "Optional module - 5 fertilizer channels: bottle level sensor, peristaltic pump, pump current per channel."
+}

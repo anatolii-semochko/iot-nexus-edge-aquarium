@@ -271,7 +271,7 @@ const AquariumLightControlPowerCurvesTab = ({ process }) => {
   // ("Для Day Curves використовуємо Default Spectrum Profile") -
   // no per-row selector, that's what the editor's own Test row is for.
   const testCurve = (id, spectrumOverrideId) =>
-    startAquariumTest({
+    startAquariumTest(process.id, {
       kind: 'profile',
       profileType: 'dailyCurve',
       profileId: id,
@@ -375,7 +375,7 @@ const AquariumLightControlPowerCurvesTab = ({ process }) => {
             active={isTestingThis}
             disabled={id === 'new' || testSpectrumId === undefined}
             onStart={() =>
-              startAquariumTest({
+              startAquariumTest(process.id, {
                 kind: 'profile',
                 profileType: 'dailyCurve',
                 profileId: id,
@@ -383,7 +383,7 @@ const AquariumLightControlPowerCurvesTab = ({ process }) => {
                 durationMs: testDurationSec * 1000,
               })
             }
-            onStop={stopAquariumTest}
+            onStop={() => stopAquariumTest(process.id)}
             label={draft.name || 'Test'}
           />
         </div>
@@ -532,7 +532,7 @@ const AquariumLightControlPowerCurvesTab = ({ process }) => {
                       active={isSameTestTarget(liveTest, 'profile', { profileType: 'dailyCurve', profileId: c.id })}
                       disabled={defaultTemplate === undefined}
                       onStart={() => testCurve(c.id, defaultTemplate?.id)}
-                      onStop={stopAquariumTest}
+                      onStop={() => stopAquariumTest(process.id)}
                       label={c.name}
                     />
                     <ExpandToggleButton expanded={isExpanded(c.id)} onClick={() => toggleRow(c)} />

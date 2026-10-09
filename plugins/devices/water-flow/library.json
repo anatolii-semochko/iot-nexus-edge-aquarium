@@ -1,0 +1,5 @@
+{
+  "id": "device-water-flow",
+  "name": "Water flow",
+  "description": "Water flow rate in a pipe, L/h - read-only sensor."
+}

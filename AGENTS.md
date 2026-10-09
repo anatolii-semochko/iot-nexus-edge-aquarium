@@ -45,88 +45,79 @@ development direction — it records the target physical topology and device
 list below so implementation can be scoped against it later. The list will
 be refined as hardware design progresses.
 
-## 2. Physical topology (target)
+## 2. Product, modules and fleet (2026-10-09)
 
-The physical system is split across two nodes (STM32-based, physically
-separated):
+Decisions from the AGENTS_TO_DO.md planning rounds (2026-10-07..09).
+They supersede the earlier two-node "Aquarium node / Service node" target
+(still in git history).
 
-1. **Aquarium node** — inside the aquarium's cabinet/stand.
-2. **Service node** — remote from the aquarium. Connected to it by three
-   pipes (water outflow to service, water return to aquarium, drain to
-   sewage) plus a CAN bus.
+**Goals.**
+1. The software must be as complete as possible, so the physical build
+   later is fast. Only the light node (+ its panel) is built physically
+   now. Every other node is virtual: simulation processes feed its
+   sensors, and control processes run continuously with settings, logs
+   and history. Going physical later is the per-node simulated/physical
+   switch (core section 48), with no code change.
+2. A portfolio piece (Industrial IoT Engineer) for aquarium-equipment
+   makers and IT+IoT companies. The public site, documentation with
+   images and the demo stand go on nexus-edge.tech (nexus-edge.xyz and
+   .fun are reserves). That is a separate, later step.
 
-Water is drawn from the aquarium via the outflow line, runs through the
-inter-node plumbing to the Service node, where water parameters are
-measured, filtration happens, fresh water is topped up (on command), heating
-is applied, fertilizer is injected, and CO2 is dosed — then the water
-returns to the aquarium via the return line. Excess water displaced by the
-fresh-water top-up is drained to sewage automatically.
+**Repositories.** nexus-edge is public (open). nexus-edge-aquarium is
+private, a closed product kept as a bargaining asset. Licenses are
+decided together with the site.
 
-## 3. Target device list — Aquarium node
+**Modules.** The product is sold and upgraded in modules. Every module
+has a version; later versions may support other device models and sets.
+Compatibility of all blocks and sensors has to be checked everywhere.
 
-Not yet built; this is the target scope for the physical device inventory.
+| Module | Node | Role |
+|---|---|---|
+| Aquarium Control | base, required | heating, circulation pump (smooth PWM, flow loop), aeration (schedule), daily water change, UV, water level, room temperature, optional filter |
+| CO2 Control | optional, needs base | pH (+ its temperature), cylinder pressure, bubble counter, CO2 valve |
+| Water Quality | optional, needs base | DO (%), EC (µS/cm), NO3, NH4 - each an optional device |
+| Nutrient Dosing | optional, needs base | 5 channels: bottle level sensors, peristaltic pumps |
+| Light Control | autonomous, may attach to a base | main light + panel (built physically) |
+| Service Panel | later | not designed yet |
 
-**Sensors:**
-- Led Grow 1 — power consumption
-- Led Grow 2 — power consumption
-- Led White Warm — power consumption
-- Led White Cold — power consumption
-- Led Red — power consumption
-- Led Green — power consumption
-- Led Blue — power consumption
-- Water Surface Level (water pressure sensor)
-- Button "Light On/Off/Auto"
-- Button "Service Mode"
-- Camera — forms a high-quality panoramic image of the aquarium, for
-  AI-based analysis of plant and livestock condition
+All of them are STM32F103 + CAN on one bus. A sensor on RS-485 (the flow
+meter) is polled by its node over Modbus RTU and reported over CAN. The
+AI camera and AI control are a separate later step. Firmware for the
+virtual nodes is not written now; hardware will change before it is
+built.
 
-**Actuators:**
-- Led Grow 1 — current control
-- Led Grow 2 — current control
-- Led White Warm — current control
-- Led White Cold — current control
-- Led Red — current control
-- Led Green — current control
-- Led Blue — current control
-- Led Design Red — current control
-- Led Design Green — current control
-- Led Design Blue — current control
-- Active Buzzer
-- Display Panel
+**Fleet.** One Pi (orchestrator) serves a park of equipment: e.g. a
+building with several aquariums of different configurations on one bus.
+- Each aquarium = one Aquarium Control node; the aquarium's name is that
+  node's name.
+- Optional nodes are attached to it by id (`nodes.parent_id`, core
+  section 87; each node type lists its allowed parents in `node.yaml`
+  `parents:`). A Light Control node may stay unattached.
+- Each Aquarium Control has its own control process, and its own
+  simulation process while virtual. The dashboard works per aquarium.
+- Absent modules show on the aquarium scene and in the gauges as
+  "unavailable" placeholders: nothing is re-laid out, and the placeholder
+  also advertises the upgrade.
+- Options that need a missing module are unavailable in that aquarium's
+  settings. Examples: "dose before photosynthesis" or "CO2 only in the
+  light period" without a light (a simple day/night schedule is used
+  instead); "aeration by O2" without Water Quality.
 
-## 4. Target device list — Service node
+**No name-based coupling** (core section 87): runtime code addresses
+nodes, devices and processes by id, never by display name or "first row
+of kind X". New instances' EdgeX device names carry the instance seed
+key (`<seed_key>-<device>`).
 
-Not yet built; this is the target scope for the physical device inventory.
+Detailed requirements for each module (control modes, protections,
+calibration procedures, fail-safe, simulation model) live in that
+module's own section, written as it is built.
 
-**Sensors:**
-- Water flow rate in the main circulation line
-- Water temperature
-- Dissolved oxygen
-- pH
-- Fresh-water supply pressure (presence of supply)
-- Fresh-water supply flow rate
-- CO2 pressure (post-regulator — supply control)
-- CO2 pressure (pre-regulator — reserve/stock control)
-- Button "Service Mode"
+## 3. Implemented so far
 
-**Actuators:**
-- Fresh-water supply valve
-- CO2 supply valve
-- Heater relay
-- Liquid fertilizer dosing relay, channel 1
-- Liquid fertilizer dosing relay, channel 2
-- Liquid fertilizer dosing relay, channel 3
-- Liquid fertilizer dosing relay, channel 4
-- Liquid fertilizer dosing relay, channel 5
-- UV sterilizer relay
-- Active Buzzer
-- Display Panel
+(History below is chronological. The earlier "sections 3/4" target
+device lists it mentions were replaced by section 2's module table.)
 
-## 5. Implemented so far
-
-Everything in sections 3/4 above is still target-only vision - nothing
-built yet. One piece of infrastructure IS real, though, and orthogonal
-to the aquarium domain itself:
+One piece of infrastructure, orthogonal to the aquarium domain itself:
 
 **Control Node** (2026-08-09, AGENTS_TO_DO.md "НОДА КОНТРОЛЮ") - a
 Raspberry Pi watchdog board (STM32F103C8T6 + MCP2551, on this
@@ -6194,3 +6185,117 @@ analog; `AQUARIUM_ID = 'aquarium'` until there is a real aquarium id).
   Clogging analog + graph (1y); water filter - analog days + supply
   pressure, digital liters/days/pressure, graph liters (1y); circulation
   pump - flow + speed level in all three modes (2d).
+
+## Fleet readiness pass (2026-10-09)
+
+Stage 1 of the virtual-aquarium development (AGENTS_TO_DO.md
+2026-10-09): an audit for name-based / singleton coupling before new
+modules multiply it (rule: core section 87).
+
+Fixed:
+- Light `/dmctw` and `/aquarium-light-control/test/{start,stop}` read
+  "the one aquarium-light-control process" (`WHERE kind = ... LIMIT 1`).
+  With two lights, every light process would have computed its output
+  from the first one's channels and active profile, and Test would have
+  written into an arbitrary process. Now `/dmctw?processId=` is required
+  (400 without it), and test start/stop take `processId` in the body
+  (404 for an unknown id). `process.ts` passes its own id; the UI passes
+  `process.id` (`startAquariumTest(processId, payload)`,
+  `stopAquariumTest(processId)`).
+- `mpt.ts getMainChannels` - the profile catalog's stored metrics (Wh,
+  max W) need a light's channel limits. They are now computed against a
+  deterministic reference light (oldest process, `ORDER BY id`), not
+  whichever row came first.
+
+Open, by decision or by stage:
+- The profile catalog (templates, curves, programs, week/month/year) is
+  one library shared by all lights. Live output is per process. If lights
+  with different channel sets ever share one fleet, the catalog needs a
+  per-light-model scope.
+- Dashboard: `AQUARIUM_ID = 'aquarium'` placeholder (cookie keys) and
+  `MainLightTab` taking the first light process. Both become
+  per-aquarium (the Aquarium Control node id; the light attached to it)
+  when the dashboard moves to real data.
+- Existing seeds (light, control, weather nodes) use instance-less EdgeX
+  device names (`aquarium-light-main-0-target`). They stay as-is (single
+  instances, renaming would orphan EdgeX history); new nodes use
+  `<seed_key>-<device>`.
+- CAN arbitration ids are per profile, not per node instance (core
+  section 87). This must be solved before a second physical node of one
+  type goes on the same bus.
+
+## Virtual aquarium - nodes, devices, simulation (2026-10-09)
+
+Stage 2 of the virtual-aquarium development (section 2 has the product
+plan). Everything is virtual except the light.
+
+**Nodes and devices** (`plugins/nodes/*`, `plugins/devices/*`, seed
+`migrations/022_seed_virtual_aquarium.sql`, EdgeX lists
+`extra-res/devices/aquarium-*-devices.yaml` - generated together, keep
+them in sync):
+- "Planted Tank" = node `aquarium-control-01` (14 devices). Modules
+  attached by `parent_id`: "Planted Tank CO2" (10), "Planted Tank Water
+  Quality" (10), "Planted Tank Dosing" (20); the existing light is
+  attached too.
+- Each node type's `node.yaml` lists `parents:` and its device `devices:`
+  roles. Each device row carries `capabilities.role`, and processes find
+  devices by role.
+- New device types:
+  - aquarium-private: water-flow, pump-power, level-switch,
+    volume-counter, gauge-pressure, ph, do-saturation,
+    do-concentration, conductivity, nitrate, ammonium, bottle-level
+    (raw, calibrated to ml by the process), pump-current;
+  - core: `relay` (now with its EdgeX profile) and `timed-output`.
+- `timed-output` semantics (fail-safe by design):
+  - writing N > 0 = on for N ms from receipt;
+  - writing 0 = off now;
+  - the node acts on a value CHANGE only: restart = 0 then N; extend a
+    lease = alternate N / N+1.
+  Used for the fresh-water valve, the CO2 valve and the dosing pumps. A
+  lost orchestrator can never leave them running.
+- A failed sensor reports an impossible value (temperature -127, flow
+  -1, pH 0, DO -1). Control processes range-check every reading.
+
+**Simulation** - plugin `plugins/aquarium/`:
+- `model.ts` - pure physics, no I/O. The module header lists what drives
+  what. Rates are tuned "by eye but with sense". Offline check over 3
+  days: 25 +/-0.2 C, CO2 window ~25-33 mg/L with pH 7.66 -> ~6.6,
+  O2 ~105 % by day / ~99 % at night, CO2 storage ~0.33 bar/day.
+- `simulation.ts` - process kind `aquarium-simulation`, one per aquarium
+  (`node_id` = its Aquarium Control; seed 023 "Planted Tank
+  Simulation"). Each tick it:
+  - reads all actuators and plays the firmware (pump ramp, timed-output
+    windows);
+  - takes the attached light's measured power, or `lightSchedule` when
+    no light is attached;
+  - advances the model by real elapsed time (a gap is fast-forwarded,
+    max 24 h);
+  - writes sensors of SIMULATED nodes only, when changed (analog every
+    `publishIntervalSeconds`, switches immediately).
+  Runs while ON and while at least one node of the aquarium is
+  simulated. Publishes the model snapshot as process metrics.
+- `config.params` = SimParams (room range, tap water, KH, CO2 injection,
+  bubbles/min, dosing rates, fertilizer composition, clogging rate).
+- `config.faults` = fault injection (sensor failures, pump jammed,
+  heater stuck, overflow blocked, leak, no fresh water, valve leak, CO2
+  valve stuck / regulator drift, biofilter crash, dosing pump jammed /
+  hose clogged per channel).
+- `config.actionRequest {id, action, channel?, probe?}` = one-shot
+  physical acts: cleanFilter, refillCo2, refillBottle, triggerBloom,
+  fishDeath, calibrateProbe, reset.
+- Equipment and Biology come from the aquarium's control process config
+  (`equipment`, `biology`). An empty Biology runs on DEFAULT_BIOLOGY,
+  reported as `biologyDefaults: true` in the metrics.
+- `context.ts` - shared by all aquarium kinds:
+  - topology by id and role (the aquarium node + `parent_id` modules,
+    the control and light processes by `node_id`), cached for 30 s;
+  - `createWindowTracker()` for timed outputs.
+- `api.ts` - `GET/PUT /aquarium-processes/:processId/state`, backed by
+  table `aquarium_process_state` (migration 023). It holds the runtime
+  state of any aquarium process that must survive a restart: model
+  state, counters, calibration curves.
+
+Performance note: every device read goes through EdgeX core-command
+(no cached batch read in core yet). The simulation does about 11
+actuator reads per second plus the light every 5 s. Fine on a PC; on a
+Pi, a cached batch-read route in core is the first optimization.

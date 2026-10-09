@@ -1,0 +1,5 @@
+{
+  "id": "device-pump-power",
+  "name": "Pump power",
+  "description": "Pump power 0-100 % (24 V PWM) - writable actuator; the node ramps to the target smoothly."
+}

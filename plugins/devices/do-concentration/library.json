@@ -1,0 +1,5 @@
+{
+  "id": "device-do-concentration",
+  "name": "Dissolved oxygen, mg/L",
+  "description": "Dissolved oxygen concentration, mg/L - read-only sensor."
+}

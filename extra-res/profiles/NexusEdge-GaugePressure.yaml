@@ -1,0 +1,19 @@
+apiVersion: "v2"
+name: "NexusEdge-GaugePressure"
+manufacturer: "NexusEdge"
+model: "gauge-pressure"
+labels:
+  - "sensor"
+description: "Gauge pressure of a liquid or gas line, bar - read-only sensor"
+
+deviceResources:
+  - name: "Pressure"
+    isHidden: false
+    description: "Gauge pressure of a liquid or gas line, bar - read-only sensor"
+    properties:
+      valueType: "Float32"
+      readWrite: "RW"
+      units: "bar"
+      defaultValue: "0"
+
+deviceCommands: []

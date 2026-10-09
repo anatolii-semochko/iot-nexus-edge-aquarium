@@ -268,7 +268,7 @@ export default function registerAquariumLightControl(
         const overrideParam =
           req.spectrumOverrideId !== undefined ? `&spectrumOverrideId=${req.spectrumOverrideId}` : "";
         const dmctw = await apiClient.request<{ rows: { channelWatts: number[] }[] }>(
-          `/dmctw?profileType=${req.profileType}&profileId=${req.profileId}&whDay=${whDay}${overrideParam}`,
+          `/dmctw?processId=${processId}&profileType=${req.profileType}&profileId=${req.profileId}&whDay=${whDay}${overrideParam}`,
         );
         dmctwRows = dmctw.rows;
       } catch (err) {
@@ -579,7 +579,9 @@ export default function registerAquariumLightControl(
       .join("-");
     if (mode === "auto" && !autoOff && !runningTest) {
       try {
-        const dmctw = await apiClient.request<{ rows: { channelWatts: number[] }[]; warning?: boolean }>("/dmctw");
+        const dmctw = await apiClient.request<{ rows: { channelWatts: number[] }[]; warning?: boolean }>(
+          `/dmctw?processId=${process.id}`,
+        );
         dmctwRow = dmctw.rows[minuteOfDay];
         profileWarning = dmctw.warning ?? false;
       } catch (err) {

@@ -19,10 +19,13 @@ export { TEST_DURATION_OPTIONS_SEC, DEFAULT_TEST_DURATION_SEC } from '../testPla
 // `kind: "profile"` - a Day Curve/Day Profile/Week/Month/Year row (or
 // the Control tab's own currently-active selection), played back over
 // its own accelerated virtual clock (process.ts's own fast timer).
-export const startAquariumTest = (payload) =>
-  request('/aquarium-light-control/test/start', { method: 'POST', body: JSON.stringify(payload) })
+//
+// Both address one light process by id - a fleet has one per light node.
+export const startAquariumTest = (processId, payload) =>
+  request('/aquarium-light-control/test/start', { method: 'POST', body: JSON.stringify({ processId, ...payload }) })
 
-export const stopAquariumTest = () => request('/aquarium-light-control/test/stop', { method: 'POST' })
+export const stopAquariumTest = (processId) =>
+  request('/aquarium-light-control/test/stop', { method: 'POST', body: JSON.stringify({ processId }) })
 
 // Is `liveTest` (the live-metrics `test` field, process.ts's own
 // broadcast - `{kind, label, templateId, profileType, profileId,

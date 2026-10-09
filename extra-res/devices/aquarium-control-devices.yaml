@@ -1,0 +1,115 @@
+# Planted Tank (aquarium-control, seed key aquarium-control-01) - EdgeX device-list entries for
+# migrations/022_seed_virtual_aquarium.sql (generated together - keep in
+# sync). All `backend: virtual` - no hardware yet.
+deviceList:
+  - name: "aquarium-control-01-heartbeat"
+    profileName: "NexusEdge-Heartbeat"
+    description: "Node liveness counter"
+    labels: [ "sensor" ]
+    protocols:
+      backend: { mode: "virtual" }
+      virtual: { "initial.Heartbeat": 0 }
+
+  - name: "aquarium-control-01-water-temperature"
+    profileName: "NexusEdge-Example-Temperature"
+    description: "Water temperature, TMP117 (I2C) in a sealed sleeve"
+    labels: [ "sensor" ]
+    protocols:
+      backend: { mode: "virtual" }
+      virtual: { "initial.Temperature": 25.0 }
+
+  - name: "aquarium-control-01-room-temperature"
+    profileName: "NexusEdge-Example-Temperature"
+    description: "Room (ambient) temperature"
+    labels: [ "sensor" ]
+    protocols:
+      backend: { mode: "virtual" }
+      virtual: { "initial.Temperature": 22.0 }
+
+  - name: "aquarium-control-01-circulation-flow"
+    profileName: "NexusEdge-WaterFlow"
+    description: "Flow of the service loop, ultrasonic RS-485 meter"
+    labels: [ "sensor" ]
+    protocols:
+      backend: { mode: "virtual" }
+      virtual: { "initial.FlowRate": 1500.0 }
+
+  - name: "aquarium-control-01-circulation-pump"
+    profileName: "NexusEdge-PumpPower"
+    description: "Service-loop pump power 0-100 % (24 V PWM, stepless, ramped)"
+    labels: [ "actuator" ]
+    protocols:
+      backend: { mode: "virtual" }
+      virtual: { "initial.Power": 0.0 }
+
+  - name: "aquarium-control-01-heater"
+    profileName: "NexusEdge-Relay"
+    description: "Heater relay"
+    labels: [ "actuator" ]
+    protocols:
+      backend: { mode: "virtual" }
+      virtual: { "initial.Relay": false }
+
+  - name: "aquarium-control-01-aeration"
+    profileName: "NexusEdge-Relay"
+    description: "Air compressor relay (aeration)"
+    labels: [ "actuator" ]
+    protocols:
+      backend: { mode: "virtual" }
+      virtual: { "initial.Relay": false }
+
+  - name: "aquarium-control-01-uv"
+    profileName: "NexusEdge-Relay"
+    description: "UV sterilizer relay"
+    labels: [ "actuator" ]
+    protocols:
+      backend: { mode: "virtual" }
+      virtual: { "initial.Relay": false }
+
+  - name: "aquarium-control-01-level-high"
+    profileName: "NexusEdge-LevelSwitch"
+    description: "Upper level detector - overflow (drain blocked)"
+    labels: [ "sensor" ]
+    protocols:
+      backend: { mode: "virtual" }
+      virtual: { "initial.Level": false }
+
+  - name: "aquarium-control-01-level-low"
+    profileName: "NexusEdge-LevelSwitch"
+    description: "Lower level detector - low level (leak)"
+    labels: [ "sensor" ]
+    protocols:
+      backend: { mode: "virtual" }
+      virtual: { "initial.Level": true }
+
+  - name: "aquarium-control-01-fresh-water-counter"
+    profileName: "NexusEdge-VolumeCounter"
+    description: "Fresh-water meter, cumulative liters"
+    labels: [ "sensor" ]
+    protocols:
+      backend: { mode: "virtual" }
+      virtual: { "initial.Volume": 0.0 }
+
+  - name: "aquarium-control-01-fresh-water-pressure"
+    profileName: "NexusEdge-GaugePressure"
+    description: "Fresh-water supply pressure"
+    labels: [ "sensor" ]
+    protocols:
+      backend: { mode: "virtual" }
+      virtual: { "initial.Pressure": 3.0 }
+
+  - name: "aquarium-control-01-fresh-water-valve"
+    profileName: "NexusEdge-TimedOutput"
+    description: "Fresh-water valve - open window, the node closes it itself"
+    labels: [ "actuator" ]
+    protocols:
+      backend: { mode: "virtual" }
+      virtual: { "initial.WindowMs": 0 }
+
+  - name: "aquarium-control-01-buzzer"
+    profileName: "NexusEdge-ActiveBuzzer"
+    description: "Alarm buzzer"
+    labels: [ "actuator" ]
+    protocols:
+      backend: { mode: "virtual" }
+      virtual: { "initial.Buzzer": false }

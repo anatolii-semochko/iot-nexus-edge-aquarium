@@ -1,0 +1,19 @@
+apiVersion: "v2"
+name: "NexusEdge-BottleLevel"
+manufacturer: "NexusEdge"
+model: "bottle-level"
+labels:
+  - "sensor"
+description: "Raw reading of a liquid-level sensor in a bottle (0-4095) - converted to milliliters by a calibration"
+
+deviceResources:
+  - name: "Raw"
+    isHidden: false
+    description: "Raw reading of a liquid-level sensor in a bottle (0-4095) - converted to milliliters by a calibration"
+    properties:
+      valueType: "Uint16"
+      readWrite: "RW"
+      units: "count"
+      defaultValue: "0"
+
+deviceCommands: []

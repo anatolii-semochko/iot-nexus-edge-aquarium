@@ -1,0 +1,5 @@
+{
+  "id": "device-nitrate",
+  "name": "Nitrate",
+  "description": "Nitrate (NO3) concentration, mg/L - read-only sensor."
+}

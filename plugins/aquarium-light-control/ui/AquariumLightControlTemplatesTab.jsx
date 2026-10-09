@@ -347,7 +347,7 @@ const AquariumLightControlTemplatesTab = ({ process }) => {
   // спектральний темплейт"), same shared default duration Day Curves'
   // own list row uses.
   const testTemplate = (id) =>
-    startAquariumTest({ kind: 'template', templateId: id, durationMs: DEFAULT_TEST_DURATION_SEC * 1000 })
+    startAquariumTest(process.id, { kind: 'template', templateId: id, durationMs: DEFAULT_TEST_DURATION_SEC * 1000 })
 
   if (!templates || !programs) return <CSpinner size="sm" />
 
@@ -414,14 +414,14 @@ const AquariumLightControlTemplatesTab = ({ process }) => {
                 active={isTestingThis}
                 disabled={id === 'new'}
                 onStart={() =>
-                  startAquariumTest({
+                  startAquariumTest(process.id, {
                     kind: 'liveSpectrum',
                     channelSpectrum,
                     basePowerWatts,
                     durationMs: DEFAULT_TEST_DURATION_SEC * 1000,
                   })
                 }
-                onStop={stopAquariumTest}
+                onStop={() => stopAquariumTest(process.id)}
                 label={draft.name || 'Test'}
               />
             </div>
@@ -588,7 +588,7 @@ const AquariumLightControlTemplatesTab = ({ process }) => {
                     <AquariumTestStopButton
                       active={isSameTestTarget(liveTest, 'template', t.id)}
                       onStart={() => testTemplate(t.id)}
-                      onStop={stopAquariumTest}
+                      onStop={() => stopAquariumTest(process.id)}
                       label={t.name}
                     />
                     <ExpandToggleButton expanded={isExpanded(t.id)} onClick={() => toggleRow(t)} />

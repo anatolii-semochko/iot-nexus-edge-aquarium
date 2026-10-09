@@ -128,13 +128,19 @@ const EMPTY_MPT: Mpt = {
 // `processes` is nexus-edge core's own table, reachable here because
 // core's apiPlugins.ts hands this plugin the same shared `pool` it
 // uses itself (api.ts's own header comment) - a plain SELECT against
-// it, no import of core's own route module needed. Assumes a single
-// aquarium-light-control process instance (same assumption the rest
-// of this plugin already makes - no `process_id` column on any
-// profile table).
+// it, no import of core's own route module needed.
+//
+// The profile catalog (templates, curves, programs, week/month/year
+// profiles) is ONE library shared by every light process of a fleet,
+// but its stored metrics (Wh, max W) depend on a light's own channel
+// limits. Until the catalog is scoped per light model, they are computed
+// against the reference light - the oldest aquarium-light-control
+// process (lowest id), deterministically, never "whichever row Postgres
+// returns first". Live output is NOT affected: /dmctw always uses the
+// requesting process's own channels.
 async function getMainChannels(pool: Pool): Promise<MainChannel[]> {
   const result = await pool.query<{ config: { mainChannels?: MainChannel[] } }>(
-    "SELECT config FROM processes WHERE kind = 'aquarium-light-control' LIMIT 1",
+    "SELECT config FROM processes WHERE kind = 'aquarium-light-control' ORDER BY id LIMIT 1",
   );
   return result.rows[0]?.config?.mainChannels ?? [];
 }

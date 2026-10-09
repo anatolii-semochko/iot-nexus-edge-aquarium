@@ -1,0 +1,19 @@
+apiVersion: "v2"
+name: "NexusEdge-Nitrate"
+manufacturer: "NexusEdge"
+model: "nitrate"
+labels:
+  - "sensor"
+description: "Nitrate (NO3) concentration, mg/L - read-only sensor"
+
+deviceResources:
+  - name: "Nitrate"
+    isHidden: false
+    description: "Nitrate (NO3) concentration, mg/L - read-only sensor"
+    properties:
+      valueType: "Float32"
+      readWrite: "RW"
+      units: "mg/L"
+      defaultValue: "0"
+
+deviceCommands: []

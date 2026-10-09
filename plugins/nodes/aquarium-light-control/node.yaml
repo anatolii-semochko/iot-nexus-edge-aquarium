@@ -13,6 +13,10 @@ description: >
   node type's own docs.
 bus:
   type: can
+# Optional attachment (nexus-edge AGENTS.md section 87) - the light can
+# also run on its own, unattached.
+parents:
+  - aquarium-control
 supports:
   - light-power-target
   - light-power-actual

@@ -1,0 +1,19 @@
+apiVersion: "v2"
+name: "NexusEdge-VolumeCounter"
+manufacturer: "NexusEdge"
+model: "volume-counter"
+labels:
+  - "sensor"
+description: "Cumulative liquid volume, liters - a free-running meter reading"
+
+deviceResources:
+  - name: "Volume"
+    isHidden: false
+    description: "Cumulative liquid volume, liters - a free-running meter reading"
+    properties:
+      valueType: "Float32"
+      readWrite: "RW"
+      units: "L"
+      defaultValue: "0"
+
+deviceCommands: []

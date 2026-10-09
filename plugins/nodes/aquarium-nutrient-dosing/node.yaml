@@ -1,0 +1,59 @@
+nodeType: aquarium-nutrient-dosing
+description: >
+  Nutrient Dosing (AGENTS_TO_DO.md 2026-10-09) - Optional module - 5 fertilizer channels: bottle level sensor, peristaltic pump, pump current per channel.
+  STM32F103 + CAN on the aquarium bus. Virtual for now (simulated by the
+  aquarium-simulation process); firmware is written when hardware is built.
+bus:
+  type: can
+parents:
+  - aquarium-control
+supports:
+  - active-buzzer
+  - bottle-level
+  - heartbeat
+  - led
+  - pump-current
+  - timed-output
+# Device roles - a process finds each device of its node by
+# `capabilities.role`, never by name (nexus-edge AGENTS.md section 87).
+devices:
+  - role: heartbeat
+    type: heartbeat
+  - role: bottle-1-level
+    type: bottle-level
+  - role: bottle-2-level
+    type: bottle-level
+  - role: bottle-3-level
+    type: bottle-level
+  - role: bottle-4-level
+    type: bottle-level
+  - role: bottle-5-level
+    type: bottle-level
+  - role: pump-1
+    type: timed-output
+  - role: pump-2
+    type: timed-output
+  - role: pump-3
+    type: timed-output
+  - role: pump-4
+    type: timed-output
+  - role: pump-5
+    type: timed-output
+  - role: pump-1-current
+    type: pump-current
+  - role: pump-2-current
+    type: pump-current
+  - role: pump-3-current
+    type: pump-current
+  - role: pump-4-current
+    type: pump-current
+  - role: pump-5-current
+    type: pump-current
+  - role: led-ok
+    type: led
+  - role: led-warning
+    type: led
+  - role: led-alarm
+    type: led
+  - role: buzzer
+    type: active-buzzer

@@ -1,0 +1,5 @@
+{
+  "id": "device-conductivity",
+  "name": "Conductivity",
+  "description": "Electrical conductivity of water (EC), uS/cm - read-only sensor."
+}

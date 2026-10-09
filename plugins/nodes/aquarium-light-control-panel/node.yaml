@@ -15,6 +15,10 @@ description: >
   existing alarmPolicy/soundOutput infrastructure).
 bus:
   type: can
+# Attachment (nexus-edge AGENTS.md section 87) - the panel belongs to
+# its light node.
+parents:
+  - aquarium-light-control
 supports:
   - display
   - event-counter
