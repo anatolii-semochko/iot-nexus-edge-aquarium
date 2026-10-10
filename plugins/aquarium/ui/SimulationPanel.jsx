@@ -1,15 +1,16 @@
 import React, { useState } from 'react'
 import { CAlert, CBadge, CButton, CCol, CFormSwitch, CRow } from '@coreui/react'
 import { api, request } from 'src/api/client'
+import { useProcessLiveState } from 'src/api/useLiveProcess'
 
-// Simulation tab (AGENTS_TO_DO.md 2026-10-09, S2) - the aquarium-simulation
-// process of this aquarium: its switch, the model's truth (what perfect,
-// drift-free sensors would read), fault injection, and the physical acts a
-// person does in the real world (clean the filter, swap the CO2
-// cylinders, refill the bottles...). "Take test samples" files manual
-// tests from the model's truth (+ a drop test's own error), as a person
-// with a test kit would. Shown only for an aquarium with a simulation
-// process; for later placement elsewhere in the UI.
+// Expandable-row panel of the "aquarium-simulation" process kind
+// (AGENTS_TO_DO.md 2026-10-09 S2, moved off the dashboard to the
+// Simulator page 2026-10-10): the model's truth (what perfect, drift-free
+// sensors would read), fault injection, and the physical acts a person
+// does in the real world (clean the filter, swap the CO2 cylinders, refill
+// the bottles...). "Take test samples" files manual tests from the model's
+// truth (+ a drop test's own error), as a person with a test kit would.
+// The ON/OFF switch is the Simulator row's own.
 
 const FAULTS = [
   ['waterTempSensor', 'Water temperature sensor fails'],
@@ -62,16 +63,14 @@ const TRUTH = [
 // a drop test's own error (+/-)
 const TEST_ERROR = { KH: 0.5, pH: 0.1, NO3: 2, NH4: 0.02 }
 
-const SimulationTab = ({ live }) => {
-  const sim = live.simulation
+const SimulationPanel = ({ process: sim, onConfigChange }) => {
+  const live = useProcessLiveState(sim.id)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState(null)
   const [note, setNote] = useState(null)
-  if (!sim) return <CAlert color="info">This aquarium has no simulation process.</CAlert>
-  const m = sim.metrics ?? {}
+  const m = live.metrics ?? sim.metrics ?? {}
   const model = m.model ?? {}
   const faults = sim.config?.faults ?? {}
-  const on = sim.status !== 'off'
 
   const run = async (fn, done) => {
     setBusy(true)
@@ -80,7 +79,7 @@ const SimulationTab = ({ live }) => {
     try {
       await fn()
       if (done) setNote(done)
-      live.refresh()
+      onConfigChange?.()
     } catch (err) {
       setError(err.message)
     } finally {
@@ -105,7 +104,7 @@ const SimulationTab = ({ live }) => {
         const decimals = parameter === 'NH4' ? 2 : 1
         await request('/aquarium-manual-tests', {
           method: 'POST',
-          body: JSON.stringify({ aquariumNodeId: live.aquarium.id, parameter, value: Number(noisy.toFixed(decimals)), note: 'simulated drop test' }),
+          body: JSON.stringify({ aquariumNodeId: sim.node_id, parameter, value: Number(noisy.toFixed(decimals)), note: 'simulated drop test' }),
         })
       }
     }, 'Manual tests KH, pH, NO3, NH4 filed from the model')
@@ -115,13 +114,7 @@ const SimulationTab = ({ live }) => {
     <div>
       {error && <CAlert color="danger">{error}</CAlert>}
       {note && <CAlert color="success">{note}</CAlert>}
-      <div className="d-flex align-items-center gap-3 mb-3">
-        <CFormSwitch
-          label={on ? 'Simulation running' : 'Simulation stopped'}
-          checked={on}
-          disabled={busy}
-          onChange={() => run(() => api.doProcessAction(sim.id, on ? 'OFF' : 'ON'))}
-        />
+      <div className="d-flex align-items-center gap-2 mb-2">
         {m.biologyDefaults && <CBadge color="secondary">simulation defaults (Biology empty)</CBadge>}
         {activeFaults > 0 && <CBadge color="danger">{activeFaults} fault(s) active</CBadge>}
       </div>
@@ -198,4 +191,4 @@ const SimulationTab = ({ live }) => {
   )
 }
 
-export default SimulationTab
+export default SimulationPanel

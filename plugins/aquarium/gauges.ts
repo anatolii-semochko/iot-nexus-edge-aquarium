@@ -13,6 +13,8 @@
  * keep their own copies.
  */
 
+import { DEFAULT_CO2_CONFIG } from "./co2Config.ts";
+
 export type Module = "control" | "co2" | "waterQuality" | "dosing" | "light";
 
 export interface Limits {
@@ -31,7 +33,7 @@ export interface AquariumSnapshot {
   waterQuality: any | null;
   dosing: any | null;
   light: any | null;
-  equipment: { volumeL: number; pumpMaxLph: number; cartridgeL: number };
+  equipment: { volumeL: number; pumpMaxLph: number };
   waterChangeDailyPercent: number;
 }
 
@@ -46,6 +48,7 @@ export interface ValueDef {
   onoff?: boolean; // an on/off activity (drawn as a strip, no zones)
   device?: string; // the scene device whose on/off this is
   steps?: boolean;
+  shownWhen?: string; // shown on the live faces only while this on/off value is on
   wem?: { warning: number | null; error: number | null };
 }
 
@@ -68,7 +71,7 @@ const on = (b: unknown) => (b === true ? 1 : b === false ? 0 : null);
 const WEM_ON = { warning: 1, error: 1 };
 const WEM_OFF = { warning: null, error: null };
 
-const dailyWaterL = (s: AquariumSnapshot) => (s.equipment.volumeL * s.waterChangeDailyPercent) / 100;
+const BUBBLES = DEFAULT_CO2_CONFIG.bubbles;
 
 export const GAUGE_DEFS: GaugeDef[] = [
   {
@@ -125,48 +128,39 @@ export const GAUGE_DEFS: GaugeDef[] = [
   },
   {
     id: "co2Days", name: "CO2 left", label: "CO2", title: "Left", scene: true, graphPeriod: "2d",
-    modes: { analog: ["main"], digital: ["pressure", "main"], graph: ["pressure", "supply"] },
+    // analog: the cylinder pressure alone, + bubbles while CO2 is supplied
+    modes: { analog: ["pressure", "bubbles"], digital: ["pressure", "main", "bubbles"], graph: ["pressure", "supply", "bubbles"] },
     values: [
       { key: "main", unit: "days", decimals: 0, module: "co2", read: (s) => s.co2?.daysLeft, limits: fixed(L(0, 120, 10, 25, null, null)), wem: WEM_OFF },
       { key: "pressure", title: "Cylinder", unit: "bar", decimals: 1, module: "co2", read: (s) => s.co2?.storageBar, limits: fixed(L(0, 35, 3, 6, null, null)), wem: WEM_OFF },
       { key: "supply", title: "Supply", unit: "", decimals: 0, module: "co2", onoff: true, device: "co2", read: (s) => on(s.co2?.valveOpen) },
+      // default band = the CO2 process's default bubble band (co2Config.ts)
+      {
+        key: "bubbles", title: "Bubbles", unit: "/min", decimals: 0, module: "co2", read: (s) => s.co2?.bubblesPerMin, wem: WEM_OFF, shownWhen: "supply",
+        limits: fixed(L(0, 150, BUBBLES.errMin, BUBBLES.warnMin, BUBBLES.warnMax, BUBBLES.errMax)),
+      },
     ],
   },
+  // Fresh-water supply pressure at the filter inlet (AQUARIUM V3.png,
+  // 2026-10-10: the three cartridges carry their own liters and days -
+  // sampleExtras / liveModel - the gauge keeps only the pressure).
   {
-    id: "filterDays", name: "Filter service in", label: "Filter", title: "Service", scene: true, graphPeriod: "1y",
-    modes: { analog: ["main", "pressure"], digital: ["liters", "main", "pressure"], graph: ["liters"] },
-    values: [
-      {
-        key: "main", unit: "days", decimals: 0, module: "control", wem: WEM_OFF,
-        read: (s) => {
-          const left = s.control?.cartridgeLeftL;
-          const daily = dailyWaterL(s);
-          return typeof left === "number" && daily > 0 ? Math.max(0, Math.floor(left / daily)) : null;
-        },
-        limits: (s) => {
-          const daily = dailyWaterL(s);
-          const full = daily > 0 ? Math.ceil(s.equipment.cartridgeL / daily) : 180;
-          return L(0, full, Math.round(full * 0.05), Math.round(full * 0.15), null, null);
-        },
-      },
-      {
-        key: "liters", title: "Left", unit: "L", decimals: 0, module: "control", read: (s) => s.control?.cartridgeLeftL, wem: WEM_OFF,
-        limits: (s) => L(0, s.equipment.cartridgeL, Math.round(s.equipment.cartridgeL * 0.05), Math.round(s.equipment.cartridgeL * 0.15), null, null),
-      },
-      { key: "pressure", title: "Supply", unit: "bar", decimals: 1, module: "control", read: (s) => s.control?.supplyBar, limits: fixed(L(0, 6, 1, 1.5, 4.5, 5.5)), wem: WEM_OFF },
-    ],
+    id: "supply", name: "Supply pressure", label: "Supply", scene: true, graphPeriod: "2d",
+    modes: { analog: ["main"], graph: ["main"] },
+    values: [{ key: "main", unit: "bar", decimals: 1, module: "control", read: (s) => s.control?.supplyBar, limits: fixed(L(0, 6, 1, 1.5, 4.5, 5.5)), wem: WEM_OFF }],
   },
-  // Not on the scene - History, Configuration, Service.
+  // Water quality row of the scene (2026-10-10).
   {
-    id: "no3", name: "Nitrate", label: "NO3", scene: false, graphPeriod: "1w",
+    id: "no3", name: "Nitrate", label: "NO3", scene: true, graphPeriod: "1w",
     modes: { analog: ["main"], graph: ["main"] },
     values: [{ key: "main", unit: "mg/L", decimals: 1, module: "waterQuality", read: (s) => s.waterQuality?.no3, limits: fixed(L(0, 80, null, 5, 40, 60)), wem: WEM_ON }],
   },
   {
-    id: "nh4", name: "Ammonium", label: "NH4", scene: false, graphPeriod: "1w",
+    id: "nh4", name: "Ammonium", label: "NH4", scene: true, graphPeriod: "1w",
     modes: { analog: ["main"], graph: ["main"] },
     values: [{ key: "main", unit: "mg/L", decimals: 3, module: "waterQuality", read: (s) => s.waterQuality?.nh4, limits: fixed(L(0, 1, null, null, 0.1, 0.5)), wem: WEM_ON }],
   },
+  // Not on the scene - History, Configuration, Service.
   {
     id: "roomTemp", name: "Room temperature", label: "Room", scene: false, graphPeriod: "2d",
     modes: { analog: ["main"], graph: ["main"] },
@@ -248,14 +242,15 @@ export function snapshotFrom(
     waterQuality: moduleMetrics("waterQuality"),
     dosing: moduleMetrics("dosing"),
     light: moduleMetrics("light"),
-    equipment: { volumeL: 450, pumpMaxLph: 2400, cartridgeL: 2000, ...(cfg.equipment ?? {}) },
+    equipment: { volumeL: 450, pumpMaxLph: 2400, ...(cfg.equipment ?? {}) },
     waterChangeDailyPercent: cfg.waterChange?.dailyPercent ?? 10,
   };
 }
 
 /**
- * History keys beyond the gauges' own (sampleValues): bottle levels and
- * dosing-pump / UV activity, for the History tab.
+ * History keys beyond the gauges' own (sampleValues): bottle levels,
+ * fresh-water cartridges' share left, dosing-pump / UV activity, for the
+ * History tab.
  */
 export function sampleExtras(s: AquariumSnapshot): Record<string, number> {
   const out: Record<string, number> = {};
@@ -265,6 +260,9 @@ export function sampleExtras(s: AquariumSnapshot): Record<string, number> {
   if (s.dosing) {
     for (let i = 0; i < 5; i++) out[`pump${i + 1}.on`] = s.dosing.running?.channel === i ? 1 : 0;
   }
+  (s.control?.cartridges ?? []).forEach((c: any, i: number) => {
+    if (typeof c?.percent === "number") out[`cartridge${i + 1}.level`] = c.percent;
+  });
   if (s.control) out["uv.on"] = s.control.uvOn ? 1 : 0;
   return out;
 }

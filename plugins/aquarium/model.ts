@@ -42,7 +42,6 @@ export interface Equipment {
   co2FullBar: number;
   co2MinBar: number;
   bottleMl: number;
-  cartridgeL: number; // fresh-water filter cartridge capacity
   // electric power, for the energy statistics (the heater's is heaterWatts)
   pumpWatts: number; // circulation pump at 100 %
   aeratorWatts: number;
@@ -85,7 +84,6 @@ export const DEFAULT_EQUIPMENT: Equipment = {
   co2FullBar: 30,
   co2MinBar: 2,
   bottleMl: 2000,
-  cartridgeL: 2000,
   pumpWatts: 50,
   aeratorWatts: 6,
   uvWatts: 11,

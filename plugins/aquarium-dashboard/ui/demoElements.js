@@ -43,6 +43,13 @@ export const DEMO_ELEMENTS = [
     limits: { min: 5, max: 9, errLow: 6, warnLow: 6.5, warnHigh: 7.8, errHigh: 8.2 },
     extra: [activity('supply', 'CO2', 'co2')],
     modes: { analog: ['main'], graph: ['main', 'supply'] }, graphPeriod: '2d' },
+  // Water quality row (2026-10-10) - same limits as plugins/aquarium/gauges.ts
+  { id: 'no3', kind: 'gauge', name: 'Nitrate', label: 'NO3', unit: 'mg/L', decimals: 1, state: 'active', value: 12.4,
+    limits: { min: 0, max: 80, errLow: null, warnLow: 5, warnHigh: 40, errHigh: 60 },
+    modes: ANALOG_GRAPH, graphPeriod: '1w' },
+  { id: 'nh4', kind: 'gauge', name: 'Ammonium', label: 'NH4', unit: 'mg/L', decimals: 3, state: 'active', value: 0.02,
+    limits: { min: 0, max: 1, errLow: null, warnLow: null, warnHigh: 0.1, errHigh: 0.5 },
+    modes: ANALOG_GRAPH, graphPeriod: '1w' },
   // Circulation pump: flow and the stepless pump power % the flow loop holds
   // it with (AGENTS_TO_DO.md 2026-10-09 - no more 10 levels).
   { id: 'flow', kind: 'gauge', name: 'Flow', label: 'Flow', unit: 'l/h', decimals: 0, state: 'active', value: 823,
@@ -64,19 +71,24 @@ export const DEMO_ELEMENTS = [
       { key: 'pressure', title: 'Cylinder', unit: 'bar', decimals: 0, value: 56,
         limits: { min: 0, max: 70, errLow: 5, warnLow: 15, warnHigh: null, errHigh: null } },
       activity('supply', 'Supply', 'co2'),
+      { key: 'bubbles', title: 'Bubbles', unit: '/min', decimals: 0, value: 56, shownWhen: 'supply',
+        limits: { min: 0, max: 150, errLow: 20, warnLow: 40, warnHigh: 80, errHigh: 120 } },
     ],
-    modes: { analog: ['main'], digital: ['pressure', 'main'], graph: ['pressure', 'supply'] }, graphPeriod: '2d' },
-  // Water feed filter: days to service, plus liters left on the cartridge
-  // and the supply pressure at the inlet.
-  { id: 'filterDays', kind: 'gauge', name: 'Filter service in', label: 'Filter', title: 'Service', unit: 'days', decimals: 0, state: 'active', value: 134,
-    limits: { min: 0, max: 180, errLow: 15, warnLow: 35, warnHigh: null, errHigh: null },
-    extra: [
-      { key: 'liters', title: 'Left', unit: 'L', decimals: 0, value: 4450,
-        limits: { min: 0, max: 6000, errLow: 500, warnLow: 1200, warnHigh: null, errHigh: null } },
-      { key: 'pressure', title: 'Supply', unit: 'bar', decimals: 1, value: 3.2,
-        limits: { min: 0, max: 6, errLow: 1, warnLow: 1.5, warnHigh: 4.5, errHigh: 5.5 } },
-    ],
-    modes: { analog: ['main', 'pressure'], digital: ['liters', 'main', 'pressure'], graph: ['liters'] }, graphPeriod: '1y' },
+    modes: { analog: ['pressure', 'bubbles'], digital: ['pressure', 'main', 'bubbles'], graph: ['pressure', 'supply', 'bubbles'] }, graphPeriod: '2d' },
+  // Fresh-water supply pressure at the filter inlet (2026-10-10).
+  { id: 'supply', kind: 'gauge', name: 'Supply pressure', label: 'Supply', unit: 'bar', decimals: 1, state: 'active', value: 3.2,
+    limits: { min: 0, max: 6, errLow: 1, warnLow: 1.5, warnHigh: 4.5, errHigh: 5.5 },
+    modes: ANALOG_GRAPH, graphPeriod: '2d' },
+  // Fresh-water filter cartridges (2026-10-10): value = share left %, like
+  // the bottles, plus liters and days left.
+  ...[
+    ['1', 'Mesh', 74, 2220, 49],
+    ['2', 'Pleated', 31, 1240, 27],
+    ['3', 'Carbon', 9, 540, 12],
+  ].map(([n, name, value, leftL, daysLeft]) => ({
+    id: `cartridge${n}`, kind: 'cartridge', name, unit: '%', state: 'active', value, leftL, daysLeft,
+    limits: { min: 0, max: 100, errLow: 5, warnLow: 15, warnHigh: null, errHigh: null },
+  })),
 
   { id: 'weather', kind: 'weather', name: 'Weather (rain)', state: 'active', thunder: true },
   { id: 'lamp', kind: 'lamp', name: 'Main Light', unit: 'W', state: 'active', value: 34.7, whDay: 600, limits: { max: 55 } },

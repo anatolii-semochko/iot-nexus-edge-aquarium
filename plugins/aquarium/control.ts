@@ -29,11 +29,12 @@
  * - water level: overflow stops fresh water; low level stops what
  *   `lowLevel` selects (pump, heater, water change, UV; dosing reads it
  *   too);
- * - fresh-water cartridge: liters through the meter since replacement.
+ * - fresh-water filter: three cartridges, each its liters through the
+ *   meter since its own replacement, share left and days left.
  *
  * One-shot commands arrive as `config.actionRequest {id, action}` (same
  * pattern as the light's Test): calibrateFlow, cancelCalibration,
- * filterCleaned, cartridgeReplaced, uvLampReplaced, treatmentStart,
+ * filterCleaned, cartridgeReplaced {index}, uvLampReplaced, treatmentStart,
  * treatmentStop. Counters/curves persist through
  * /aquarium-processes/:id/state.
  */
@@ -78,7 +79,7 @@ interface ControlState {
   calibration: { startedAt: number; sweepStartedAt: number | null; inLine: boolean; samples: number[][] } | null;
   pumpPower: number | null;
   uvLampHours: number;
-  cartridgeBaselineL: number | null;
+  cartridgeBaselinesL: (number | null)[]; // meter reading at each cartridge's replacement
   slotsDone: Record<string, string>; // "HH:MM" -> local date it ran
   dose: { slot: string; startL: number; doseL: number; startedAt: number; windowMs: number } | null;
   closedSince: { counterL: number; at: number } | null;
@@ -92,7 +93,7 @@ const freshState = (): ControlState => ({
   calibration: null,
   pumpPower: null,
   uvLampHours: 0,
-  cartridgeBaselineL: null,
+  cartridgeBaselinesL: [],
   slotsDone: {},
   dose: null,
   closedSince: null,
@@ -191,6 +192,12 @@ export function registerAquariumControl(register: any, ctx: any): void {
     try {
       const saved = await apiClient.request(`/aquarium-processes/${processId}/state`);
       if (saved?.state) state = { ...state, ...saved.state };
+      // one shared cartridge before 2026-10-10: its baseline goes to all three
+      const legacy = (state as any).cartridgeBaselineL;
+      if (legacy !== undefined) {
+        if (state.cartridgeBaselinesL.length === 0 && legacy !== null) state.cartridgeBaselinesL = [legacy, legacy, legacy];
+        delete (state as any).cartridgeBaselineL;
+      }
     } catch {
       // never saved yet
     }
@@ -421,15 +428,28 @@ export function registerAquariumControl(register: any, ctx: any): void {
       }
     }
 
-    // --- cartridge
-    if (counter !== null && st.cartridgeBaselineL === null) st.cartridgeBaselineL = counter;
-    const cartridgeLeftL =
-      counter !== null && st.cartridgeBaselineL !== null
-        ? Math.round(eq.cartridgeL - (counter - st.cartridgeBaselineL))
-        : null;
-    if (cartridgeLeftL !== null && cartridgeLeftL < cfg.cartridge.warnLeftL) {
-      warnings.push({ code: "cartridge", level: 1, text: `Fresh-water cartridge: ${Math.max(0, cartridgeLeftL)} L left - replace it` });
-    }
+    // --- fresh-water filter cartridges
+    const dailyWaterL = (eq.volumeL * cfg.waterChange.dailyPercent) / 100;
+    const cartridges = cfg.cartridge.list.map((c: { name: string; capacityL: number }, i: number) => {
+      if (counter !== null && (st.cartridgeBaselinesL[i] ?? null) === null) st.cartridgeBaselinesL[i] = counter;
+      const base = st.cartridgeBaselinesL[i] ?? null;
+      const leftL = counter !== null && base !== null ? Math.round(c.capacityL - (counter - base)) : null;
+      const percent = leftL !== null && c.capacityL > 0 ? Math.round(Math.max(0, Math.min(100, (leftL / c.capacityL) * 100)) * 10) / 10 : null;
+      const zone = percent === null ? null : percent <= cfg.cartridge.errorPercent ? "error" : percent <= cfg.cartridge.warnPercent ? "warning" : "ok";
+      const text = `${c.name || `Cartridge ${i + 1}`} cartridge: ${Math.max(0, leftL ?? 0)} L left - replace it`;
+      if (zone === "error") errors.push({ code: `cartridge_${i + 1}`, level: 1, text });
+      else if (zone === "warning") warnings.push({ code: `cartridge_${i + 1}`, level: 1, text });
+      return {
+        name: c.name,
+        capacityL: c.capacityL,
+        leftL,
+        percent,
+        zone,
+        warnPercent: cfg.cartridge.warnPercent,
+        errorPercent: cfg.cartridge.errorPercent,
+        daysLeft: leftL !== null && dailyWaterL > 0 ? Math.max(0, Math.floor(leftL / dailyWaterL)) : null,
+      };
+    });
 
     // --- UV (+ treatment)
     const treatment = st.treatmentUntil !== null && now < st.treatmentUntil;
@@ -479,7 +499,7 @@ export function registerAquariumControl(register: any, ctx: any): void {
       level: overflow ? "overflow" : low ? "low" : "normal",
       supplyBar: supply,
       freshTotalL: counter,
-      cartridgeLeftL,
+      cartridges,
       dose: st.dose ? { slot: st.dose.slot, doseL: st.dose.doseL } : null,
       dosePerSlotL: Math.round(dosePerSlot * 10) / 10,
       optionalFilterInLine: inLine,
@@ -655,10 +675,14 @@ export function registerAquariumControl(register: any, ctx: any): void {
         st.calibration = null;
         st.pumpPower = null;
         break;
-      case "cartridgeReplaced":
-        st.cartridgeBaselineL = counter;
-        messages.push({ code: `cartridge_replaced_${now}`, level: 1, text: "Fresh-water cartridge replaced" });
+      case "cartridgeReplaced": {
+        const i = Number(request.index);
+        const c = cfg.cartridge.list[i];
+        if (!c) break;
+        st.cartridgeBaselinesL[i] = counter;
+        messages.push({ code: `cartridge_replaced_${i + 1}_${now}`, level: 1, text: `${c.name || `Cartridge ${i + 1}`} cartridge replaced` });
         break;
+      }
       case "uvLampReplaced":
         st.uvLampHours = 0;
         messages.push({ code: `uv_replaced_${now}`, level: 1, text: "UV lamp replaced" });

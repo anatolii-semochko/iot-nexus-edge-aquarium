@@ -1,5 +1,6 @@
 import React, { useMemo, useRef, useState } from 'react'
-import { CButton, CButtonGroup, CFormCheck, CFormInput } from '@coreui/react'
+import { CButton, CButtonGroup, CFormCheck, CFormInput, CFormSwitch } from '@coreui/react'
+import { usePersistedState } from 'src/hooks/usePersistedState'
 import { useSeriesSource } from '../seriesSource'
 import { PERIODS, gaugeValues, periodDomain, withDeviceValues } from '../gaugeModel'
 
@@ -24,9 +25,13 @@ const SENSORS = [
   { id: 'nh4', gauge: 'nh4', key: 'main', label: 'Ammonium NH4', color: '#b45309', off: true },
   { id: 'flow', gauge: 'flow', key: 'main', label: 'Flow', color: '#0e7490' },
   { id: 'clogging', gauge: 'clogging', key: 'main', label: 'Bio-filter clogging', color: '#a16207', off: true },
-  { id: 'filterLiters', gauge: 'filterDays', key: 'liters', label: 'Water filter, left', color: '#64748b' },
-  { id: 'co2Pressure', gauge: 'co2Days', key: 'pressure', label: 'CO2 storage', color: '#1f2937' },
+  { id: 'supply', gauge: 'supply', key: 'main', label: 'Supply pressure', color: '#64748b', darkColor: '#94a3b8', off: true },
+  { id: 'co2Pressure', gauge: 'co2Days', key: 'pressure', label: 'CO2 storage', color: '#1f2937', darkColor: '#cbd5e1' },
   { id: 'roomTemp', gauge: 'roomTemp', key: 'main', label: 'Room temperature', color: '#f97316', off: true },
+  // fresh-water filter cartridges, share left (2026-10-10)
+  ...[['1', '#94a3b8'], ['2', '#d6a85c'], ['3', '#475569', '#cbd5e1']].map(([n, color, darkColor]) => ({
+    id: `cartridge${n}`, gauge: `cartridge${n}`, key: 'main', series: `cartridge${n}.level`, cartridge: true, color, darkColor,
+  })),
   ...['1', '2', '3', '4', '5'].map((n) => ({ id: `bottle${n}`, gauge: `bottle${n}`, key: 'main', series: `bottle${n}.level`, bottle: true, off: true })),
 ].map((c) => ({ series: `${c.gauge}.${c.key}`, ...c }))
 // Activities - a gauge's own on/off value, the pump power, or a device
@@ -34,11 +39,25 @@ const SENSORS = [
 const ACTIVITIES = [
   { id: 'heater', gauge: 'temp', key: 'heating', label: 'Heater', color: '#e55353' },
   { id: 'compressor', gauge: 'o2', key: 'aeration', label: 'Compressor (O2)', color: '#2f7fe6' },
-  { id: 'co2Supply', gauge: 'co2Days', key: 'supply', label: 'CO2 supply', color: '#1f2937' },
+  { id: 'co2Supply', gauge: 'co2Days', key: 'supply', label: 'CO2 supply', color: '#1f2937', darkColor: '#cbd5e1' },
   { id: 'pumpPower', gauge: 'flow', key: 'power', label: 'Circulation pump power', color: '#0e7490' },
   { id: 'uv', device: 'uv', activity: 'uv', series: 'uv.on', label: 'UV sterilizer', color: '#06b6d4' },
   ...['1', '2', '3', '4', '5'].map((n) => ({ id: `dosing${n}`, device: `pump${n}`, series: `pump${n}.on`, bottle: `bottle${n}`, activity: 'dosing' })),
 ].map((c) => ({ series: `${c.gauge}.${c.key}`, ...c }))
+// Chart backgrounds: black (default, AGENTS_TO_DO.md 2026-10-10) or the
+// page's own; a channel's `darkColor` replaces a color too dark for black.
+const CHART_THEMES = {
+  black: { bg: '#000', strip: '#161616', grid: '#2a2a2a', text: '#9ca3af', cursor: '#fff', boxBg: '#111', boxText: '#e5e7eb' },
+  page: {
+    bg: 'none',
+    strip: 'var(--cui-tertiary-bg, #f3f4f6)',
+    grid: 'var(--cui-border-color, #ccc)',
+    text: 'var(--cui-secondary-color, #888)',
+    cursor: 'var(--cui-body-color, #333)',
+    boxBg: 'var(--cui-body-bg, #fff)',
+    boxText: 'var(--cui-body-color, #333)',
+  },
+}
 const PERIOD_OPTIONS = [...PERIODS.map((p) => ({ id: p.id, label: p.title })), { id: 'custom', label: 'Custom' }]
 
 const GUTTER = 150 // left: y labels / activity names
@@ -93,7 +112,7 @@ const channelValue = (ch, el) => {
   if (ch.gauge) {
     const e = el[ch.gauge]
     if (!e) return null
-    if (ch.bottle) return { key: 'main', value: e.state === 'absent' ? null : e.value, limits: e.limits, decimals: 0, unit: '%' }
+    if (ch.bottle || ch.cartridge) return { key: 'main', value: e.state === 'absent' ? null : e.value, limits: e.limits, decimals: 0, unit: '%' }
     const v = gaugeValues(withDeviceValues(e, el)).find((x) => x.key === ch.key)
     return v && e.state !== 'absent' ? v : v && { ...v, value: null }
   }
@@ -105,9 +124,13 @@ const HistoryTab = ({ elements }) => {
   const el = useMemo(() => Object.fromEntries(elements.map((e) => [e.id, e])), [elements])
   const named = (ch) => ({
     ...ch,
-    label: ch.label ?? (ch.bottle && el[ch.bottle === true ? ch.gauge : ch.bottle] ? `Fertilizer ${el[ch.bottle === true ? ch.gauge : ch.bottle].fertilizer}${ch.activity ? ' dosing' : ' level'}` : ch.id),
+    label: ch.label ?? (ch.cartridge && el[ch.gauge] ? `${el[ch.gauge].name} cartridge, left` : null) ?? (ch.bottle && el[ch.bottle === true ? ch.gauge : ch.bottle] ? `Fertilizer ${el[ch.bottle === true ? ch.gauge : ch.bottle].fertilizer}${ch.activity ? ' dosing' : ' level'}` : ch.id),
     color: ch.color ?? el[ch.bottle === true ? ch.gauge : ch.bottle]?.capColor ?? '#64748b',
   })
+  const [prefs, setPrefs] = usePersistedState('aquarium.history', { chartBg: 'black' })
+  const theme = CHART_THEMES[prefs.chartBg] ?? CHART_THEMES.black
+  const dark = theme === CHART_THEMES.black
+  const lineColor = (c) => (dark && c.darkColor) || c.color
   const sensors = SENSORS.map(named)
   const activities = ACTIVITIES.map(named)
   const [checked, setChecked] = useState(() => new Set([...SENSORS, ...ACTIVITIES].filter((c) => !c.off).map((c) => c.id)))
@@ -209,6 +232,12 @@ const HistoryTab = ({ elements }) => {
               />
             </>
           )}
+          <CFormSwitch
+            className="ms-auto mb-0"
+            label="Black background"
+            checked={dark}
+            onChange={(e) => setPrefs({ chartBg: e.target.checked ? 'black' : 'page' })}
+          />
         </div>
         <svg
           ref={svgRef}
@@ -217,12 +246,13 @@ const HistoryTab = ({ elements }) => {
           onMouseMove={onMove}
           onMouseLeave={() => setHoverT(null)}
         >
+          <rect x={GUTTER} y={0} width={plotW} height={CURVES_H} fill={theme.bg} />
           {/* sensor curves, each on its own gauge range (0-100 %) */}
           {[0, 25, 50, 75, 100].map((p) => {
             const y = CURVES_H - (p / 100) * (CURVES_H - 10)
             return (
               <g key={p}>
-                <line x1={GUTTER} y1={y} x2={WIDTH} y2={y} stroke="var(--cui-border-color, #ccc)" strokeWidth={1} />
+                <line x1={GUTTER} y1={y} x2={WIDTH} y2={y} stroke={theme.grid} strokeWidth={1} />
                 <text x={GUTTER - 8} y={y + 4} textAnchor="end" fontSize={11} fill="var(--cui-secondary-color, #888)">
                   {p} %
                 </text>
@@ -233,7 +263,7 @@ const HistoryTab = ({ elements }) => {
             const { min, max } = c.data.v.limits
             const y = (v) => CURVES_H - ((Math.min(max, Math.max(min, v)) - min) / (max - min)) * (CURVES_H - 10)
             const d = c.data.points.map((p, i) => `${i ? 'L' : 'M'}${x(p.t).toFixed(1)} ${y(p.v).toFixed(1)}`).join(' ')
-            return <path key={c.id} d={d} fill="none" stroke={c.color} strokeWidth={1.8} strokeLinejoin="round" />
+            return <path key={c.id} d={d} fill="none" stroke={lineColor(c)} strokeWidth={1.8} strokeLinejoin="round" />
           })}
           {/* time axis */}
           {ticks.map((t, i) => (
@@ -256,16 +286,16 @@ const HistoryTab = ({ elements }) => {
                 <text x={GUTTER - 8} y={top + h / 2 + 4} textAnchor="end" fontSize={11} fill="var(--cui-body-color, #333)">
                   {c.label}
                 </text>
-                <rect x={GUTTER} y={top} width={plotW} height={h} fill="var(--cui-tertiary-bg, #f3f4f6)" />
-                <path d={`${d} V${top + h} H${GUTTER} Z`} fill={c.color} opacity={0.35} />
-                <path d={d} fill="none" stroke={c.color} strokeWidth={1.4} />
+                <rect x={GUTTER} y={top} width={plotW} height={h} fill={dark ? theme.bg : theme.strip} />
+                <path d={`${d} V${top + h} H${GUTTER} Z`} fill={lineColor(c)} opacity={0.35} />
+                <path d={d} fill="none" stroke={lineColor(c)} strokeWidth={1.4} />
               </g>
             )
           })}
           {/* hover readout */}
           {hoverT != null && (
             <g pointerEvents="none">
-              <line x1={x(hoverT)} y1={0} x2={x(hoverT)} y2={height} stroke="var(--cui-body-color, #333)" strokeOpacity={0.35} />
+              <line x1={x(hoverT)} y1={0} x2={x(hoverT)} y2={height} stroke={theme.cursor} strokeOpacity={0.35} />
               {(() => {
                 const lines = [
                   new Date(hoverT).toLocaleString(),
@@ -278,14 +308,14 @@ const HistoryTab = ({ elements }) => {
                 const bx = x(hoverT) + boxW + 12 > WIDTH ? x(hoverT) - boxW - 8 : x(hoverT) + 8
                 return (
                   <g>
-                    <rect x={bx} y={6} width={boxW} height={lines.length * 16 + 8} rx={4} fill="var(--cui-body-bg, #fff)" stroke="var(--cui-border-color, #ccc)" opacity={0.95} />
+                    <rect x={bx} y={6} width={boxW} height={lines.length * 16 + 8} rx={4} fill={theme.boxBg} stroke={theme.grid} opacity={0.95} />
                     {lines.map((line, i) =>
                       typeof line === 'string' ? (
-                        <text key={i} x={bx + 8} y={22} fontSize={11} fontWeight={600} fill="var(--cui-body-color, #333)">
+                        <text key={i} x={bx + 8} y={22} fontSize={11} fontWeight={600} fill={theme.boxText}>
                           {line}
                         </text>
                       ) : (
-                        <text key={i} x={bx + 8} y={22 + i * 16} fontSize={11} fill={line[0].color}>
+                        <text key={i} x={bx + 8} y={22 + i * 16} fontSize={11} fill={lineColor(line[0])}>
                           {line[1]}
                         </text>
                       ),

@@ -15,7 +15,18 @@ export const DEFAULT_CONTROL_CONFIG = {
   treatment: { days: 5, uvWindows: [{ on: "00:00", off: "24:00" }] },
   optionalFilter: { present: true, name: "", inLine: false },
   lowLevel: { pump: true, heater: true, dosing: true, waterChange: true, uv: true },
-  cartridge: { warnLeftL: 200 },
+  // Fresh-water filter (AQUARIUM V3.png, 2026-10-10): three cartridges,
+  // each its own capacity, counter and replacement - like the fertilizer
+  // channels. Warning / error when its share left drops to the percents.
+  cartridge: {
+    warnPercent: 15,
+    errorPercent: 5,
+    list: [
+      { name: "Mesh", capacityL: 3000 },
+      { name: "Pleated", capacityL: 4000 },
+      { name: "Carbon", capacityL: 6000 },
+    ] as { name: string; capacityL: number }[],
+  },
   // Aquarium-wide services (T7/N4): reminder intervals in days (0 = none)
   // and how far a probe may differ from a fresh manual test.
   manualTests: {

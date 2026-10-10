@@ -36,7 +36,7 @@ const SLOW = (ERROR_START - APPEAR_END) / 10
 // Gauge view steps: from `at` seconds each gauge (in GAUGE_ORDER, STAGGER
 // apart) switches to `mode` if it offers it; `periods` - period chip
 // clicks on one gauge's graph.
-const GAUGE_ORDER = ['temp', 'o2', 'ph', 'ec', 'flow', 'clogging', 'co2Days', 'filterDays']
+const GAUGE_ORDER = ['temp', 'no3', 'nh4', 'ec', 'o2', 'ph', 'flow', 'clogging', 'co2Days', 'supply']
 const STAGGER = 0.35
 const VIEW_STEPS = [
   { at: 20, mode: 'digital' },
@@ -47,6 +47,7 @@ const PERIOD_CLICKS = { gauge: 'temp', clicks: [{ at: 31.5, period: '1w' }, { at
 
 const PUMPS = ['pump1', 'pump2', 'pump3', 'pump4', 'pump5']
 const BOTTLES = ['bottle1', 'bottle2', 'bottle3', 'bottle4', 'bottle5']
+const CARTRIDGES = ['cartridge1', 'cartridge2', 'cartridge3']
 
 // Stage 1 order of appearance (groups appear together).
 const APPEAR_ORDER = [
@@ -57,8 +58,8 @@ const APPEAR_ORDER = [
   ['airPump'],
   ['o2', 'ph'],
   ['co2', 'co2Days'],
-  ['tap', 'filter', 'filterDays'],
-  ['ec'],
+  ['tap', 'filter', 'supply', ...CARTRIDGES],
+  ['ec', 'no3', 'nh4'],
   [...PUMPS, ...BOTTLES],
   ['uv'],
   ['weather:cloud'],
@@ -205,8 +206,6 @@ export const buildDemoFrames = (base) => {
           return { ...e, value: clamp(900 + 650 * Math.sin((2 * Math.PI * tau) / (3.3 * SLOW)), 0, 1500), state: stateOf(id, true) }
         case 'clogging':
           return { ...e, value: clamp(45 + 45 * Math.sin((2 * Math.PI * tau) / (2.7 * SLOW) + 1), 0, 100), state: stateOf(id, true) }
-        case 'filterDays':
-          return { ...e, value: running ? Math.max(0, 134 * (1 - tau / (ERROR_START - APPEAR_END))) : 134, state: stateOf(id, true) }
         case 'ec':
           return { ...e, value: sim.ec, state: stateOf(id, true) }
         case 'tap':
@@ -223,6 +222,12 @@ export const buildDemoFrames = (base) => {
         default: {
           const pi = PUMPS.indexOf(id)
           if (pi >= 0) return { ...e, state: stateOf(id, pumpOn[pi]) }
+          // cartridges wear down at their own pace while the demo runs
+          const ci = CARTRIDGES.indexOf(id)
+          if (ci >= 0) {
+            const share = running ? Math.max(0, 1 - tau / ((ERROR_START - APPEAR_END) * (1 + ci * 0.6))) : 1
+            return { ...e, value: e.value * share, leftL: Math.round(e.leftL * share), daysLeft: Math.round(e.daysLeft * share), state: stateOf(id, true) }
+          }
           const bi = BOTTLES.indexOf(id)
           if (bi >= 0) {
             const level = running ? sim.levels[bi] : 100

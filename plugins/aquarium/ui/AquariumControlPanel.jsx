@@ -109,10 +109,20 @@ const AquariumControlPanel = ({ process }) => {
             <Stat label="Now" value={m.dose ? `dosing ${fmt(m.dose.doseL, 1)} L (${m.dose.slot})` : 'idle'} />
             <Stat label="Supply pressure" value={fmt(m.supplyBar, 2)} unit="bar" />
             <Stat label="Fresh water total" value={fmt(m.freshTotalL, 1)} unit="L" />
-            <Stat label="Cartridge left" value={m.cartridgeLeftL} unit="L" tone={m.cartridgeLeftL !== null && m.cartridgeLeftL < cfg.cartridge.warnLeftL ? 'warning' : undefined} />
-            <CButton size="sm" color="secondary" variant="outline" className="mt-2" disabled={busy} onClick={() => action('cartridgeReplaced')}>
-              Cartridge replaced
-            </CButton>
+            {(m.cartridges ?? []).map((c, i) => (
+              <div key={i} className="d-flex align-items-center gap-2">
+                <div className="flex-grow-1">
+                  <Stat
+                    label={`${c.name || `Cartridge ${i + 1}`} left`}
+                    value={c.leftL === null ? null : `${Math.max(0, c.leftL)} L, ${c.daysLeft ?? '-'} d`}
+                    tone={c.zone === 'error' ? 'danger' : c.zone === 'warning' ? 'warning' : undefined}
+                  />
+                </div>
+                <CButton size="sm" color="secondary" variant="outline" className="py-0" disabled={busy} onClick={() => run(() => sendAction(process.id, 'cartridgeReplaced', { index: i }))}>
+                  Replaced
+                </CButton>
+              </div>
+            ))}
           </Card>
         </CCol>
 

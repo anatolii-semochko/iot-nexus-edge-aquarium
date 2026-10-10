@@ -49,7 +49,6 @@ export const useAquariumLive = (selectedId) => {
     const snap = snapshotFrom(aquarium.id, nodes, withLive)
     const light = byKind('aquarium-light-control')
     const dosing = byKind('aquarium-nutrient-dosing')
-    const simulation = withLive.find((p) => p.kind === 'aquarium-simulation' && p.node_id === aquarium.id) ?? null
     const weather = withLive.find((p) => p.kind === 'weather-control') ?? null
     return {
       loading: false,
@@ -63,7 +62,6 @@ export const useAquariumLive = (selectedId) => {
       dosing,
       co2: byKind('aquarium-co2-control'),
       waterQuality: byKind('aquarium-water-quality'),
-      simulation,
       snap,
       elements: liveElements(snap, control?.config?.gauges ?? {}, { light, dosing, weather }),
       refresh: () => setReload((r) => r + 1),

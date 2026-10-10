@@ -26,6 +26,7 @@ const CLOGGING_PER_DAY = 1.1
 
 // Urgency colors by days left.
 const urgency = (days) => (days <= 7 ? 'danger' : days <= 21 ? 'warning' : 'success')
+const dueLabel = (days) => (days < 1 ? (days <= 0 ? 'Now' : 'today') : `${Math.round(days)} d`)
 
 // From the base process's metrics (control.ts) and settings.
 const liveItems = (control) => {
@@ -57,15 +58,16 @@ const liveItems = (control) => {
 
 const maintenanceItems = (el, control) => {
   const items = control ? liveItems(control) : [...MAINTENANCE_STUBS]
-  if (el.filterDays && el.filterDays.state !== 'absent') {
-    const liters = el.filterDays.extra?.find((x) => x.key === 'liters')
+  ;['1', '2', '3'].forEach((n) => {
+    const c = el[`cartridge${n}`]
+    if (!c || c.state === 'absent' || c.daysLeft == null) return
     items.push({
-      id: 'filter',
-      title: 'Water filter cartridge',
-      detail: liters?.value != null ? `${Math.round(liters.value)} L left` : 'Cartridge replacement',
-      days: el.filterDays.value,
+      id: `cartridge${n}`,
+      title: `Water filter: ${c.name} cartridge`,
+      detail: c.leftL != null ? `${Math.max(0, Math.round(c.leftL))} L left` : 'Cartridge replacement',
+      days: c.daysLeft,
     })
-  }
+  })
   if (el.co2Days && el.co2Days.state !== 'absent') {
     const pressure = el.co2Days.extra?.find((x) => x.key === 'pressure')
     items.push({
@@ -104,21 +106,21 @@ const ServiceTab = ({ elements, live }) => {
   const items = maintenanceItems(el, live?.control)
   return (
     <>
-    // the photo sets the row height; the list fills it and scrolls
+    {/* the photo sets the row height; the list fills it and scrolls */}
     <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 3fr) minmax(0, 2fr)', gap: '1rem' }}>
       <img src={aquariumImage} alt="Aquarium" style={{ width: '100%', display: 'block', borderRadius: 6 }} />
       <div style={{ position: 'relative', minHeight: '12rem' }}>
         <div className="border rounded" style={{ position: 'absolute', inset: 0, overflowY: 'auto' }}>
           <div className="px-3 py-2 border-bottom fw-semibold small text-body-secondary text-uppercase">Maintenance</div>
-          {items.map((item) => (
-            <div key={item.id} className="d-flex align-items-center gap-2 px-3 py-2 border-bottom">
+          {items.map((item, i) => (
+            <div key={item.id} className={`d-flex align-items-center gap-2 px-3 py-1${i < items.length - 1 ? ' border-bottom' : ''}`}>
               {item.color && <span style={{ width: 10, height: 10, borderRadius: '50%', background: item.color, flex: 'none' }} />}
               <div className="flex-grow-1" style={{ minWidth: 0 }}>
                 <div className="fw-semibold">{item.title}</div>
                 <div className="small text-body-secondary text-truncate">{item.detail}</div>
               </div>
-              <CBadge color={urgency(item.days)} className="flex-none" style={{ minWidth: '4.5rem' }}>
-                {item.days < 1 ? (item.days <= 0 ? 'now' : 'today') : `${Math.round(item.days)} d`}
+              <CBadge color={urgency(item.days)} className="flex-none" style={{ minWidth: '4.5rem', fontSize: '1em' }}>
+                {dueLabel(item.days)}
               </CBadge>
             </div>
           ))}

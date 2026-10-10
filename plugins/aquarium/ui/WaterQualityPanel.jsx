@@ -20,7 +20,7 @@ const ITEMS = [
 ]
 const COLOR = { ok: 'success', warning: 'warning', error: 'danger' }
 // these values' limits don't depend on the aquarium's snapshot
-const STUB = { equipment: { volumeL: 0, pumpMaxLph: 0, cartridgeL: 0 }, waterChangeDailyPercent: 0 }
+const STUB = { equipment: { volumeL: 0, pumpMaxLph: 0 }, waterChangeDailyPercent: 0 }
 
 const WaterQualityPanel = ({ process }) => {
   const live = useProcessLiveState(process.id)

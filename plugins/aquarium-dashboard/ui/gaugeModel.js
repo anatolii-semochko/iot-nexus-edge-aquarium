@@ -84,11 +84,15 @@ export const gaugeValues = (e) => [
 // Modes this gauge offers, in cycling order (analog always).
 export const gaugeModes = (e) => MODE_ORDER.filter((m) => m === 'analog' || e.modes?.[m]?.length)
 
-// Values shown in `mode` (analog defaults to the main value alone).
+// Values shown in `mode` (analog defaults to the main value alone). A
+// value with `shownWhen: '<key>'` appears on the live faces (analog,
+// digital) only while that on/off value is on - e.g. CO2 bubbles only
+// while CO2 is supplied (2026-10-10); the graph always keeps it.
 export const valuesForMode = (e, mode) => {
   const all = gaugeValues(e)
   const keys = e.modes?.[mode] ?? ['main']
-  return keys.map((k) => all.find((v) => v.key === k)).filter(Boolean)
+  const shown = (v) => mode === 'graph' || !v.shownWhen || all.find((x) => x.key === v.shownWhen)?.value === 1
+  return keys.map((k) => all.find((v) => v.key === k)).filter((v) => v && shown(v))
 }
 
 export const hasReading = (v) => v.value != null && !Number.isNaN(v.value)

@@ -91,8 +91,11 @@ Clogging always uses the curve of the current path.
 2. Put the optional filter in line.
 3. When the treatment ends, a message reminds you to go back to bypass.
 
-**Fresh-water cartridge** - replace it, then panel: "Cartridge
-replaced" (the liters left restart from the capacity).
+**Fresh-water filter cartridges** - three, each with its own name,
+capacity (settings, Water change tab), liters and days left. Replace
+one, then press "Replaced" on its row in the panel - only that one's
+liters restart from its capacity. A warning / an error when its share
+left drops to the set percents.
 
 **UV lamp** - replace it, then "Lamp replaced".
 

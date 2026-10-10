@@ -7,6 +7,7 @@ import Co2ControlPanel from './Co2ControlPanel'
 import Co2ControlSettingsSection from './Co2ControlSettingsSection'
 import DosingPanel from './DosingPanel'
 import DosingSettingsSection from './DosingSettingsSection'
+import SimulationPanel from './SimulationPanel'
 import WaterQualityPanel from './WaterQualityPanel'
 import WaterQualitySettingsSection from './WaterQualitySettingsSection'
 
@@ -20,3 +21,4 @@ processTypeRegistry.registerPanel('aquarium-water-quality', WaterQualityPanel)
 processTypeRegistry.registerSettingsSection('aquarium-water-quality', WaterQualitySettingsSection, '*')
 processTypeRegistry.registerPanel('aquarium-nutrient-dosing', DosingPanel)
 processTypeRegistry.registerSettingsSection('aquarium-nutrient-dosing', DosingSettingsSection, '*')
+processTypeRegistry.registerPanel('aquarium-simulation', SimulationPanel)

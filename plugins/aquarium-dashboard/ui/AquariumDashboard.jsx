@@ -25,7 +25,6 @@ import GaugeConfigModal, { LIMIT_FIELDS } from './GaugeConfigModal'
 import { DEMO_ELEMENTS, DEMO_STORAGE_KEY } from './demoElements'
 import { LiveSeriesProvider } from './seriesSource'
 import { useAquariumLive } from './useAquariumLive'
-import SimulationTab from './tabs/SimulationTab'
 import ConfigurationTab from './tabs/ConfigurationTab'
 import HistoryTab from './tabs/HistoryTab'
 import LogsTab from './tabs/LogsTab'
@@ -86,8 +85,8 @@ const useDemoFrame = (playing, frames) => {
 
 // Tabs under the aquarium scene (AGENTS_TO_DO.md 2026-10-06) - only the
 // open one is mounted (no fetching behind closed tabs); the open one is
-// remembered in the cookie `aquarium.dashboard`. Simulation - only for an
-// aquarium with a simulation process.
+// remembered in the cookie `aquarium.dashboard`. Simulation controls live
+// in the aquarium-simulation process panel on the Simulator page.
 const TABS = [
   { key: 'service', label: 'Service' },
   { key: 'logs', label: 'Logs' },
@@ -95,7 +94,6 @@ const TABS = [
   { key: 'mainLight', label: 'Main Light' },
   { key: 'statistic', label: 'Statistic' },
   { key: 'configuration', label: 'Configuration' },
-  { key: 'simulation', label: 'Simulation', live: true },
 ]
 
 const AquariumDashboard = () => {
@@ -110,8 +108,7 @@ const AquariumDashboard = () => {
   const [pendingGauges, setPendingGauges] = useState({})
   const [saveError, setSaveError] = useState(null)
 
-  const tabs = TABS.filter((t) => !t.live || (!demo && live.simulation))
-  const activeTab = tabs.some((t) => t.key === prefs.tab) ? prefs.tab : 'service'
+  const activeTab = TABS.some((t) => t.key === prefs.tab) ? prefs.tab : 'service'
 
   const patch = (id, changes) => setDemoElements((list) => list.map((e) => (e.id === id ? { ...e, ...changes } : e)))
   const patchLimit = (e, field, value) => patch(e.id, { limits: { ...e.limits, [field]: value } })
@@ -183,7 +180,7 @@ const AquariumDashboard = () => {
       <div className="px-2">
         <CTabs activeItemKey={activeTab} onChange={(tab) => setPrefs({ tab })} className="mt-3">
           <CTabList variant="tabs" className="mb-3">
-            {tabs.map((t) => (
+            {TABS.map((t) => (
               <CTab key={t.key} itemKey={t.key}>
                 {t.label}
               </CTab>
@@ -196,7 +193,6 @@ const AquariumDashboard = () => {
         {activeTab === 'mainLight' && <MainLightTab live={demo ? null : live} />}
         {activeTab === 'statistic' && <StatisticTab live={demo ? null : live} />}
         {activeTab === 'configuration' && <ConfigurationTab elements={elements} onValueChange={patchValue} />}
-        {activeTab === 'simulation' && !demo && <SimulationTab live={live} />}
       </div>
     </>
   )

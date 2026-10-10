@@ -55,7 +55,7 @@ export function registerAquariumWaterQuality(register: any, ctx: any): void {
     const values: Record<string, number | null> = {};
     const gaugeConfig = topology.controlProcess?.config?.gauges ?? {};
     // limits of these values don't depend on the snapshot - a stub is enough
-    const snapshotStub: any = { equipment: { volumeL: 0, pumpMaxLph: 0, cartridgeL: 0 }, waterChangeDailyPercent: 0 };
+    const snapshotStub: any = { equipment: { volumeL: 0, pumpMaxLph: 0 }, waterChangeDailyPercent: 0 };
     let ledState: "ok" | "warning" | "error" = "ok";
 
     // a calibration wizard has this probe in a solution: no reading, no checks

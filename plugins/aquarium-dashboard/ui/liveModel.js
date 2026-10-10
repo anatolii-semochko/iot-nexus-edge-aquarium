@@ -31,6 +31,7 @@ export const gaugeElement = (g, snap, gaugeConfig) => {
       steps: v.steps,
       onoff: v.onoff,
       device: v.device,
+      shownWhen: v.shownWhen,
     }
   }
   const [main, ...extra] = g.values
@@ -80,7 +81,7 @@ export const liveElements = (snap, gaugeConfig, { light, dosing, weather }) => {
   const clog = c?.clogPercent
   const devices = [
     { id: 'tap', name: 'Fresh water refill', state: onState(has.control, Boolean(c?.dose)) },
-    { id: 'filter', name: 'Water filter', state: has.control ? (c.cartridgeLeftL !== null && c.cartridgeLeftL <= 0 ? 'error' : 'active') : 'absent' },
+    { id: 'filter', name: 'Water filter', state: has.control ? ((c.cartridges ?? []).some((x) => x.leftL !== null && x.leftL <= 0) ? 'error' : 'active') : 'absent' },
     { id: 'heater', name: 'Heater', state: onState(has.control, c?.heaterOn) },
     { id: 'pump', name: 'Circulation pump', state: has.control ? (c.flowLph === null ? 'error' : c.flowLph > 0 ? 'active' : 'inactive') : 'absent' },
     { id: 'strainer', name: 'Bio-filter', state: has.control ? (typeof clog === 'number' && clog > 80 ? 'error' : 'active') : 'absent' },
@@ -118,8 +119,26 @@ export const liveElements = (snap, gaugeConfig, { light, dosing, weather }) => {
     ]
   })
 
+  // Fresh-water filter cartridges (AQUARIUM V3.png, 2026-10-10) - like
+  // the bottles: share left, zone, liters and days left.
+  const cartridges = [1, 2, 3].map((n, i) => {
+    const x = c?.cartridges?.[i]
+    return {
+      id: `cartridge${n}`,
+      kind: 'cartridge',
+      name: x?.name || `Cartridge ${n}`,
+      unit: '%',
+      state: !has.control || !x ? 'absent' : x.percent === null ? 'inactive' : x.zone === 'error' ? 'error' : 'active',
+      value: x?.percent ?? null,
+      leftL: x?.leftL ?? null,
+      daysLeft: x?.daysLeft ?? null,
+      limits: { min: 0, max: 100, errLow: x?.errorPercent ?? null, warnLow: x?.warnPercent ?? null, warnHigh: null, errHigh: null },
+    }
+  })
+
   return [
     ...gauges,
+    ...cartridges,
     // no rain sensing yet - a present weather station shows its cloud without rain
     { id: 'weather', kind: 'weather', name: 'Weather', state: weather ? 'inactive' : 'absent', thunder: false },
     lamp,

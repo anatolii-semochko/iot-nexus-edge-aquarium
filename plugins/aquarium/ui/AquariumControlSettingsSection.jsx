@@ -1,5 +1,5 @@
 import React, { useState } from 'react'
-import { CCol, CRow } from '@coreui/react'
+import { CCol, CFormInput, CRow, CTable, CTableBody, CTableDataCell, CTableHead, CTableHeaderCell, CTableRow } from '@coreui/react'
 import { DEFAULT_EQUIPMENT, DEFAULT_BIOLOGY } from '../model.ts'
 import { withControlDefaults } from '../controlConfig.ts'
 import { NumberField, SelectField, SignalingField, SwitchField, TextField, TimesField, WindowsField } from './fields'
@@ -39,6 +39,7 @@ const AquariumControlSettingsSection = ({ process, groups, extraConfigRef, activ
     extraConfigRef.current = next
   }
   const patch = (section, changes) => stage({ ...state, [section]: { ...state[section], ...changes } })
+  const patchCartridge = (i, changes) => patch('cartridge', { list: state.cartridge.list.map((c, j) => (j === i ? { ...c, ...changes } : c)) })
 
   const pairValid = (p) => p.onBelow !== null && p.offAbove !== null && p.onBelow < p.offAbove
   const editPair = (key, changes) => {
@@ -70,7 +71,6 @@ const AquariumControlSettingsSection = ({ process, groups, extraConfigRef, activ
             <NumberField label="CO2 storage volume (cylinders)" unit="L" value={eq.co2StorageL} onChange={(v) => patch('equipment', { co2StorageL: v })} />
             <NumberField label="CO2 storage pressure = 100 %" unit="bar" value={eq.co2FullBar} onChange={(v) => patch('equipment', { co2FullBar: v })} />
             <NumberField label="CO2 storage pressure = 0 % (minimum that still pushes bubbles)" unit="bar" value={eq.co2MinBar} onChange={(v) => patch('equipment', { co2MinBar: v })} />
-            <NumberField label="Fresh-water cartridge capacity" unit="L" value={eq.cartridgeL} onChange={(v) => patch('equipment', { cartridgeL: v })} />
             <NumberField label="Fertilizer bottle volume" unit="ml" min={1} max={100000} value={eq.bottleMl} onChange={(v) => patch('equipment', { bottleMl: v })} />
             <NumberField label="Circulation pump power at 100 %" unit="W" value={eq.pumpWatts} onChange={(v) => patch('equipment', { pumpWatts: v })} />
             <NumberField label="Air compressor power" unit="W" value={eq.aeratorWatts} onChange={(v) => patch('equipment', { aeratorWatts: v })} />
@@ -198,7 +198,29 @@ const AquariumControlSettingsSection = ({ process, groups, extraConfigRef, activ
           <CCol md={6}>
             <NumberField label="Minimum supply pressure" unit="bar" value={state.waterChange.minSupplyBar} onChange={(v) => patch('waterChange', { minSupplyBar: v })} help="Below it a dose is skipped." />
             <NumberField label="Expected fresh-water flow" unit="L/min" value={state.waterChange.expectedLpm} onChange={(v) => patch('waterChange', { expectedLpm: v })} help="Sizes the valve's safety window (2x the expected time)." />
-            <NumberField label="Cartridge reminder below" unit="L" value={state.cartridge.warnLeftL} onChange={(v) => patch('cartridge', { warnLeftL: v })} />
+            <h6 className="mt-3">Fresh-water filter cartridges</h6>
+            <CTable small className="align-middle mb-2">
+              <CTableHead>
+                <CTableRow>
+                  <CTableHeaderCell>Name</CTableHeaderCell>
+                  <CTableHeaderCell>Capacity, L</CTableHeaderCell>
+                </CTableRow>
+              </CTableHead>
+              <CTableBody>
+                {state.cartridge.list.map((c, i) => (
+                  <CTableRow key={i}>
+                    <CTableDataCell>
+                      <CFormInput size="sm" value={c.name} placeholder={`Cartridge ${i + 1}`} onChange={(e) => patchCartridge(i, { name: e.target.value })} />
+                    </CTableDataCell>
+                    <CTableDataCell>
+                      <CFormInput size="sm" type="number" min={1} step="any" style={{ width: '7rem' }} value={c.capacityL ?? ''} onChange={(e) => patchCartridge(i, { capacityL: e.target.value === '' ? 0 : Number(e.target.value) })} />
+                    </CTableDataCell>
+                  </CTableRow>
+                ))}
+              </CTableBody>
+            </CTable>
+            <NumberField label="Warning at" unit="% left" value={state.cartridge.warnPercent} onChange={(v) => patch('cartridge', { warnPercent: v })} />
+            <NumberField label="Error at" unit="% left" value={state.cartridge.errorPercent} onChange={(v) => patch('cartridge', { errorPercent: v })} />
           </CCol>
         </CRow>
       )}

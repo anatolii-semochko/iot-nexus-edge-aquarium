@@ -280,9 +280,8 @@ const UV_PARTS = {
   cap: { w: 35.8, h: 39.4, r: 3.8 },
   collar: { w: 34.7, h: 31.9 },
   glass: { w: 30.1 },
-  // U lamp: legs this far from the center, tube width, gap between the
-  // bend and the glass bottom
-  lamp: { offset: 5.6, w: 4.4, bottomGap: 4.3 },
+  // U lamp: legs this far from the center, tube width
+  lamp: { offset: 5.6, w: 4.4 },
 }
 export const UV_WIDTH = UV_PARTS.cap.w
 const UV_CAP_TOP = UV_PARTS.cable.h + UV_PARTS.sleeve.h
@@ -304,7 +303,10 @@ export const UvSterilizer = ({ x, y, state, glassLen = 186.4 }) => {
   const glassR = glass.w / 2
   const glassBottom = UV_GLASS_TOP + glassLen
   const ledY = UV_CAP_TOP + cap.h * 0.48
-  const lampBendY = glassBottom - UV_PARTS.lamp.bottomGap - UV_PARTS.lamp.offset
+  // the bend keeps the same gap to the glass as the legs at the sides
+  // (AQUARIUM V3.png, 2026-10-10) - one even channel all along the sleeve
+  const sideGap = glassR - UV_PARTS.lamp.offset - UV_PARTS.lamp.w / 2
+  const lampBendY = glassBottom - sideGap - UV_PARTS.lamp.w / 2 - UV_PARTS.lamp.offset
   return (
     <g transform={`translate(${x} ${y})`}>
       <title>UV sterilizer</title>
@@ -496,34 +498,20 @@ export const FertilizerBottle = ({ x, y, state, level, limits, capColor, fertili
 
 // --- Three-stage water filter -----------------------------------------------
 // The whole shape after the user's images/water-filter-2.png (2026-10-04,
-// cut-out version; its chrome faucet and stickers left out), scaled ~0.385
-// and simplified: one wide white head - a top bar with dark fittings at
-// both ends in front of a back plate - three dome caps with a small skirt,
-// and straight housings with slightly rounded bottoms. The housings are
-// see-through, showing the cartridges (after images/cartrige.png):
-// 1 mechanical - white with a blue net, orange end seals; 2 softening -
-// white paper accordion (grey folds), two blue end seals of the same shape; 3 carbon -
-// dark grey mesh. Local size ~212 x 183; the refill line enters the back
-// plate's right side around y 20.
+// cut-out version; its chrome faucet and stickers left out), simplified:
+// one wide white head - a top bar in front of a back plate - three dome
+// caps with a small skirt, and straight see-through housings with slightly
+// rounded bottoms. AQUARIUM V3.png (2026-10-10): three separate cartridges,
+// each its own resource like a fertilizer bottle - filled to the share of
+// its liters left, green/yellow/red by its zone, labeled with its name,
+// liters and days left; no dark fittings at the bar ends.
+// Local size ~212 x 184; the refill line enters the back plate's right
+// side at FILTER_INLET. `sx` / `sy` - drawing scales (shapes only, the
+// labels are placed, not scaled - as FertilizerBottle).
 const WATER_FILTER_PALETTES = {
-  natural: {
-    head: '#f1f4f7', headEdge: '#8a929a', fitting: '#4a4f56', glass: '#dcebf3', glassEdge: '#6b8494',
-    netBg: '#f4f8fc', net: '#3f86d6', netCap: '#e0702c',
-    pleatBg: '#fbfbf8', pleat: '#8f969d', pleatCap: '#2f6fd6',
-    carbon: '#5a5f64', mesh: '#82888e',
-  },
-  absent: {
-    head: '#f6f8fa', headEdge: '#dde2e7', fitting: '#dde2e7', glass: '#f3f6f8', glassEdge: '#dde2e7',
-    netBg: '#f3f6f8', net: '#e3e7ec', netCap: '#e3e7ec',
-    pleatBg: '#f3f6f8', pleat: '#e3e7ec', pleatCap: '#e3e7ec',
-    carbon: '#e3e7ec', mesh: '#eef1f4',
-  },
-  error: {
-    head: '#fbe6e6', headEdge: '#e58e8e', fitting: '#c43c3c', glass: '#fbe6e6', glassEdge: '#e55353',
-    netBg: '#fbeaea', net: '#e07a7a', netCap: '#d65a5a',
-    pleatBg: '#fbeaea', pleat: '#d97373', pleatCap: '#a83232',
-    carbon: '#b84444', mesh: '#d46a6a',
-  },
+  natural: { head: '#f1f4f7', headEdge: '#8a929a', glass: '#dcebf3', glassEdge: '#6b8494', cartridge: '#f3f8fb', text: '#24272b' },
+  absent: { head: '#f6f8fa', headEdge: '#dde2e7', glass: '#f3f6f8', glassEdge: '#dde2e7', cartridge: '#f6f8fa', text: '#c3cad3' },
+  error: { head: '#fbe6e6', headEdge: '#e58e8e', glass: '#fbe6e6', glassEdge: '#e55353', cartridge: '#f8d3d3', text: '#7a1f1f' },
 }
 // Outline weight - bolder, in line with the rest of the panel (2026-10-04).
 const FILTER_STROKE = 3
@@ -531,91 +519,88 @@ const FILTER_CENTERS = [38, 106, 174] // housing centers, evenly spaced
 const HOUSING_HALF = 26 // housings 52 wide
 const HOUSING_TOP = 50
 const HOUSING_BOTTOM = 183
+export const FILTER_INLET = { x: 211, y: 24 }
 const housingPath = (c) =>
   `M${c - HOUSING_HALF} ${HOUSING_TOP} V${HOUSING_BOTTOM - 9} Q${c - HOUSING_HALF} ${HOUSING_BOTTOM} ${c - HOUSING_HALF + 9} ${HOUSING_BOTTOM} ` +
   `H${c + HOUSING_HALF - 9} Q${c + HOUSING_HALF} ${HOUSING_BOTTOM} ${c + HOUSING_HALF} ${HOUSING_BOTTOM - 9} V${HOUSING_TOP} Z`
 const capPath = (c) => `M${c - 30} 43 V31 Q${c - 30} 10 ${c - 9} 10 H${c + 9} Q${c + 30} 10 ${c + 30} 31 V43 Z`
-// Accordion fold positions across the cartridge (-1..1): sin of evenly
-// spaced angles - wider in the middle, denser at the edges.
-const ACCORDION = Array.from({ length: 13 }, (_, i) => Math.sin(((i - 6) * 13 * Math.PI) / 180))
-// Cartridge: 34 wide, its two end seals 36 wide.
-const CART = { half: 17, top: 58, bottom: 176, seal: 8 }
+// Cartridge inside its housing: 36 wide.
+const CART = { half: 18, top: 56, bottom: 177, r: 3 }
 
-export const WaterFilter = ({ x, y, state }) => {
+// `cartridges` - [{ name, state, value (% left), limits, leftL, daysLeft }]
+// by position (absent/missing = a light placeholder).
+export const WaterFilter = ({ x, y, state, cartridges = [], sx = 1, sy = 1 }) => {
   const p = WATER_FILTER_PALETTES[variantOf(state)]
-  const netId = useId()
-  const meshId = useId()
   const clipBase = useId()
-  const seals = (c, color) => (
-    <>
-      <rect x={c - CART.half - 1} y={CART.top - 2} width={2 * CART.half + 2} height={CART.seal} rx={3} fill={color} />
-      <rect x={c - CART.half - 1} y={CART.bottom - CART.seal + 2} width={2 * CART.half + 2} height={CART.seal} rx={3} fill={color} />
-    </>
-  )
+  // one name size for all three, fitted to the longest name
+  const labelWidth = 2 * CART.half * sx - 6
+  const longest = Math.max(1, ...cartridges.map((c) => (c?.name ?? '').length))
+  const nameSize = Math.min(15, labelWidth / (longest * 0.62))
   return (
     <g transform={`translate(${x} ${y})`}>
       <title>Filter</title>
-      <defs>
-        <pattern id={netId} width={6} height={6} patternUnits="userSpaceOnUse">
-          <path d="M0 0 L6 6 M6 0 L0 6" stroke={p.net} strokeWidth={1.1} />
-        </pattern>
-        <pattern id={meshId} width={7} height={7} patternUnits="userSpaceOnUse">
-          <path d="M0 3.5 L3.5 0 L7 3.5 L3.5 7 Z" fill="none" stroke={p.mesh} strokeWidth={1} />
-        </pattern>
-        {FILTER_CENTERS.map((c, i) => (
-          <clipPath key={c} id={`${clipBase}-${i}`}>
-            <path d={housingPath(c)} />
-          </clipPath>
-        ))}
-      </defs>
-      {/* back plate */}
-      <rect x={2} y={4} width={208} height={46} rx={10} fill={p.head} stroke={p.headEdge} strokeWidth={FILTER_STROKE} />
-      {FILTER_CENTERS.map((c, i) => {
-        const w = 2 * CART.half
-        const cx = c - CART.half
-        const h = CART.bottom - CART.top
-        return (
-          <g key={c}>
-            <path d={housingPath(c)} fill={p.glass} opacity={0.5} />
-            <g clipPath={`url(#${clipBase}-${i})`}>
-              {i === 0 && (
-                <>
-                  <rect x={cx} y={CART.top} width={w} height={h} rx={3} fill={p.netBg} />
-                  <rect x={cx} y={CART.top} width={w} height={h} fill={`url(#${netId})`} />
-                  {seals(c, p.netCap)}
-                </>
+      <g transform={`scale(${sx} ${sy})`}>
+        <defs>
+          {FILTER_CENTERS.map((c, i) => (
+            <clipPath key={c} id={`${clipBase}-${i}`}>
+              <rect x={c - CART.half} y={CART.top} width={2 * CART.half} height={CART.bottom - CART.top} rx={CART.r} />
+            </clipPath>
+          ))}
+        </defs>
+        {/* back plate */}
+        <rect x={2} y={4} width={208} height={46} rx={10} fill={p.head} stroke={p.headEdge} strokeWidth={FILTER_STROKE} />
+        {FILTER_CENTERS.map((c, i) => {
+          const cart = cartridges[i]
+          const absent = !cart || cart.state === 'absent'
+          const error = cart?.state === 'error'
+          const lv = Math.min(100, Math.max(0, cart?.value ?? 0))
+          const h = CART.bottom - CART.top
+          const top = CART.bottom - (h * lv) / 100
+          const fill = error ? '#d64545' : FILL_COLORS[zoneAt(lv, cart?.limits ?? {})]
+          return (
+            <g key={c}>
+              <path d={housingPath(c)} fill={p.glass} opacity={0.5} />
+              <rect x={c - CART.half} y={CART.top} width={2 * CART.half} height={h} rx={CART.r} fill={absent ? p.head : p.cartridge} />
+              {!absent && cart.value != null && lv > 0 && (
+                <rect x={c - CART.half} y={top} width={2 * CART.half} height={CART.bottom - top} fill={fill} opacity={0.8} clipPath={`url(#${clipBase}-${i})`} />
               )}
-              {i === 1 && (
-                <>
-                  <rect x={cx} y={CART.top} width={w} height={h} rx={3} fill={p.pleatBg} />
-                  {/* paper accordion: folds evenly spaced around the round
-                      cartridge, so they look wider apart in the middle and
-                      crowd towards the edges */}
-                  {ACCORDION.map((t) => (
-                    <line key={t} x1={c + CART.half * t} y1={CART.top} x2={c + CART.half * t} y2={CART.bottom} stroke={p.pleat} strokeWidth={1.2} />
-                  ))}
-                  {seals(c, p.pleatCap)}
-                </>
-              )}
-              {i === 2 && (
-                <>
-                  <rect x={cx} y={CART.top} width={w} height={h} rx={3} fill={p.carbon} />
-                  <rect x={cx} y={CART.top} width={w} height={h} fill={`url(#${meshId})`} />
-                </>
-              )}
+              <rect x={c - CART.half} y={CART.top} width={2 * CART.half} height={h} rx={CART.r} fill="none" stroke={absent ? p.headEdge : '#24272b'} strokeWidth={1.5} />
+              <path d={housingPath(c)} fill="none" stroke={p.glassEdge} strokeWidth={FILTER_STROKE} />
+              <path d={`M${c - HOUSING_HALF + 4} ${HOUSING_TOP + 6} V${HOUSING_BOTTOM - 12}`} stroke="#fff" strokeWidth={2.5} strokeLinecap="round" opacity={0.6} />
+              {/* dome cap + skirt */}
+              <path d={capPath(c)} fill={p.head} stroke={p.headEdge} strokeWidth={FILTER_STROKE} />
+              <rect x={c - 32} y={41} width={64} height={9} rx={3} fill={p.head} stroke={p.headEdge} strokeWidth={FILTER_STROKE} />
             </g>
-            <path d={housingPath(c)} fill="none" stroke={p.glassEdge} strokeWidth={FILTER_STROKE} />
-            <path d={`M${c - HOUSING_HALF + 6} ${HOUSING_TOP + 6} V${HOUSING_BOTTOM - 12}`} stroke="#fff" strokeWidth={3.5} strokeLinecap="round" opacity={0.6} />
-            {/* dome cap + skirt */}
-            <path d={capPath(c)} fill={p.head} stroke={p.headEdge} strokeWidth={FILTER_STROKE} />
-            <rect x={c - 32} y={41} width={64} height={9} rx={3} fill={p.head} stroke={p.headEdge} strokeWidth={FILTER_STROKE} />
+          )
+        })}
+        {/* top bar */}
+        <rect x={0} y={1} width={212} height={9} rx={4.5} fill={p.head} stroke={p.headEdge} strokeWidth={FILTER_STROKE} />
+      </g>
+      {/* labels, as on the fertilizer bottles */}
+      {FILTER_CENTERS.map((c, i) => {
+        const cart = cartridges[i]
+        if (!cart) return null
+        const absent = cart.state === 'absent'
+        const text = absent ? WATER_FILTER_PALETTES.absent.text : cart.state === 'error' ? WATER_FILTER_PALETTES.error.text : p.text
+        const mid = (CART.top + CART.bottom) / 2
+        return (
+          <g key={c} fill={text} fontWeight={700} textAnchor="middle">
+            <text x={c * sx} y={(mid - 22) * sy} fontSize={nameSize} fontWeight={800}>
+              {cart.name}
+            </text>
+            {cart.leftL != null && (
+              <text x={c * sx} y={mid * sy} fontSize={Math.min(13, labelWidth / 3.3)}>
+                {`${Math.max(0, Math.round(cart.leftL))}L`}
+              </text>
+            )}
+            {cart.daysLeft != null && (
+              <text x={c * sx} y={(mid + 20) * sy} fontSize={13}>
+                {`${Math.max(0, Math.round(cart.daysLeft))}d`}
+              </text>
+            )}
           </g>
         )
       })}
-      {/* top bar with dark fittings at both ends */}
-      <rect x={0} y={1} width={212} height={9} rx={4.5} fill={p.head} stroke={p.headEdge} strokeWidth={FILTER_STROKE} />
-      <rect x={-4} y={0} width={7} height={11} rx={2} fill={p.fitting} />
-      <rect x={209} y={0} width={7} height={11} rx={2} fill={p.fitting} />
     </g>
   )
 }

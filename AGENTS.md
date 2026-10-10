@@ -5924,7 +5924,7 @@ convenient.
 ## Aquarium info panel (Dashboard) - temporary template
 
 (Since 2026-10-09 the dashboard runs on live data - see "Dashboard on
-live data, gauges, history, Simulation tab" below. What follows still
+live data, gauges, history, simulation controls" below. What follows still
 describes the scene, the gauges and the demo mode.)
 
 Added 2026-09-29 (AGENTS_TO_DO.md). `plugins/aquarium-dashboard/ui/`
@@ -6468,7 +6468,7 @@ one per dosing node, attached by `parent_id`, seed 028. Settings are in
   stored a 5-point non-linear table, and a full bottle then read
   1996/2000 ml.
 
-## Dashboard on live data, gauges, history, Simulation tab (2026-10-09)
+## Dashboard on live data, gauges, history, simulation controls (2026-10-09)
 
 Stage 7. The dashboard draws a REAL aquarium. The 60-second demo stays
 as a separate mode ("Play demo"); it is also shown when no aquarium
@@ -6476,8 +6476,9 @@ exists.
 
 **One definition of the measured values** - `plugins/aquarium/gauges.ts`
 (`GAUGE_DEFS`):
-- What it defines: each gauge (scene or not - NO3, NH4 and room
-  temperature are History/Configuration only), its values, which
+- What it defines: each gauge (scene or not - room temperature is
+  History/Configuration only; NO3 and NH4 joined the scene on
+  2026-10-10 as a small row under O2/pH, placement provisional), its values, which
   module's process metrics they come from, default limits and WEM
   levels, modes and graph period.
 - `snapshotFrom(aquariumNodeId, nodes, processes)` builds the
@@ -6540,14 +6541,20 @@ Routes:
     bottles, clogging) plus `TestsAndCalibrationCard`;
   - Logs - the aquarium's processes only, via core's new
     `/log-messages?processIds=`;
-  - History;
+  - History - the plot area is black by default, with a "Black
+    background" switch back to the page's own (remembered in
+    `aquarium.history`); channels too dark for black have a `darkColor`;
   - Main Light - the light attached to this aquarium;
   - Statistic;
   - Configuration - persisted;
-  - **Simulation** (S2), only with a simulation process: its switch,
-    the model's truth, fault toggles (dosing per channel), a person's
-    physical acts, and "Take test samples" (files KH/pH/NO3/NH4 from
-    the truth with a drop test's error).
+- Simulation controls (S2) are no longer a dashboard tab (2026-10-10):
+  they are the `aquarium-simulation` process panel
+  (`plugins/aquarium/ui/SimulationPanel.jsx`) on the Simulator page -
+  the model's truth, fault toggles (dosing per channel), a person's
+  physical acts, and "Take test samples" (files KH/pH/NO3/NH4 from the
+  truth with a drop test's error). Its on/off is the Simulator row's own
+  switch. Simulation processes are not listed on the Processes page
+  (core `ProcessesList.jsx`).
 - Simulated bottles hold fertilizer or water (`bottleWater`).
   Calibrations fill with water (answer 20), so they no longer dump
   "fertilizer" into the tank.
@@ -6680,3 +6687,37 @@ AGENTS.md section 88), falling back to single reads on an older core.
 The light simulation and the light control's per-channel actual-power
 reads are batched too. The light simulation caches its targets' static
 capabilities (min/max) for an hour.
+
+## AQUARIUM V3 layout and the three filter cartridges (2026-10-10)
+
+The scene follows the user's `images/AQUARIUM V3.png` (scene = mockup
+* 0.966, measured on the tank walls):
+- Gauges in two sizes only (r 92, r 63). NO3, NH4, EC on Temp's row,
+  O2 and pH on the row below, one pitch, symmetric about the center line
+  between the two diffusers (`CENTER_X`, `PITCH` in
+  `AquariumInfoPanel.jsx` - derived, not hand-placed).
+- The CO2 group (diffuser, cylinder, gauge, lines) moved right
+  (`CO2_SHIFT`); the UV moved right; the UV lamp's bend keeps the same
+  gap to the glass as its legs (derived in `UvSterilizer`).
+- The glass panes end in a straight cut with small ground edges.
+- The CO2 gauge is dynamic: its analog face is the cylinder pressure
+  alone while no CO2 is supplied, pressure (big) + bubbles per minute
+  (small, `co2Days.bubbles`) while it is. Generic: a value with
+  `shownWhen: '<on/off key>'` shows on the analog/digital faces only
+  while that value is on (`valuesForMode`); the graph always keeps it.
+  The bubbles' default band = the CO2 process's default bubble band.
+- The old "Filter service in" gauge is now `supply` - only the supply
+  pressure, wired to the filter head's inlet side.
+
+**Three filter cartridges** - like the fertilizer channels: base process
+config `cartridge.list [{name, capacityL}]` + `warnPercent` /
+`errorPercent` (replaces `equipment.cartridgeL` and `cartridge.warnLeftL`).
+Each has its own meter baseline (`cartridgeBaselinesL`; a saved single
+baseline from before is carried over to all three on load), share left,
+days left (by the daily water change) and WEM (`cartridge_<n>`).
+`cartridgeReplaced {index}` resets one. Metrics `cartridges[]`; history
+`cartridge<n>.level`; the dashboard elements `cartridge<n>` (kind
+`cartridge`) fill each housing to its share in green/yellow/red with its
+name, liters and days, as the bottles do; Service lists each cartridge,
+History has their curves.
+
