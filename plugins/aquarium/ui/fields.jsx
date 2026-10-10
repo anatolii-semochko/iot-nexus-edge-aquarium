@@ -127,12 +127,15 @@ export const WindowsField = ({ label, windows, onChange, max = 6 }) => (
 export const sendAction = (processId, action, extra = {}) =>
   api.setProcessConfig(processId, { actionRequest: { id: Date.now(), action, ...extra } })
 
-/** Read-only label/value row used by the panels. */
-export const Stat = ({ label, value, unit, tone }) => (
+/** A number for display: at most `decimals` digits after the point, no trailing zeros. */
+export const formatNumber = (value, decimals = 2) => String(Number(value.toFixed(decimals)))
+
+/** Read-only label/value row used by the panels; numbers keep at most `decimals` digits. */
+export const Stat = ({ label, value, unit, tone, decimals }) => (
   <div className="d-flex justify-content-between small py-1 border-bottom">
     <span className="text-body-secondary">{label}</span>
     <span className={tone ? `text-${tone} fw-semibold` : 'fw-semibold'}>
-      {value ?? '-'}
+      {typeof value === 'number' ? formatNumber(value, decimals) : (value ?? '-')}
       {value !== null && value !== undefined && unit ? ` ${unit}` : ''}
     </span>
   </div>

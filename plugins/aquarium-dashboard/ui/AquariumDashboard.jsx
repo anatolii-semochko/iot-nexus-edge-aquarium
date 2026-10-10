@@ -1,6 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react'
 import {
-  CButton,
   CCard,
   CCardBody,
   CCardHeader,
@@ -8,9 +7,6 @@ import {
   CFormInput,
   CFormSelect,
   CSpinner,
-  CTab,
-  CTabList,
-  CTabs,
   CTable,
   CTableBody,
   CTableDataCell,
@@ -20,30 +16,33 @@ import {
 } from '@coreui/react'
 import { usePersistedState } from 'src/hooks/usePersistedState'
 import { api } from 'src/api/client'
+import AquariumCabinet from './AquariumCabinet'
 import AquariumInfoPanel from './AquariumInfoPanel'
+import ControlPanel from './ControlPanel'
+import DashboardPopups from './DashboardPopups'
 import GaugeConfigModal, { LIMIT_FIELDS } from './GaugeConfigModal'
+import LightPanel from './LightPanel'
+import PhotoBlock from './PhotoBlock'
 import { DEMO_ELEMENTS, DEMO_STORAGE_KEY } from './demoElements'
 import { LiveSeriesProvider } from './seriesSource'
 import { useAquariumLive } from './useAquariumLive'
-import ConfigurationTab from './tabs/ConfigurationTab'
-import HistoryTab from './tabs/HistoryTab'
-import LogsTab from './tabs/LogsTab'
-import MainLightTab from './tabs/MainLightTab'
-import ServiceTab from './tabs/ServiceTab'
-import StatisticTab from './tabs/StatisticTab'
 import { DEMO_DURATION, FRAME_DT, buildDemoFrames } from './demoScenario'
 import { STATES, STATE_COLORS, STATE_LABELS, ZONE_COLORS } from './panelTheme'
 import { zoneAt } from 'src/components/indicators/PrecisionRoundGauge'
 
-// Aquarium Dashboard (AGENTS_TO_DO.md 2026-09-29, live since 2026-10-09):
-// the aquarium info panel and its tabs over the chosen aquarium's live
-// data (useAquariumLive - modules found by id, values through the shared
-// gauge definitions). A gauge's limits / target / WEM levels (its gear,
-// GaugeConfigModal.jsx, and the Configuration tab) are saved into the
+// Aquarium Dashboard (AGENTS_TO_DO.md 2026-09-29, live since 2026-10-09,
+// layout AQUARIUM V5.png 2026-10-11): the chosen aquarium drawn whole,
+// right on the page (no card around it) - the main light's panel on top
+// (shown / hidden by the Light icon), the tank scene, and the cabinet
+// under it with the newest photo and the control panel (nameplate,
+// Light / History / Tasks / Config icons, maintenance). Live data:
+// useAquariumLive - modules found by id, values through the shared gauge
+// definitions. A gauge's limits / target / WEM levels (its gear,
+// GaugeConfigModal.jsx, and the Config popup) are saved into the
 // aquarium's base process config `gauges`, where the process takes them
-// from. "Play demo" switches to the demo data and its 60-second scenario
-// (for videos and the site) - with the demo table of element states,
-// which edits local demo state only.
+// from. The demo (no aquarium yet, or `?demo` in the page address) plays
+// the demo data and its scenario (for videos and the site) - with the
+// demo table of element states, which edits local demo state only.
 
 // Elements whose limits the table edits.
 const TABLE_LIMITS = new Set(['bottle'])
@@ -83,32 +82,41 @@ const useDemoFrame = (playing, frames) => {
   return playing ? frames[index] : null
 }
 
-// Tabs under the aquarium scene (AGENTS_TO_DO.md 2026-10-06) - only the
-// open one is mounted (no fetching behind closed tabs); the open one is
-// remembered in the cookie `aquarium.dashboard`. Simulation controls live
-// in the aquarium-simulation process panel on the Simulator page.
-const TABS = [
-  { key: 'service', label: 'Service' },
-  { key: 'logs', label: 'Logs' },
-  { key: 'history', label: 'History' },
-  { key: 'mainLight', label: 'Main Light' },
-  { key: 'statistic', label: 'Statistic' },
-  { key: 'configuration', label: 'Configuration' },
-]
+// `?demo` in the page address (HashRouter: after the `#/...` path). Read
+// from the address itself - a plugin can't import react-router (nexus-edge
+// AGENTS.md section 71) - and followed on hash changes.
+const hasDemoParam = () => new URLSearchParams(window.location.hash.split('?')[1] ?? '').has('demo')
+const useDemoParam = () => {
+  const [on, setOn] = useState(hasDemoParam)
+  useEffect(() => {
+    const update = () => setOn(hasDemoParam())
+    window.addEventListener('hashchange', update)
+    return () => window.removeEventListener('hashchange', update)
+  }, [])
+  return on
+}
 
 const AquariumDashboard = () => {
-  const [prefs, setPrefs] = usePersistedState('aquarium.dashboard', { tab: 'service', aquariumId: null })
+  // `lightPanel` - the light panel shown; `<popup>Tab` - a popup's open tab
+  const [prefs, setPrefs] = usePersistedState('aquarium.dashboard', {
+    aquariumId: null,
+    lightPanel: true,
+    historyTab: 'parameters',
+    tasksTab: 'manualTests',
+  })
+  // 'history' | 'tasks' | 'config' | 'photos' | null
+  const [popup, setPopup] = useState(null)
+  const [photosChanged, setPhotosChanged] = useState(0)
   const live = useAquariumLive(prefs.aquariumId)
   const [demoElements, setDemoElements] = useState(DEMO_ELEMENTS)
-  const [demoMode, setDemoMode] = useState(false)
+  // the demo on purpose (kept for videos and the site, no button for it)
+  const demoMode = useDemoParam()
   const demo = demoMode || (!live.loading && !live.aquarium)
   const frames = useMemo(() => (demoMode ? buildDemoFrames(demoElements) : []), [demoMode, demoElements])
   const demoFrame = useDemoFrame(demoMode, frames)
   // gauge settings saved but not yet back from the next reload
   const [pendingGauges, setPendingGauges] = useState({})
   const [saveError, setSaveError] = useState(null)
-
-  const activeTab = TABS.some((t) => t.key === prefs.tab) ? prefs.tab : 'service'
 
   const patch = (id, changes) => setDemoElements((list) => list.map((e) => (e.id === id ? { ...e, ...changes } : e)))
   const patchLimit = (e, field, value) => patch(e.id, { limits: { ...e.limits, [field]: value } })
@@ -160,69 +168,59 @@ const AquariumDashboard = () => {
     patchValue(configElement.id, key, { limits: { ...v.limits, [field]: value } })
   }
   const shown = demoFrame ?? elements
-  if (live.loading && !demoMode) {
-    return (
-      <CCard className="mb-4">
-        <CCardBody>
-          <CSpinner size="sm" />
-        </CCardBody>
-      </CCard>
-    )
-  }
+  if (live.loading && !demoMode) return <CSpinner size="sm" />
   const storageKey = demo ? DEMO_STORAGE_KEY : `aquarium.${live.aquarium.id}`
+  const liveShown = demo ? null : live
+  const name = demo ? 'Aquarium (demo)' : live.aquarium.name
+  const lightAvailable = demo || Boolean(live.light)
 
   const content = (
-    <>
-      {/* the scene and the tabs share one side padding: the card's own + px-2 */}
-      <div className="px-2">
-        <AquariumInfoPanel elements={shown} onConfigureGauge={setConfigId} storageKey={storageKey} />
-      </div>
-      <div className="px-2">
-        <CTabs activeItemKey={activeTab} onChange={(tab) => setPrefs({ tab })} className="mt-3">
-          <CTabList variant="tabs" className="mb-3">
-            {TABS.map((t) => (
-              <CTab key={t.key} itemKey={t.key}>
-                {t.label}
-              </CTab>
-            ))}
-          </CTabList>
-        </CTabs>
-        {activeTab === 'service' && <ServiceTab elements={shown} live={demo ? null : live} />}
-        {activeTab === 'logs' && <LogsTab processes={demo ? undefined : live.processes} />}
-        {activeTab === 'history' && <HistoryTab elements={shown} />}
-        {activeTab === 'mainLight' && <MainLightTab live={demo ? null : live} />}
-        {activeTab === 'statistic' && <StatisticTab live={demo ? null : live} />}
-        {activeTab === 'configuration' && <ConfigurationTab elements={elements} onValueChange={patchValue} />}
-      </div>
-    </>
+    // container of the `cqw` sizes (the cabinet, the panel's title row)
+    <div className="mb-4" style={{ containerType: 'inline-size' }}>
+      {lightAvailable && prefs.lightPanel && (
+        <div className="mb-2">
+          <LightPanel live={liveShown} />
+        </div>
+      )}
+      <AquariumInfoPanel elements={shown} onConfigureGauge={setConfigId} storageKey={storageKey} />
+      <AquariumCabinet>
+        {/* the photo sets the row height; the panel fills it */}
+        <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 3fr) minmax(0, 2fr)' }}>
+          <PhotoBlock aquariumNodeId={demo ? null : live.aquarium.id} reloadToken={photosChanged} onOpen={() => setPopup('photos')} />
+          <div style={{ position: 'relative' }}>
+            <ControlPanel
+              elements={shown}
+              live={liveShown}
+              name={name}
+              onSelectAquarium={(aquariumId) => setPrefs({ aquariumId })}
+              lightShown={prefs.lightPanel}
+              lightAvailable={lightAvailable}
+              onToggleLight={() => setPrefs({ lightPanel: !prefs.lightPanel })}
+              onOpen={setPopup}
+            />
+          </div>
+        </div>
+      </AquariumCabinet>
+      <DashboardPopups
+        popup={popup}
+        onClose={() => setPopup(null)}
+        name={name}
+        prefs={prefs}
+        setPrefs={setPrefs}
+        live={liveShown}
+        elements={shown}
+        settingsElements={elements}
+        onValueChange={patchValue}
+        onPhotosChanged={() => setPhotosChanged((n) => n + 1)}
+      />
+    </div>
   )
 
   return (
     <>
-      <CCard className="mb-4">
-        <CCardHeader className="d-flex align-items-center justify-content-between gap-2">
-          <div className="d-flex align-items-center gap-2">
-            <strong>{demo ? 'Aquarium (demo)' : live.aquarium.name}</strong>
-            {!demo && live.aquariums.length > 1 && (
-              <CFormSelect size="sm" style={{ width: 'auto' }} value={live.aquarium.id} onChange={(e) => setPrefs({ aquariumId: Number(e.target.value) })}>
-                {live.aquariums.map((a) => (
-                  <option key={a.id} value={a.id}>
-                    {a.name}
-                  </option>
-                ))}
-              </CFormSelect>
-            )}
-          </div>
-          <CButton size="sm" color={demoMode ? 'secondary' : 'primary'} variant="outline" onClick={() => setDemoMode((d) => !d)}>
-            {demoMode ? 'Back to live' : `Play demo (${DEMO_DURATION} s loop)`}
-          </CButton>
-        </CCardHeader>
-        <CCardBody>
-          {saveError && <div className="text-danger small mb-2">Gauge settings not saved: {saveError}</div>}
-          {!demo && live.error && <div className="text-danger small mb-2">{live.error}</div>}
-          {demo ? content : <LiveSeriesProvider aquariumNodeId={live.aquarium.id}>{content}</LiveSeriesProvider>}
-        </CCardBody>
-      </CCard>
+      {saveError && <div className="text-danger small mb-2">Gauge settings not saved: {saveError}</div>}
+      {!demo && live.error && <div className="text-danger small mb-2">{live.error}</div>}
+      {demo ? content : <LiveSeriesProvider aquariumNodeId={live.aquarium.id}>{content}</LiveSeriesProvider>}
 
       {demo && (
       <CCard className="mb-4">

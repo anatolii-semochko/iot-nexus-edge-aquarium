@@ -1,4 +1,4 @@
-import type { FastifyInstance } from "fastify";
+import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import type { Pool } from "pg";
 
 // Aquarium modules' private routes (AGENTS_TO_DO.md 2026-10-09). `pool`
@@ -9,7 +9,34 @@ import type { Pool } from "pg";
 // simulation/control process per aquarium (nexus-edge AGENTS.md
 // section 87).
 
-export default async function (app: FastifyInstance, { pool }: { pool: Pool }): Promise<void> {
+// What this plugin uses of core's ApiPluginContext (apiPlugins.ts) - typed
+// here, since a plugin can't import core's own modules.
+interface FileEntry {
+  id: string;
+  parts: string[];
+}
+interface PluginContext {
+  pool: Pool;
+  requireAuth: (request: FastifyRequest, reply: FastifyReply) => Promise<void>;
+  media: {
+    store: {
+      create(scope: string[], part: string, data: Buffer): Promise<FileEntry>;
+      writePart(scope: string[], id: string, part: string, data: Buffer | string): Promise<void>;
+      readPart(scope: string[], id: string, part: string): Promise<Buffer>;
+      get(scope: string[], id: string): Promise<FileEntry | null>;
+      remove(scope: string[], id: string): Promise<boolean>;
+    };
+    pluginScope: (plugin: string, ...key: string[]) => string[];
+    extensionForMimeType: (mimeType: string) => string | undefined;
+    originalPartOf: (entry: FileEntry) => string | undefined;
+    contentTypeForPart: (part: string) => string;
+    maxFileBytes: number;
+  };
+  resizeJpeg: (image: Buffer, maxSide: number) => Promise<Buffer>;
+  previewMaxSide: number;
+}
+
+export default async function (app: FastifyInstance, { pool, requireAuth, media, resizeJpeg, previewMaxSide }: PluginContext): Promise<void> {
   // Persistent runtime state of an aquarium process (migrations/023) -
   // what must survive an orchestrator restart but isn't a setting: the
   // simulation's model state, a control process's counters (UV lamp
@@ -212,4 +239,135 @@ export default async function (app: FastifyInstance, { pool }: { pool: Pool }): 
       };
     },
   );
+
+  // --- photos (migrations/030, AQUARIUM V5) -----------------------------
+  // The aquarium's photo gallery: a row per photo, its files in the Media
+  // Store under this plugin's own scope - the original as uploaded plus a
+  // small preview.jpg for tables. Reads are open like the other routes
+  // here; changes need a session (the author is the session's user).
+  const PHOTO_PREVIEW = "preview.jpg";
+  const PHOTO_SOURCES = ["upload", "camera"];
+  const MAX_PAGE = 100;
+  const photoScope = (aquariumNodeId: number | string) => media.pluginScope("aquarium", "photos", `node-${aquariumNodeId}`);
+  const PHOTO_SELECT = `SELECT p.*, u.username AS author_username, u.display_name AS author_display_name, u.avatar_path AS author_avatar_path
+    FROM aquarium_photos p LEFT JOIN users u ON u.id = p.author_user_id`;
+  const storeError = (reply: FastifyReply, err: unknown) => {
+    const status = (err as { statusCode?: number }).statusCode;
+    if (typeof status === "number") return reply.code(status).send({ error: (err as Error).message });
+    throw err;
+  };
+
+  // Newest first, paged; `search` matches the title, `source` filters.
+  app.get<{ Querystring: { aquariumNodeId: string; search?: string; source?: string; offset?: string; limit?: string } }>(
+    "/aquarium-photos",
+    async (request, reply) => {
+      const { aquariumNodeId, search, source } = request.query;
+      if (source && !PHOTO_SOURCES.includes(source)) return reply.code(400).send({ error: `source must be one of ${PHOTO_SOURCES.join(", ")}` });
+      const offset = Math.max(0, Number(request.query.offset) || 0);
+      const limit = Math.min(MAX_PAGE, Math.max(1, Number(request.query.limit) || 20));
+      const where = `p.aquarium_node_id = $1 AND ($2::text IS NULL OR p.title ILIKE '%' || $2 || '%') AND ($3::text IS NULL OR p.source = $3)`;
+      const params = [aquariumNodeId, search || null, source || null];
+      const [rows, count] = await Promise.all([
+        pool.query(`${PHOTO_SELECT} WHERE ${where} ORDER BY p.created_at DESC, p.id DESC OFFSET $4 LIMIT $5`, [...params, offset, limit]),
+        pool.query<{ total: string }>(`SELECT count(*) AS total FROM aquarium_photos p WHERE ${where}`, params),
+      ]);
+      return { items: rows.rows, total: Number(count.rows[0].total) };
+    },
+  );
+
+  // The newest photo - the dashboard's photo block.
+  app.get<{ Querystring: { aquariumNodeId: string } }>("/aquarium-photos/latest", async (request, reply) => {
+    const result = await pool.query(`${PHOTO_SELECT} WHERE p.aquarium_node_id = $1 ORDER BY p.created_at DESC, p.id DESC LIMIT 1`, [
+      request.query.aquariumNodeId,
+    ]);
+    if (!result.rows[0]) return reply.code(404).send({ error: "no photo yet" });
+    return result.rows[0];
+  });
+
+  // The photo's file: `original` (as uploaded) or `preview`. Never
+  // changes once stored, so it is cached for good.
+  app.get<{ Params: { id: string; part: string } }>("/aquarium-photos/:id/:part", async (request, reply) => {
+    const { part } = request.params;
+    if (part !== "original" && part !== "preview") return reply.code(404).send({ error: "part must be original or preview" });
+    const row = (await pool.query("SELECT aquarium_node_id, media_id FROM aquarium_photos WHERE id = $1", [request.params.id])).rows[0];
+    if (!row) return reply.code(404).send({ error: "photo not found" });
+    const scope = photoScope(row.aquarium_node_id);
+    try {
+      const entry = await media.store.get(scope, row.media_id);
+      const name = part === "preview" && entry?.parts.includes(PHOTO_PREVIEW) ? PHOTO_PREVIEW : entry && media.originalPartOf(entry);
+      if (!name) return reply.code(404).send({ error: "photo file not found" });
+      const data = await media.store.readPart(scope, row.media_id, name);
+      return reply.header("content-type", media.contentTypeForPart(name)).header("cache-control", "public, max-age=31536000, immutable").send(data);
+    } catch (err) {
+      return storeError(reply, err);
+    }
+  });
+
+  // Upload (multipart, one image file). The title defaults to the file's
+  // name without its extension.
+  app.post<{ Querystring: { aquariumNodeId: string; title?: string } }>(
+    "/aquarium-photos",
+    { preHandler: requireAuth },
+    async (request, reply) => {
+      const aquariumNodeId = Number(request.query.aquariumNodeId);
+      if (!Number.isInteger(aquariumNodeId)) return reply.code(400).send({ error: "aquariumNodeId is required" });
+      const node = await pool.query("SELECT id FROM nodes WHERE id = $1 AND type = 'aquarium-control'", [aquariumNodeId]);
+      if (!node.rows[0]) return reply.code(404).send({ error: "aquarium not found" });
+      // @fastify/multipart, registered by core for every route
+      const file = await (request as unknown as { file: (o: object) => Promise<MultipartUpload | undefined> }).file({
+        limits: { fileSize: media.maxFileBytes },
+      });
+      if (!file) return reply.code(400).send({ error: "an image file is required" });
+      const ext = media.extensionForMimeType(file.mimetype);
+      if (!ext || ext === "json") return reply.code(400).send({ error: `unsupported image type "${file.mimetype}"` });
+      const buffer = await file.toBuffer();
+      if (file.file.truncated) return reply.code(413).send({ error: "file exceeds the maximum allowed size" });
+      const scope = photoScope(aquariumNodeId);
+      let mediaId: string;
+      try {
+        mediaId = (await media.store.create(scope, `original.${ext}`, buffer)).id;
+        await media.store.writePart(scope, mediaId, PHOTO_PREVIEW, await resizeJpeg(buffer, previewMaxSide));
+      } catch (err) {
+        return storeError(reply, err);
+      }
+      const title = request.query.title ?? file.filename.replace(/\.[^.]*$/, "");
+      const userId = (request as unknown as { user: { sub: number } }).user.sub;
+      const inserted = await pool.query(
+        `INSERT INTO aquarium_photos (aquarium_node_id, media_id, title, source, author_user_id) VALUES ($1, $2, $3, 'upload', $4) RETURNING id`,
+        [aquariumNodeId, mediaId, title, userId],
+      );
+      return (await pool.query(`${PHOTO_SELECT} WHERE p.id = $1`, [inserted.rows[0].id])).rows[0];
+    },
+  );
+
+  // Rename, and/or merge keys into `data`.
+  app.patch<{ Params: { id: string }; Body: { title?: string; data?: Record<string, unknown> } }>(
+    "/aquarium-photos/:id",
+    { preHandler: requireAuth },
+    async (request, reply) => {
+      const { title, data } = request.body ?? {};
+      if (title !== undefined && typeof title !== "string") return reply.code(400).send({ error: "title must be a string" });
+      const result = await pool.query(
+        `UPDATE aquarium_photos SET title = COALESCE($2, title), data = data || $3::jsonb WHERE id = $1 RETURNING id`,
+        [request.params.id, title === undefined ? null : title.trim(), JSON.stringify(data ?? {})],
+      );
+      if (!result.rows[0]) return reply.code(404).send({ error: "photo not found" });
+      return (await pool.query(`${PHOTO_SELECT} WHERE p.id = $1`, [request.params.id])).rows[0];
+    },
+  );
+
+  app.delete<{ Params: { id: string } }>("/aquarium-photos/:id", { preHandler: requireAuth }, async (request, reply) => {
+    const row = (await pool.query("DELETE FROM aquarium_photos WHERE id = $1 RETURNING aquarium_node_id, media_id", [request.params.id])).rows[0];
+    if (!row) return reply.code(404).send({ error: "photo not found" });
+    await media.store.remove(photoScope(row.aquarium_node_id), row.media_id);
+    return { ok: true };
+  });
+}
+
+// The part of @fastify/multipart's file this plugin reads.
+interface MultipartUpload {
+  filename: string;
+  mimetype: string;
+  file: { truncated: boolean };
+  toBuffer(): Promise<Buffer>;
 }

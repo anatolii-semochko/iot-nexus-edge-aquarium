@@ -499,14 +499,16 @@ export const FertilizerBottle = ({ x, y, state, level, limits, capColor, fertili
 // --- Three-stage water filter -----------------------------------------------
 // The whole shape after the user's images/water-filter-2.png (2026-10-04,
 // cut-out version; its chrome faucet and stickers left out), simplified:
-// one wide white head - a top bar in front of a back plate - three dome
-// caps with a small skirt, and straight see-through housings with slightly
+// one wide white head - a back plate (the top bar in front of it was
+// dropped, images/filter-1.png 2026-10-11) - three dome caps with a small
+// skirt, and straight see-through housings with slightly
 // rounded bottoms. AQUARIUM V3.png (2026-10-10): three separate cartridges,
 // each its own resource like a fertilizer bottle - filled to the share of
 // its liters left, green/yellow/red by its zone, labeled with its name,
 // liters and days left; no dark fittings at the bar ends.
-// Local size ~212 x 184; the refill line enters the back plate's right
-// side at FILTER_INLET. `sx` / `sy` - drawing scales (shapes only, the
+// Local size ~212 x 184; the lines enter the head at mid-height of the
+// back plate (FILTER_INLET.y): the refill line on its right side, the
+// supply gauge's line on its left. `sx` / `sy` - drawing scales (shapes only, the
 // labels are placed, not scaled - as FertilizerBottle).
 const WATER_FILTER_PALETTES = {
   natural: { head: '#f1f4f7', headEdge: '#8a929a', glass: '#dcebf3', glassEdge: '#6b8494', cartridge: '#f3f8fb', text: '#24272b' },
@@ -519,7 +521,8 @@ const FILTER_CENTERS = [38, 106, 174] // housing centers, evenly spaced
 const HOUSING_HALF = 26 // housings 52 wide
 const HOUSING_TOP = 50
 const HOUSING_BOTTOM = 183
-export const FILTER_INLET = { x: 211, y: 24 }
+// back plate y 4..50 -> lines at its middle
+export const FILTER_INLET = { x: 211, y: 27 }
 const housingPath = (c) =>
   `M${c - HOUSING_HALF} ${HOUSING_TOP} V${HOUSING_BOTTOM - 9} Q${c - HOUSING_HALF} ${HOUSING_BOTTOM} ${c - HOUSING_HALF + 9} ${HOUSING_BOTTOM} ` +
   `H${c + HOUSING_HALF - 9} Q${c + HOUSING_HALF} ${HOUSING_BOTTOM} ${c + HOUSING_HALF} ${HOUSING_BOTTOM - 9} V${HOUSING_TOP} Z`
@@ -573,8 +576,6 @@ export const WaterFilter = ({ x, y, state, cartridges = [], sx = 1, sy = 1 }) =>
             </g>
           )
         })}
-        {/* top bar */}
-        <rect x={0} y={1} width={212} height={9} rx={4.5} fill={p.head} stroke={p.headEdge} strokeWidth={FILTER_STROKE} />
       </g>
       {/* labels, as on the fertilizer bottles */}
       {FILTER_CENTERS.map((c, i) => {

@@ -19,13 +19,15 @@ import { O2_LINE_COLOR, STATE_COLORS, ZONE_COLORS, line, solidColor } from './pa
 
 // Aquarium info panel (AGENTS_TO_DO.md 2026-09-29) - one scalable SVG
 // scene: the tank with its water, and every device/sensor drawn in place.
-// Scene units: 1600 x 1000. `elements` - array from demoElements.js (or,
+// Scene units: 1600 x ~960. `elements` - array from demoElements.js (or,
 // later, the same shape built from real devices/processes).
 
-const H = 1000
 const SURFACE = 215
 const TANK = { left: 40, right: 1560, bottom: 950 }
 const GLASS_STROKE = 23
+// The scene ends at the bottom glass's outer edge - the photo and
+// maintenance block attaches right under it (AQUARIUM V4.png, 2026-10-10).
+const H = TANK.bottom + GLASS_STROKE / 2
 // Top of the side panes: a straight cut with small ground edges
 // (AQUARIUM V3.png, 2026-10-10), not a round cap.
 const GLASS_TOP = 18.5
@@ -223,7 +225,7 @@ const AquariumInfoPanel = ({ elements, onConfigureGauge, storageKey }) => {
         stroke="#4a90d9"
         strokeWidth={GLASS_STROKE}
         strokeLinecap="butt"
-        strokeLinejoin="round"
+        strokeLinejoin="miter"
       />
       {[TANK.left, TANK.right].map((x) => (
         <rect key={x} x={x - GLASS_STROKE / 2} y={GLASS_TOP} width={GLASS_STROKE} height={4 * GLASS_EDGE_R} rx={GLASS_EDGE_R} fill="#4a90d9" />

@@ -49,3 +49,18 @@ export const line = (color, extra = {}) => ({
   vectorEffect: 'non-scaling-stroke',
   ...extra,
 })
+
+// Aquarium cabinet (AQUARIUM V5, 2026-10-11): one wood for the top board
+// and the body (between the mockup's two colors), its grain, the thin
+// darker outline of both, and the rubber feet.
+export const CABINET = {
+  wood: '#946428',
+  grain: '#55330e',
+  fiber: '#2e1806', // rare darker fibers
+  shine: '#d6a45e',
+  outline: '#5a3810',
+  feet: '#1d1e20',
+  feetOnDark: '#3b414d', // the feet on the dark page theme - a little lighter than its background
+  feetOutline: '#8a8f96', // thin grey edge - keeps the feet visible on a dark page
+  panel: '#e7e7e7', // the control panel's background, right of the photo
+}

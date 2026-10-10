@@ -6721,3 +6721,82 @@ days left (by the daily water change) and WEM (`cartridge_<n>`).
 name, liters and days, as the bottles do; Service lists each cartridge,
 History has their curves.
 
+## AQUARIUM V4: no tabs under the scene, Config popup (2026-10-10)
+
+After the user's `images/AQUARIUM V4.png` and follow-ups:
+- The scene's viewBox ends at the bottom glass's outer edge and the tank's
+  bottom corners are square; the Service block (`ServiceBlock.jsx`, was
+  the Service tab) - photo + Maintenance, joined without a gap - is
+  attached right under it, same width. Rounded corners only at the outer
+  bottom of that block (and the glass tops' small ground edges).
+- The Config button (an opaque tile with a dark gear, no border or
+  shadow) sits in the
+  Maintenance title row, its right edge in line with the badges below.
+  The title row stays put; only the items under it scroll (both reserve
+  the scrollbar's width - `scrollbar-gutter: stable`).
+  It opens `AquariumConfigModal.jsx`: a wide (xl) popup as tall as the
+  page with the tabs Main Light, History, Manual Tests, Calibration,
+  Statistic, Configuration, Logs. Only the open tab is mounted; the open
+  one is kept in `aquarium.dashboard.tab`.
+- Manual Tests and Calibration are `ManualTests` / `ProbeCalibration`
+  from `plugins/aquarium/ui/TestsAndCalibrationCard.jsx` (the Aquarium
+  Control process panel still shows both in one card); in the demo they
+  show a "real aquarium only" note.
+
+## AQUARIUM V5: light panel, cabinet, control panel, photo gallery (2026-10-11)
+
+After the user's `images/AQUARIUM V5.png` (replaces the V4 layout above):
+- **No card around the dashboard** - it draws right on the page. The
+  demo has no button any more: it plays when there is no aquarium, or
+  with `?demo` in the page address (`#/?demo`; read from the hash - a
+  plugin can't import react-router). The demo element table still shows
+  under it then.
+- **Light panel on top** (`LightPanel.jsx`, was the Main Light tab): the
+  light process's own Control tab with `frameOnly` (no template /
+  fast-test row) - the same component as the process page. Shown /
+  hidden by the Light icon (`aquarium.dashboard.lightPanel`); the icon is
+  disabled when no light is attached.
+- **Cabinet** (`AquariumCabinet.jsx`) under the tank: a square top board
+  as wide as the tank, the body (rounded inside and out) on two black
+  rubber feet. One wood color for both (`panelTheme.js` `CABINET`), a
+  seamless SVG noise grain (bands, streaks, rare darker fibers, lighter
+  streaks) and thin darker outlines. Both pieces are one board each
+  with a slightly slanted grain (`GRAIN_DEG`: top board 1 degree, body
+  3 degrees, both down to the right; chosen after the mitred side boards
+  of commit dfeaea9 showed too much grain at the joints). Sizes are shares of the
+  width in container units (`cqw`, the dashboard root is the container),
+  taken from the mockup.
+- In the cabinet: the **photo** (`PhotoBlock.jsx`, fixed 516:228 crop of
+  the newest photo; none - a light-grey "no photo, click to add" note;
+  the demo shows the bundled sample) and the **control panel**
+  (`ControlPanel.jsx`, was `ServiceBlock.jsx`): the nameplate (aquarium
+  name in a slanted serif, a chooser when there are several aquariums),
+  the icons Light / History / Tasks / Config (`controlIcons.jsx` - one
+  line style in `currentColor`, transparent, hover lifts and colors
+  them, Light's outline is green while its panel is shown), then the maintenance list
+  (title row fixed, items scroll). Every clickable element has a title
+  saying what it does.
+- **Popups** (`DashboardPopups.jsx` on `DashboardModal.jsx`): all as wide
+  and as tall as the page. History: Parameters / Logs / Statistic.
+  Tasks: Manual Tests / Calibration. Config: the Configuration table.
+  Photos (click on the photo): the gallery. Open tabs are remembered
+  (`historyTab`, `tasksTab`).
+- The water filter has no top bar any more (`images/filter-1.png`); both
+  lines (supply gauge on the left, refill pipe on the right) join the
+  head at the back plate's mid-height (`FILTER_INLET.y`).
+- **Photo gallery** (`PhotoGallery.jsx`, `photosApi.js`): search by name,
+  source filter (uploaded / camera), upload, a row per photo: thumbnail
+  (opens it), name edited in place, date, author avatar, open / delete
+  (with confirm). Records: `aquarium_photos` (migrations/030) - node,
+  `media_id`, `title`, `source` (`upload` | `camera`), `author_user_id`,
+  `created_at`, `data` jsonb (free data, the AI analysis goes under
+  `data.ai`). Files: the core Media Store under the plugin scope
+  `plugin-aquarium/photos/node-<id>/` - `original.<ext>` + `preview.jpg`
+  (core `MEDIA_PREVIEW_MAX_SIDE`). Routes (`plugins/aquarium/api.ts`):
+  `GET /aquarium-photos` (paged, `search`, `source`), `GET
+  /aquarium-photos/latest`, `GET /aquarium-photos/:id/original|preview`
+  (immutable cache), `POST /aquarium-photos?aquariumNodeId=` (multipart,
+  session required, author = session user), `PATCH /aquarium-photos/:id`
+  (`title`, merge into `data`), `DELETE /aquarium-photos/:id` (row +
+  files). Automatic photos (a camera) are not wired yet - the `camera`
+  source is reserved for them.

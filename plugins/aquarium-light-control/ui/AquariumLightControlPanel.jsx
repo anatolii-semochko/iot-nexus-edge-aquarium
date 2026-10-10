@@ -185,7 +185,9 @@ const minuteToHHMM = (minute) => {
 // panel's own live numbers already use). This top section reflects
 // REAL current hardware output and is untouched by the profile-
 // hierarchy section below it.
-const ControlTab = ({ process }) => {
+// `frameOnly` - just the control frame (and its warnings), without the
+// template / fast-test row: the aquarium dashboard's light panel.
+const ControlTab = ({ process, frameOnly }) => {
   const live = useProcessLiveState(process.id)
   const metrics = live.metrics ?? process.metrics ?? {}
   const mode = metrics.mode ?? 'auto'
@@ -573,6 +575,7 @@ const ControlTab = ({ process }) => {
           the conflict blink sits on the Template select itself (a wrapper
           div would break the joined borders), `zIndex` lifts its
           box-shadow above the neighbouring Smooth cell. */}
+      {!frameOnly && (
       <div className="d-flex flex-wrap align-items-center column-gap-4 row-gap-2">
         <div className="d-flex align-items-center gap-2">
           <span className="text-body-secondary small text-nowrap">Active Template:</span>
@@ -648,13 +651,14 @@ const ControlTab = ({ process }) => {
           </CInputGroup>
         </div>
       </div>
+      )}
 
       {/* Control frame (AGENTS_TO_DO.md 2026-09-27) - control block, light
           band and power curves as one bordered unit. The block's own
           `data-coreui-theme="dark"` keeps its CoreUI controls/text legible
           on the dark background in either page theme. Only the live power
           numbers are bold - everything else here is secondary. */}
-      <div className="aq-control-frame mt-3">
+      <div className={frameOnly ? 'aq-control-frame' : 'aq-control-frame mt-3'}>
         <div className="aq-control-block" data-coreui-theme="dark">
           <div className="aq-control-left">
             <ModeText mode={mode} />
