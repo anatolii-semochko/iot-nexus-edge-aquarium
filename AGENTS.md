@@ -6633,3 +6633,50 @@ Live-verified 2026-10-09 (evening):
   jammed-pump error lit that node's LED Alarm. Its buzzer stayed silent
   while Message Levels had error level 1 = "off", and sounded once it
   was set to "constant". The test setup was reverted.
+
+## Restart robustness (2026-10-10)
+
+Found after the user stopped the system for a night (~8.5 h).
+
+- **Simulation gap = fail-safe.** The model used to fast-forward a gap
+  with the actuators as they were when the orchestrator stopped. The
+  heater had been on, and the water came back at 27.4 C. Now a tick gap
+  longer than 30 s (the nodes' default fail-safe timeout) is played as
+  the nodes live it:
+  - the last actuators for 30 s;
+  - then the fail-safe states from the node docs: heater, CO2, dosing,
+    fresh water and UV off, aeration ON, the pump and the light at
+    their last level;
+  - in 10-minute chunks with the time of day moving (room temperature).
+  Logged as "aquarium model caught up a gap in fail-safe".
+- **WEM debouncing** (`createMessageDebouncer`, context.ts) for every
+  aquarium process. A message is raised only after its condition has
+  held a while: 10 s by default, 30 s for no-flow / heater blocked /
+  flow unreachable, 60 s for a value outside its zone
+  (`aquariumHoldMs`). The critical/warning flags and the node LEDs
+  follow the debounced lists. Protective ACTIONS (heater off, CO2
+  closed...) are never delayed. Before this, the first ticks after a
+  restart (readings not published yet, the pump still ramping) raised
+  false "sensor failed" / "no flow" errors.
+- **CO2 after a restart** starts from "valve closed" (the node went
+  fail-safe). A needed valve reopens with a fresh lease, and the bubble
+  checks wait their settle time again. Before, a false "bubbles 40/min
+  out of band" came up while the bubbles were ramping.
+- **pH drop with a missed morning.** The baseline is taken before the
+  window opens. If the system was down then, the last baseline up to
+  3 days old is used (with a warning) instead of the whole-day schedule
+  (the valve open all day).
+
+## Batch device reads (2026-10-10)
+
+Every aquarium process reads all its devices in ONE call per tick:
+`readValues()` in context.ts -> core `POST /devices/values` (nexus-edge
+AGENTS.md section 88), falling back to single reads on an older core.
+- the simulation: all actuators + the light's channels;
+- control: 8 sensors;
+- CO2: 6;
+- Water Quality: its probes;
+- dosing: 11.
+The light simulation and the light control's per-channel actual-power
+reads are batched too. The light simulation caches its targets' static
+capabilities (min/max) for an hour.

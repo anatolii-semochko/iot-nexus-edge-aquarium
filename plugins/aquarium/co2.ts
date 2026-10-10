@@ -23,7 +23,7 @@
  * - the node's status LEDs show this process's worst state.
  */
 
-import { createLightPeriodCache, createTopologyCache, driveNodeSignaling, deviceByRole, NODE_TYPES } from "./context.ts";
+import { createLightPeriodCache, createTopologyCache, driveNodeSignaling, deviceByRole, NODE_TYPES, readValues, aquariumHoldMs, createMessageDebouncer } from "./context.ts";
 import { inWindows } from "./control.ts";
 import { DEFAULT_EQUIPMENT } from "./model.ts";
 import { phForCo2, withCo2Defaults } from "./co2Config.ts";
@@ -31,6 +31,9 @@ import { phForCo2, withCo2Defaults } from "./co2Config.ts";
 const SAVE_INTERVAL_MS = 60_000;
 const BASELINE_MINUTES = 10;
 const HISTORY_DAYS = 60;
+const BASELINE_MAX_AGE_DAYS = 3;
+
+const baselineAgeDays = (date: string, today: string) => (Date.parse(today) - Date.parse(date)) / 86_400_000;
 
 type Msg = { code: string; level: number; text: string };
 
@@ -73,6 +76,7 @@ const hhmm = (minute: number) =>
 export function registerAquariumCo2Control(register: any, ctx: any): void {
   const { apiClient, logger } = ctx;
   const topologies = createTopologyCache(apiClient);
+  const debounce = createMessageDebouncer();
   const lightPeriod = createLightPeriodCache(apiClient);
   const entries = new Map<number, { state: Co2State; savedAt: number }>();
   const bubbleSamples = new Map<number, { t: number; count: number }[]>();
@@ -101,6 +105,13 @@ export function registerAquariumCo2Control(register: any, ctx: any): void {
       } catch {
         // never saved
       }
+      // After a restart the valve's real state is unknown - the node went
+      // fail-safe (closed) if the gap was long. Start from closed: a needed
+      // valve reopens with a fresh lease, and the bubble checks wait for
+      // their settle time again.
+      state.leaseValue = 0;
+      state.valveOpenSince = null;
+      state.valveClosedSince = null;
       entry = { state, savedAt: now };
       entries.set(process.id, entry);
     }
@@ -111,23 +122,18 @@ export function registerAquariumCo2Control(register: any, ctx: any): void {
     const errors: Msg[] = [];
     const warnings: Msg[] = [];
 
-    const read = async (role: string, nodeType: string): Promise<unknown> => {
-      const d = deviceByRole(topology, role, nodeType);
-      if (!d) return undefined;
-      try {
-        return (await apiClient.getDevice(d.id)).value;
-      } catch {
-        return undefined;
-      }
-    };
-    const [phRaw, barRaw, countRaw, o2Raw, flowRaw, levelLowRaw] = await Promise.all([
-      read("ph", NODE_TYPES.co2),
-      read("cylinder-pressure", NODE_TYPES.co2),
-      read("bubble-counter", NODE_TYPES.co2),
-      read("do-saturation", NODE_TYPES.waterQuality),
-      read("circulation-flow", NODE_TYPES.control),
-      read("level-low", NODE_TYPES.control),
-    ]);
+    // every reading of this tick in ONE batch read
+    const READS: [string, string][] = [
+      ["ph", NODE_TYPES.co2],
+      ["cylinder-pressure", NODE_TYPES.co2],
+      ["bubble-counter", NODE_TYPES.co2],
+      ["do-saturation", NODE_TYPES.waterQuality],
+      ["circulation-flow", NODE_TYPES.control],
+      ["level-low", NODE_TYPES.control],
+    ];
+    const ids = READS.map(([role, type]) => deviceByRole(topology, role, type)?.id);
+    const values = await readValues(apiClient, ids);
+    const [phRaw, barRaw, countRaw, o2Raw, flowRaw, levelLowRaw] = ids.map((id) => (id === undefined ? undefined : values.get(id)));
     // a calibration wizard has the pH probe in a buffer: no reading, no control on it
     const calibratingPh = process.config?.calibratingProbe?.probe === "ph" && process.config.calibratingProbe.until > now;
     const ph = calibratingPh ? null : validNumber(phRaw, 3, 11);
@@ -204,11 +210,16 @@ export function registerAquariumCo2Control(register: any, ctx: any): void {
     }
     let target: { open: number; close: number } | null = null;
     if (mode === "ph") target = { open: cfg.ph.openAbove, close: cfg.ph.closeBelow };
-    else if (mode === "phDrop" && st.baseline) {
+    else if (mode === "phDrop" && st.baseline && baselineAgeDays(st.baseline.date, today) <= BASELINE_MAX_AGE_DAYS) {
+      // today's baseline, or a recent one when today's was missed (e.g. the
+      // system was down before the window opened)
+      if (st.baseline.date !== today) {
+        warnings.push({ code: "old_baseline", level: 1, text: `No baseline pH today - using the one from ${st.baseline.date}` });
+      }
       const t = st.baseline.ph - cfg.phDrop.drop;
       target = { open: t + cfg.phDrop.hysteresis, close: t - cfg.phDrop.hysteresis };
     } else if (mode === "phDrop") {
-      warnings.push({ code: "no_baseline", level: 1, text: "No baseline pH yet today - CO2 by schedule until the next window" });
+      warnings.push({ code: "no_baseline", level: 1, text: "No recent baseline pH - CO2 by schedule until the next window" });
       mode = "schedule";
     } else if (mode === "co2") {
       const t = phForCo2(cfg.co2.targetMgL, kh);
@@ -298,7 +309,10 @@ export function registerAquariumCo2Control(register: any, ctx: any): void {
       if (perDay > 0.001) daysLeft = Math.max(0, Math.floor((bar - eq.co2MinBar) / perDay));
     }
 
-    const worst = errors.length > 0 ? "error" : warnings.length > 0 ? "warning" : "ok";
+    // what is raised (and shown on LEDs) - after its hold time (createMessageDebouncer)
+    const shownErrors = debounce(process.id, "error", errors, now, aquariumHoldMs);
+    const shownWarnings = debounce(process.id, "warning", warnings, now, aquariumHoldMs);
+    const worst = shownErrors.length > 0 ? "error" : shownWarnings.length > 0 ? "warning" : "ok";
     await driveNodeSignaling(ctx, process.id, process.config, node, worst, leds);
     await apiClient.setMetrics(process.id, {
       mode: cfg.mode,
@@ -321,10 +335,10 @@ export function registerAquariumCo2Control(register: any, ctx: any): void {
       daysLeft,
       daily: st.daily.slice(-14),
     } as any);
-    await apiClient.setCritical(process.id, errors.length > 0);
-    await apiClient.setWarning(process.id, warnings.length > 0);
-    await apiClient.syncMessages(process.id, "error", errors);
-    await apiClient.syncMessages(process.id, "warning", warnings);
+    await apiClient.setCritical(process.id, shownErrors.length > 0);
+    await apiClient.setWarning(process.id, shownWarnings.length > 0);
+    await apiClient.syncMessages(process.id, "error", shownErrors);
+    await apiClient.syncMessages(process.id, "warning", shownWarnings);
 
     if (now - entry.savedAt >= SAVE_INTERVAL_MS) {
       entry.savedAt = now;

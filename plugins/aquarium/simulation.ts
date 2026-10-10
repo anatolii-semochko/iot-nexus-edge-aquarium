@@ -16,8 +16,9 @@
  * aquarium is simulated. The model state is saved through this plugin's
  * own API (aquarium_process_state) every SAVE_INTERVAL_MS, so a
  * restart doesn't refill the CO2 storage or unclog the filter; a gap
- * (orchestrator down) is fast-forwarded with the last known actuators,
- * capped at MAX_CATCH_UP_S.
+ * (orchestrator down) is fast-forwarded as the nodes would live it - the
+ * last actuators for their fail-safe timeout, then their fail-safe states
+ * - capped at MAX_CATCH_UP_S.
  *
  * Config (`process.config`): `params` (partial SimParams), `faults`
  * (model.ts Faults - the Simulation tab's fault injection),
@@ -45,13 +46,30 @@ import {
   type ModelState,
   type SimParams,
 } from "./model.ts";
-import { createTopologyCache, createWindowTracker, deviceByRole, NODE_TYPES, type Topology } from "./context.ts";
+import { createTopologyCache, createWindowTracker, deviceByRole, NODE_TYPES, readValues, type Topology } from "./context.ts";
 
 const SAVE_INTERVAL_MS = 30_000;
 const LIGHT_READ_INTERVAL_MS = 5_000;
 const MAX_CATCH_UP_S = 24 * 3600;
 const DEFAULT_PUBLISH_INTERVAL_S = 5;
 const RECORDS_INTERVAL_MS = 30_000; // manual tests / calibrations people entered
+// A tick gap longer than this = the orchestrator was down; the nodes'
+// default fail-safe timeout (node docs).
+const FAILSAFE_AFTER_S = 30;
+const CATCH_UP_CHUNK_S = 600;
+
+// The nodes' fail-safe states (plugins/nodes/*/docs): heater, CO2, dosing,
+// fresh water and UV stop, aeration runs, the pump and the light keep
+// their last level.
+const failSafe = (i: Inputs): Inputs => ({
+  ...i,
+  heaterOn: false,
+  co2ValveOpen: false,
+  dosingRunning: i.dosingRunning.map(() => false),
+  freshValveOpen: false,
+  uvOn: false,
+  aerationOn: true,
+});
 
 // Switch-like sensor roles are written as soon as they change.
 // Pump currents too: a dose can be a few seconds - shorter than the analog interval.
@@ -72,6 +90,7 @@ interface Runtime {
   lightWatts: number;
   lightReadAt: number;
   recordsReadAt: number;
+  lastInputs: Inputs | null; // the previous tick's actuators (in memory)
 }
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- orchestrator types aren't importable from a plugin (see aquarium-light-control/process.ts header)
@@ -123,7 +142,24 @@ export function registerAquariumSimulation(register: any, { apiClient, logger }:
 
     const inputs = await readInputs(topology, rt, control, now);
     const dt = Math.min(MAX_CATCH_UP_S, Math.max(0, (now - rt.t) / 1000));
-    stepModel(rt.state, dt, inputs, eq, bio, sim, faults);
+    if (dt > FAILSAFE_AFTER_S) {
+      // A gap: the orchestrator wasn't running, so the nodes went
+      // fail-safe after their timeout (node docs) - play that, not the
+      // actuators as they were when it stopped.
+      const before = rt.lastInputs ?? failSafe(inputs);
+      const gapStart = now - dt * 1000;
+      stepModel(rt.state, FAILSAFE_AFTER_S, before, eq, bio, sim, faults);
+      // in chunks, so the time of day (room temperature) moves on too
+      for (let t = FAILSAFE_AFTER_S; t < dt; t += CATCH_UP_CHUNK_S) {
+        const d = new Date(gapStart + t * 1000);
+        const hourOfDay = d.getHours() + d.getMinutes() / 60;
+        stepModel(rt.state, Math.min(CATCH_UP_CHUNK_S, dt - t), { ...failSafe(before), hourOfDay }, eq, bio, sim, faults);
+      }
+      logger.info({ processId: process.id, gapSeconds: Math.round(dt) }, "aquarium model caught up a gap in fail-safe");
+    } else {
+      stepModel(rt.state, dt, inputs, eq, bio, sim, faults);
+    }
+    rt.lastInputs = inputs;
     rt.t = now;
 
     const errors: { code: string; level: number; text: string }[] = [];
@@ -198,6 +234,7 @@ export function registerAquariumSimulation(register: any, { apiClient, logger }:
       lightWatts: 0,
       lightReadAt: 0,
       recordsReadAt: 0,
+      lastInputs: null,
     };
   }
 
@@ -250,33 +287,30 @@ export function registerAquariumSimulation(register: any, { apiClient, logger }:
   }
 
   async function readInputs(topology: Topology, rt: Runtime, control: any, now: number): Promise<Inputs> {
-    const value = async (role: string): Promise<unknown> => {
+    const ACTUATORS = ["heater", "aeration", "uv", "circulation-pump", "fresh-water-valve", "co2-valve", ...Array.from({ length: FERTILIZER_CHANNELS }, (_, i) => `pump-${i + 1}`)];
+    const lightDue = now - rt.lightReadAt >= LIGHT_READ_INTERVAL_MS;
+    const lightIds = lightDue ? lightDeviceIds(topology) : [];
+    // every actuator (and, when due, the light's channels) in ONE batch read
+    const values = await readValues(apiClient, [...ACTUATORS.map((role) => deviceByRole(topology, role)?.id), ...lightIds]);
+    const value = (role: string): unknown => {
       const device = deviceByRole(topology, role);
-      if (!device) return undefined;
-      try {
-        return (await apiClient.getDevice(device.id)).value;
-      } catch {
-        return undefined;
-      }
+      return device ? values.get(device.id) : undefined;
     };
-    const windowOpen = async (role: string): Promise<boolean> => {
+    const windowOpen = (role: string): boolean => {
       const device = deviceByRole(topology, role);
-      const v = Number(await value(role));
+      const v = Number(value(role));
       return device !== undefined && Number.isFinite(v) && windows.observe(device.id, v, now);
     };
-    const [heater, aeration, uv, pump, fresh, co2, ...dosing] = await Promise.all([
-      value("heater"),
-      value("aeration"),
-      value("uv"),
-      value("circulation-pump"),
-      windowOpen("fresh-water-valve"),
-      windowOpen("co2-valve"),
-      ...Array.from({ length: FERTILIZER_CHANNELS }, (_, i) => windowOpen(`pump-${i + 1}`)),
-    ]);
+    const [heater, aeration, uv, pump] = ["heater", "aeration", "uv", "circulation-pump"].map(value);
+    const fresh = windowOpen("fresh-water-valve");
+    const co2 = windowOpen("co2-valve");
+    const dosing = Array.from({ length: FERTILIZER_CHANNELS }, (_, i) => windowOpen(`pump-${i + 1}`));
 
-    if (now - rt.lightReadAt >= LIGHT_READ_INTERVAL_MS) {
+    if (lightDue) {
       rt.lightReadAt = now;
-      rt.lightWatts = await lightWatts(topology, control, now);
+      rt.lightWatts = lightIds.length > 0
+        ? lightIds.reduce((sum, id) => sum + (Number(values.get(id)) || 0), 0)
+        : scheduledLight(control, now);
     }
 
     const date = new Date(now);
@@ -294,23 +328,16 @@ export function registerAquariumSimulation(register: any, { apiClient, logger }:
     };
   }
 
-  // The attached light's measured power, or - no light attached (M3) - the
-  // simulator's own day/night schedule (`params.dayNight`).
-  async function lightWatts(topology: Topology, control: any, now: number): Promise<number> {
+  // The attached light's channel devices whose measured power lights the
+  // tank (none when no light is attached - M3).
+  function lightDeviceIds(topology: Topology): number[] {
     const channels: any[] = topology.lightProcess?.config?.mainChannels ?? [];
-    if (topology.byType.has(NODE_TYPES.light) && channels.length > 0) {
-      const watts = await Promise.all(
-        channels
-          .filter((c) => c?.actualDeviceId !== undefined && c?.enabled !== false)
-          .map((c) =>
-            apiClient
-              .getDevice(c.actualDeviceId)
-              .then((d: any) => Number(d.value) || 0)
-              .catch(() => 0),
-          ),
-      );
-      return watts.reduce((a, b) => a + b, 0);
-    }
+    if (!topology.byType.has(NODE_TYPES.light)) return [];
+    return channels.filter((c) => c?.actualDeviceId !== undefined && c?.enabled !== false).map((c) => c.actualDeviceId);
+  }
+
+  // No light attached: the base module's own day/night schedule.
+  function scheduledLight(control: any, now: number): number {
     const schedule = control.lightSchedule ?? { on: "10:00", off: "20:00", watts: 100 };
     const minute = new Date(now).getHours() * 60 + new Date(now).getMinutes();
     const toMin = (hhmm: string) => Number(hhmm.slice(0, 2)) * 60 + Number(hhmm.slice(3, 5));

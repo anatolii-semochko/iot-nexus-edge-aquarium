@@ -38,7 +38,7 @@
  * /aquarium-processes/:id/state.
  */
 
-import { buildSnapshot, createTopologyCache, deviceByRole, driveNodeSignaling, NODE_TYPES, type Topology } from "./context.ts";
+import { buildSnapshot, createTopologyCache, deviceByRole, driveNodeSignaling, NODE_TYPES, readValues, type Topology, aquariumHoldMs, createMessageDebouncer } from "./context.ts";
 import { GAUGE_DEFS, gaugeSettings, moduleInstalled, sampleExtras, sampleValues, zoneOf } from "./gauges.ts";
 import { DEFAULT_EQUIPMENT } from "./model.ts";
 import { withControlDefaults } from "./controlConfig.ts";
@@ -178,6 +178,7 @@ const localDate = (now: number) => {
 export function registerAquariumControl(register: any, ctx: any): void {
   const { apiClient, logger } = ctx;
   const topologies = createTopologyCache(apiClient);
+  const debounce = createMessageDebouncer();
   const states = new Map<number, { state: ControlState; savedAt: number; loaded: boolean }>();
   const written = new Map<number, { value: unknown; at: number }>();
   const flowLoopAt = new Map<number, number>();
@@ -230,25 +231,22 @@ export function registerAquariumControl(register: any, ctx: any): void {
     const messages: Msg[] = [];
 
     const dev = (role: string) => deviceByRole(topology, role, NODE_TYPES.control)?.id;
-    const read = async (role: string, nodeType: string = NODE_TYPES.control): Promise<unknown> => {
-      const d = deviceByRole(topology, role, nodeType);
-      if (!d) return undefined;
-      try {
-        return (await apiClient.getDevice(d.id)).value;
-      } catch {
-        return undefined;
-      }
-    };
-    const [tempRaw, roomRaw, flowRaw, levelHigh, levelLow, counterRaw, supplyRaw, o2Raw] = await Promise.all([
-      read("water-temperature"),
-      read("room-temperature"),
-      read("circulation-flow"),
-      read("level-high"),
-      read("level-low"),
-      read("fresh-water-counter"),
-      read("fresh-water-pressure"),
-      read("do-saturation", NODE_TYPES.waterQuality),
-    ]);
+    // every sensor of this tick in ONE batch read
+    const SENSORS: [string, string][] = [
+      ["water-temperature", NODE_TYPES.control],
+      ["room-temperature", NODE_TYPES.control],
+      ["circulation-flow", NODE_TYPES.control],
+      ["level-high", NODE_TYPES.control],
+      ["level-low", NODE_TYPES.control],
+      ["fresh-water-counter", NODE_TYPES.control],
+      ["fresh-water-pressure", NODE_TYPES.control],
+      ["do-saturation", NODE_TYPES.waterQuality],
+    ];
+    const ids = SENSORS.map(([role, type]) => deviceByRole(topology, role, type)?.id);
+    const values = await readValues(apiClient, ids);
+    const [tempRaw, roomRaw, flowRaw, levelHigh, levelLow, counterRaw, supplyRaw, o2Raw] = ids.map((id) =>
+      id === undefined ? undefined : values.get(id),
+    );
     const temp = validNumber(tempRaw, 0, 45);
     const room = validNumber(roomRaw, -20, 60);
     const flow = validNumber(flowRaw, 0, 100_000);
@@ -490,10 +488,13 @@ export function registerAquariumControl(register: any, ctx: any): void {
 
     // --- the aquarium's gauges: zone WEM + the per-minute history sample
     await gaugesAndHistory(process, topology, metrics, eq, { heaterOn, aerationOn, uvOn, pumpPower }, now, warnings, errors);
-    await apiClient.setCritical(process.id, errors.length > 0);
-    await apiClient.setWarning(process.id, warnings.length > 0);
-    await apiClient.syncMessages(process.id, "error", errors);
-    await apiClient.syncMessages(process.id, "warning", warnings);
+    // what is raised (and shown on LEDs) - after its hold time (createMessageDebouncer)
+    const shownErrors = debounce(process.id, "error", errors, now, aquariumHoldMs);
+    const shownWarnings = debounce(process.id, "warning", warnings, now, aquariumHoldMs);
+    await apiClient.setCritical(process.id, shownErrors.length > 0);
+    await apiClient.setWarning(process.id, shownWarnings.length > 0);
+    await apiClient.syncMessages(process.id, "error", shownErrors);
+    await apiClient.syncMessages(process.id, "warning", shownWarnings);
     if (messages.length > 0) await apiClient.syncMessages(process.id, "message", messages, "never");
     // the node's buzzer: WEM cast to it by its message groups (R1)
     await driveNodeSignaling(
@@ -501,7 +502,7 @@ export function registerAquariumControl(register: any, ctx: any): void {
       process.id,
       process.config,
       topology.nodes.find((n) => n.id === process.node_id),
-      errors.length > 0 ? "error" : warnings.length > 0 ? "warning" : "ok",
+      shownErrors.length > 0 ? "error" : shownWarnings.length > 0 ? "warning" : "ok",
       ledMemory,
     );
 
@@ -549,12 +550,7 @@ export function registerAquariumControl(register: any, ctx: any): void {
       const test = cached.tests.find((t) => t.parameter === param);
       const device = deviceByRole(topology, PROBE_ROLES[probe]);
       if (!test || !device || days(test.tested_at) > 0.25) continue;
-      let reading: number;
-      try {
-        reading = Number((await apiClient.getDevice(device.id)).value);
-      } catch {
-        continue;
-      }
+      const reading = Number((await readValues(apiClient, [device.id])).get(device.id));
       const tolerance = cfg.manualTests.tolerance[param] ?? Infinity;
       if (Number.isFinite(reading) && Math.abs(reading - test.value) > tolerance) {
         mismatches.push(`${PROBE_LABELS[probe]} reads ${reading}, test ${test.value}`);

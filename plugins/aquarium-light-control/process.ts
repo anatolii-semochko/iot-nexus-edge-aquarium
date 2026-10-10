@@ -612,6 +612,17 @@ export default function registerAquariumLightControl(
       plantPowerW = runningTest.lastTotals.plantPowerW;
       nonPlantPowerW = runningTest.lastTotals.nonPlantPowerW;
     } else {
+      // every channel's measured power in ONE batch read (core POST
+      // /devices/values, nexus-edge AGENTS.md section 88) - not one EdgeX
+      // round trip per channel per tick
+      const actualIds = mainChannels
+        .filter((c: any) => c?.enabled && c.actualDeviceId !== undefined)
+        .map((c: any) => c.actualDeviceId as number);
+      const actuals = new Map<number, unknown>();
+      if (actualIds.length > 0 && typeof apiClient.getDeviceValues === "function") {
+        const { values } = await apiClient.getDeviceValues(actualIds);
+        for (const id of actualIds) if (values?.[id] && values[id].source !== "error") actuals.set(id, values[id].value);
+      }
       for (let i = 0; i < mainChannels.length; i++) {
         const channel = mainChannels[i];
         if (!channel?.enabled || channel.targetDeviceId === undefined) continue;
@@ -659,7 +670,11 @@ export default function registerAquariumLightControl(
         else nonPlantPowerW += targetW;
 
         if (channel.actualDeviceId === undefined) continue;
-        const actualW = Number((await apiClient.getDevice(channel.actualDeviceId)).value);
+        const actualW = Number(
+          actuals.has(channel.actualDeviceId)
+            ? actuals.get(channel.actualDeviceId)
+            : (await apiClient.getDevice(channel.actualDeviceId)).value,
+        );
         if (!Number.isFinite(actualW)) continue;
 
         const changedAt = mainTargetChangedAt.get(key) ?? 0;

@@ -9,7 +9,8 @@
  * - phDrop (default) - the target is the morning baseline pH minus
  *   `phDrop.drop` (1.0 ~ 30 mg/L CO2). The baseline is measured each day
  *   just before the window opens (the water is degassed after the night),
- *   so the target doesn't depend on KH-test errors;
+ *   so the target doesn't depend on KH-test errors. A missed morning (the
+ *   system was down) uses the last baseline up to 3 days old;
  * - co2 - target CO2 mg/L, turned into a pH target through the latest KH
  *   manual test (CO2 = 3 KH 10^(7-pH)).
  * Never any CO2 in the dark: the window is the light period

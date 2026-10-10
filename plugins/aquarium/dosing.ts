@@ -32,7 +32,7 @@
  * says what to do (and for a simulated node also does it in the model).
  */
 
-import { createLightPeriodCache, createTopologyCache, driveNodeSignaling } from "./context.ts";
+import { createLightPeriodCache, createTopologyCache, driveNodeSignaling, readValues, aquariumHoldMs, createMessageDebouncer } from "./context.ts";
 import { DEFAULT_EQUIPMENT } from "./model.ts";
 import { CHANNELS, mlForRaw, withDosingDefaults } from "./dosingConfig.ts";
 
@@ -101,6 +101,7 @@ const toMinute = (hhmm: string) => Number(String(hhmm).slice(0, 2)) * 60 + Numbe
 export function registerAquariumNutrientDosing(register: any, ctx: any): void {
   const { apiClient, logger } = ctx;
   const topologies = createTopologyCache(apiClient);
+  const debounce = createMessageDebouncer();
   const lightPeriod = createLightPeriodCache(apiClient);
   const entries = new Map<number, { state: DosingState; savedAt: number }>();
   const leds = new Map<number, boolean>();
@@ -151,31 +152,21 @@ export function registerAquariumNutrientDosing(register: any, ctx: any): void {
     const channelName = (i: number) => cfg.channels[i]?.name || `Channel ${i + 1}`;
 
     const device = (role: string) => node?.devices.get(role)?.id;
-    const value = async (role: string): Promise<number | null> => {
-      const id = device(role);
-      if (id === undefined) return null;
-      try {
-        const n = Number((await apiClient.getDevice(id)).value);
-        return Number.isFinite(n) ? n : null;
-      } catch {
-        return null;
-      }
-    };
     const idx = [...Array(CHANNELS).keys()];
-    const [raws, currents, levelLowRaw] = await Promise.all([
-      Promise.all(idx.map((i) => value(`bottle-${i + 1}-level`))),
-      Promise.all(idx.map((i) => value(`pump-${i + 1}-current`))),
-      (async () => {
-        const base = topology.byType.get("aquarium-control");
-        const id = base?.devices.get("level-low")?.id;
-        if (id === undefined) return undefined;
-        try {
-          return (await apiClient.getDevice(id)).value;
-        } catch {
-          return undefined;
-        }
-      })(),
+    // every reading of this tick in ONE batch read
+    const levelLowId = topology.byType.get("aquarium-control")?.devices.get("level-low")?.id;
+    const values = await readValues(apiClient, [
+      ...idx.map((i) => device(`bottle-${i + 1}-level`)),
+      ...idx.map((i) => device(`pump-${i + 1}-current`)),
+      levelLowId,
     ]);
+    const num = (id: number | undefined): number | null => {
+      const n = Number(id === undefined ? undefined : values.get(id));
+      return id !== undefined && values.has(id) && Number.isFinite(n) ? n : null;
+    };
+    const raws = idx.map((i) => num(device(`bottle-${i + 1}-level`)));
+    const currents = idx.map((i) => num(device(`pump-${i + 1}-current`)));
+    const levelLowRaw = levelLowId === undefined ? undefined : values.get(levelLowId);
     const lowLevelStop = levelLowRaw === false && (control.lowLevel?.dosing ?? true);
     const ml = idx.map((i) => (raws[i] === null ? null : mlForRaw(st.levelTables[i] ?? undefined, raws[i] as number)));
 
@@ -288,7 +279,10 @@ export function registerAquariumNutrientDosing(register: any, ctx: any): void {
       }
     }
 
-    const worst = errors.length > 0 ? "error" : warnings.length > 0 ? "warning" : "ok";
+    // what is raised (and shown on LEDs) - after its hold time (createMessageDebouncer)
+    const shownErrors = debounce(process.id, "error", errors, now, aquariumHoldMs);
+    const shownWarnings = debounce(process.id, "warning", warnings, now, aquariumHoldMs);
+    const worst = shownErrors.length > 0 ? "error" : shownWarnings.length > 0 ? "warning" : "ok";
     await driveNodeSignaling(ctx, process.id, process.config, node, worst, leds);
     await apiClient.setMetrics(process.id, {
       channels: idx.map((i) => ({
@@ -315,10 +309,10 @@ export function registerAquariumNutrientDosing(register: any, ctx: any): void {
       daily: st.daily.slice(-14),
       totalMl: st.totalMl,
     } as any);
-    await apiClient.setCritical(process.id, errors.length > 0);
-    await apiClient.setWarning(process.id, warnings.length > 0);
-    await apiClient.syncMessages(process.id, "error", errors);
-    await apiClient.syncMessages(process.id, "warning", warnings);
+    await apiClient.setCritical(process.id, shownErrors.length > 0);
+    await apiClient.setWarning(process.id, shownWarnings.length > 0);
+    await apiClient.syncMessages(process.id, "error", shownErrors);
+    await apiClient.syncMessages(process.id, "warning", shownWarnings);
     if (messages.length > 0) await apiClient.syncMessages(process.id, "message", messages, "never");
 
     if (now - entry.savedAt >= SAVE_INTERVAL_MS || messages.length > 0) {

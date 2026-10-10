@@ -10,7 +10,7 @@
  * reminders and the probe-vs-test check are base-process services too.
  */
 
-import { driveNodeSignaling, createTopologyCache } from "./context.ts";
+import { driveNodeSignaling, createTopologyCache, readValues, aquariumHoldMs, createMessageDebouncer } from "./context.ts";
 import { GAUGE_DEFS, gaugeSettings, zoneOf } from "./gauges.ts";
 import { withWqDefaults } from "./wqConfig.ts";
 
@@ -32,10 +32,12 @@ const PROBES = [
 export function registerAquariumWaterQuality(register: any, ctx: any): void {
   const { apiClient } = ctx;
   const topologies = createTopologyCache(apiClient);
+  const debounce = createMessageDebouncer();
   const leds = new Map<number, boolean>();
 
   register("aquarium-water-quality", async (process: any) => {
     if (process.node_id == null) return;
+    const now = Date.now();
     const nodes = await apiClient.listNodes();
     const self = nodes.find((n: any) => n.id === process.node_id);
     if (!self?.parent_id) {
@@ -58,6 +60,8 @@ export function registerAquariumWaterQuality(register: any, ctx: any): void {
 
     // a calibration wizard has this probe in a solution: no reading, no checks
     const calibrating = process.config?.calibratingProbe?.until > Date.now() ? process.config.calibratingProbe.probe : null;
+    // every probe in ONE batch read
+    const readings = await readValues(apiClient, PROBES.map((p) => node?.devices.get(p.role)?.id));
     await Promise.all(
       PROBES.map(async (p) => {
         const device = node?.devices.get(p.role);
@@ -66,12 +70,7 @@ export function registerAquariumWaterQuality(register: any, ctx: any): void {
           values[p.key] = null;
           return;
         }
-        let raw: unknown;
-        try {
-          raw = (await apiClient.getDevice(device.id)).value;
-        } catch {
-          raw = undefined;
-        }
+        const raw = readings.get(device.id);
         const n = Number(raw);
         const valid = raw !== undefined && raw !== null && Number.isFinite(n) && n >= p.min && n <= p.max;
         values[p.key] = valid ? n : null;
@@ -89,16 +88,19 @@ export function registerAquariumWaterQuality(register: any, ctx: any): void {
       }),
     );
 
-    const worst = errors.length > 0 ? "error" : warnings.length > 0 ? "warning" : ledState;
+    // what is raised (and shown on LEDs) - after its hold time (createMessageDebouncer)
+    const shownErrors = debounce(process.id, "error", errors, now, aquariumHoldMs);
+    const shownWarnings = debounce(process.id, "warning", warnings, now, aquariumHoldMs);
+    const worst = shownErrors.length > 0 ? "error" : shownWarnings.length > 0 ? "warning" : ledState;
     await driveNodeSignaling(ctx, process.id, process.config, node, worst, leds);
     await apiClient.setMetrics(process.id, {
       ...values,
       tds: values.ec != null ? Math.round(values.ec * cfg.tdsFactor) : null,
       installed: PROBES.filter((p) => node?.devices.has(p.role)).map((p) => p.key),
     } as any);
-    await apiClient.setCritical(process.id, errors.length > 0);
-    await apiClient.setWarning(process.id, warnings.length > 0);
-    await apiClient.syncMessages(process.id, "error", errors);
-    await apiClient.syncMessages(process.id, "warning", warnings);
+    await apiClient.setCritical(process.id, shownErrors.length > 0);
+    await apiClient.setWarning(process.id, shownWarnings.length > 0);
+    await apiClient.syncMessages(process.id, "error", shownErrors);
+    await apiClient.syncMessages(process.id, "warning", shownWarnings);
   });
 }

@@ -31,6 +31,28 @@ export default function registerAquariumLightSimulation(register: any, { apiClie
   // only other writer of it.
   const lastActual = new Map<string, number>(); // keyed `${processId}:${channelIndex}`
 
+  // Current values of many devices in one call; single reads against an
+  // older core without the batch route.
+  const readBatch = async (ids: number[]): Promise<Map<number, unknown>> => {
+    const out = new Map<number, unknown>();
+    if (typeof apiClient.getDeviceValues === "function") {
+      const { values } = await apiClient.getDeviceValues([...new Set(ids)]);
+      for (const id of ids) if (values?.[id] && values[id].source !== "error") out.set(id, values[id].value);
+      return out;
+    }
+    await Promise.all(ids.map(async (id) => out.set(id, (await apiClient.getDevice(id)).value)));
+    return out;
+  };
+  const CAPABILITIES_TTL_MS = 3600_000;
+  const capabilities = new Map<number, { at: number; caps: any }>();
+  const capabilitiesOf = async (id: number) => {
+    const hit = capabilities.get(id);
+    if (hit && Date.now() - hit.at < CAPABILITIES_TTL_MS) return hit.caps;
+    const caps = (await apiClient.getDevice(id)).capabilities ?? {};
+    capabilities.set(id, { at: Date.now(), caps });
+    return caps;
+  };
+
   register("aquarium-light-simulation", async (process: any) => {
     // Two independent gates (AGENTS_TO_DO.md, 2026-08-29 - found live: the
     // Simulator page's own ON/OFF switch alone wasn't enough, this kept
@@ -70,12 +92,19 @@ export default function registerAquariumLightSimulation(register: any, { apiClie
     // aquarium-light-control's own step 5 uses, per channel that fails.
     const errorEntries: { code: string; level: number; text: string }[] = [];
 
+    // Every channel's target and actual in ONE batch read (core POST
+    // /devices/values, nexus-edge AGENTS.md section 88); the targets' static
+    // capabilities (min/max) from a cache refreshed hourly.
+    const valid = channels.filter((c: any) => c?.targetDeviceId !== undefined && c?.actualDeviceId !== undefined);
+    const batch = await readBatch(valid.flatMap((c: any) => [c.targetDeviceId, c.actualDeviceId]));
+
     for (let i = 0; i < channels.length; i++) {
       const channel = channels[i];
       if (channel?.targetDeviceId === undefined || channel?.actualDeviceId === undefined) continue;
 
       try {
-        const targetDevice = await apiClient.getDevice(channel.targetDeviceId);
+        if (!batch.has(channel.targetDeviceId)) throw new Error("target device unreadable");
+        const targetDevice = { value: batch.get(channel.targetDeviceId), capabilities: await capabilitiesOf(channel.targetDeviceId) };
         const targetW = Number(targetDevice.value);
         if (!Number.isFinite(targetW)) {
           errorEntries.push({
@@ -113,7 +142,7 @@ export default function registerAquariumLightSimulation(register: any, { apiClie
           // First tick since activation/restart - seed from whatever EdgeX
           // already reports (0 on a brand-new device) instead of assuming
           // 0, so a restart mid-ramp doesn't snap back to the bottom.
-          const current = Number((await apiClient.getDevice(channel.actualDeviceId)).value);
+          const current = Number(batch.get(channel.actualDeviceId));
           actualW = Number.isFinite(current) ? current : 0;
         } else {
           actualW = previous;

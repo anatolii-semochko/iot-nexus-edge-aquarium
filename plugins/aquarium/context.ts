@@ -249,3 +249,77 @@ export async function driveNodeSignaling(
   );
   await driveSoundOutput(processId, buzzer.id, plan);
 }
+
+/**
+ * WEM debouncing (AGENTS_TO_DO.md 2026-10-10 - found after a night stop):
+ * a message is raised only once its condition has held for a while, so a
+ * restart's first ticks (readings not published yet, a pump still
+ * ramping) don't flood the log with failures. The protective ACTION is
+ * never delayed - only the message. Per process and message type; a code
+ * absent from a tick starts over. `holdMs(code)` - how long a code must
+ * hold (default DEFAULT_HOLD_MS).
+ */
+const DEFAULT_HOLD_MS = 10_000;
+
+export function createMessageDebouncer() {
+  const since = new Map<string, Map<string, number>>(); // "<process>:<type>" -> code -> first seen
+  return <T extends { code: string }>(
+    processId: number,
+    type: string,
+    messages: T[],
+    now: number,
+    holdMs: (code: string) => number = () => DEFAULT_HOLD_MS,
+  ): T[] => {
+    const key = `${processId}:${type}`;
+    const seen = since.get(key) ?? new Map<string, number>();
+    const next = new Map<string, number>();
+    const out: T[] = [];
+    for (const m of messages) {
+      const first = seen.get(m.code) ?? now;
+      next.set(m.code, first);
+      if (now - first >= holdMs(m.code)) out.push(m);
+    }
+    since.set(key, next);
+    return out;
+  };
+}
+
+/** Hold times of the aquarium processes' messages, by code. */
+export function aquariumHoldMs(code: string): number {
+  if (code.startsWith("zone_")) return 60_000; // a value outside its zone
+  if (code === "no_flow" || code === "heater_blocked" || code === "flow_unreachable") return 30_000;
+  return DEFAULT_HOLD_MS;
+}
+
+/**
+ * Current values of several devices in ONE call (core's POST
+ * /devices/values, nexus-edge AGENTS.md section 88) - instead of one GET
+ * /devices/:id (= one EdgeX round trip) per device per tick. Ids may
+ * repeat or be undefined. A device the batch couldn't read maps to
+ * undefined, like a failed single read. Falls back to single reads
+ * against an older core without the batch route.
+ */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+export async function readValues(apiClient: any, ids: (number | undefined)[]): Promise<Map<number, unknown>> {
+  const unique = [...new Set(ids.filter((id): id is number => typeof id === "number"))];
+  const out = new Map<number, unknown>();
+  if (unique.length === 0) return out;
+  if (typeof apiClient.getDeviceValues === "function") {
+    const { values } = await apiClient.getDeviceValues(unique);
+    for (const id of unique) {
+      const v = values?.[id];
+      if (v && v.source !== "error") out.set(id, v.value);
+    }
+    return out;
+  }
+  await Promise.all(
+    unique.map(async (id) => {
+      try {
+        out.set(id, (await apiClient.getDevice(id)).value);
+      } catch {
+        // left undefined - a failed read
+      }
+    }),
+  );
+  return out;
+}
