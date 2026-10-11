@@ -6800,3 +6800,39 @@ After the user's `images/AQUARIUM V5.png` (replaces the V4 layout above):
   (`title`, merge into `data`), `DELETE /aquarium-photos/:id` (row +
   files). Automatic photos (a camera) are not wired yet - the `camera`
   source is reserved for them.
+
+## Authors, Calibration table, Config -> Aquarium (2026-10-11)
+
+- **Authors.** `aquarium_manual_tests` and `aquarium_calibrations` got
+  `author_user_id` (migrations/031); their POST (and the test DELETE)
+  now need a session and record the session's user. Gauge settings are
+  saved through `PUT /aquarium-gauges/:processId {key, entry}` - one
+  `gauges["<gauge>.<value>"]` entry written atomically (jsonb, no
+  read-modify-write of the whole map), stamped `updatedBy` / `updatedAt`
+  by the server and logged in the command log (core `logCommand`, now in
+  the plugin context). The first column of Manual Tests, Calibration and
+  Config -> Parameters is the author's avatar (Parameters also ends with
+  the date of the last change) (`plugins/aquarium/ui/
+  AuthorAvatar.jsx`; a dash for older records / untouched defaults).
+- **Calibration** (`ProbeCalibration`): a table of every calibratable
+  probe - author, probe, what the calibration is and how it goes
+  (`CALIBRATION_INFO`), last calibration, status (Not installed / Never
+  calibrated / Due / Calibrated - from the base process's services),
+  Calibrate (the wizard; disabled when not installed). The Aquarium
+  Control panel's card now stacks tests and calibration.
+- **Config popup tabs**: Aquarium and Parameters (the former table).
+  Aquarium (`tabs/AquariumProfileTab.jsx`): the name (= the node's name,
+  core rename), purpose and strategy, address and coordinates, the
+  responsible person (name, phone, email) - `aquarium_profiles`
+  (migrations/031, `GET/PUT /aquarium-profiles/:nodeId`, stamped with
+  who saved it) - then the tank (volume, evaporation surface length x
+  width with its area, water depth to the substrate - the control
+  process's `equipment`; `waterDepthCm` is new, information only for
+  now) and fish and plants (one row small / medium / large), which are the
+  control process's `biology` config (same values as its Biology settings tab; empty =
+  simulation defaults, shown as placeholders).
+- The dashboard's History -> Logs shows who read a message (core
+  `ReadByAvatar`, in place of the X button and as wide as it).
+- Every author avatar's tooltip is the user's role and name (core
+  `userTitle`, nexus-edge AGENTS.md section 89); the author rows the
+  routes return carry `author_roles`.

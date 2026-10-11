@@ -32,6 +32,9 @@ export const gaugeElement = (g, snap, gaugeConfig) => {
       onoff: v.onoff,
       device: v.device,
       shownWhen: v.shownWhen,
+      // who last changed these settings (user id) and when - the Config table
+      updatedBy: gaugeConfig?.[`${g.id}.${v.key}`]?.updatedBy ?? null,
+      updatedAt: gaugeConfig?.[`${g.id}.${v.key}`]?.updatedAt ?? null,
     }
   }
   const [main, ...extra] = g.values
@@ -49,6 +52,8 @@ export const gaugeElement = (g, snap, gaugeConfig) => {
     limits: m.limits,
     target: m.target,
     wem: m.wem,
+    updatedBy: m.updatedBy,
+    updatedAt: m.updatedAt,
     // on/off activities are filled from their device element (withDeviceValues)
     extra: extra.map(toValue).map((x) => (x.device ? { ...x, value: null } : x)),
     modes: g.modes,

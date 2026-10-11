@@ -25,10 +25,17 @@ detail.
   node (sensors + firmware behavior), with fault injection and a
   person's physical acts; switching a node to physical needs no code
   change.
-- **Dashboard** - the aquarium scene with live gauges (analog / digital /
-  graph), history, consumption statistics, logs, light programs,
-  maintenance, manual water tests, calibration wizards, a Simulation
-  tab, and a 60-second demo mode.
+- **Dashboard** - the aquarium drawn whole: the main light's panel on
+  top, the tank scene with live gauges (analog / digital / graph), and a
+  wooden cabinet under it with the newest photo and a control panel
+  (nameplate, maintenance list). Its icons open full-page popups:
+  History (parameter charts, logs, consumption statistics), Tasks
+  (manual water tests, probe calibration wizards), Config (the
+  aquarium's profile - purpose, location, responsible person, tank,
+  fish and plants - and gauge limits / WEM levels); the photo opens the
+  aquarium's photo gallery. Records show who made them. A demo mode
+  (`#/?demo`) for videos; the simulation's own panel is on the
+  Simulator page.
 - Node docs with control behavior, procedures and fail-safe:
   `plugins/nodes/*/docs/README.md`.
 

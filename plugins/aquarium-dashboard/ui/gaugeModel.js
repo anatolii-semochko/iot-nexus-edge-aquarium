@@ -77,6 +77,8 @@ export const gaugeValues = (e) => [
     steps: e.steps,
     target: e.target,
     wem: e.wem,
+    updatedBy: e.updatedBy,
+    updatedAt: e.updatedAt,
   },
   ...(e.extra ?? []),
 ]

@@ -64,6 +64,7 @@ const AquariumControlSettingsSection = ({ process, groups, extraConfigRef, activ
             <NumberField label="Water volume" unit="L" value={eq.volumeL} onChange={(v) => patch('equipment', { volumeL: v })} />
             <NumberField label="Water surface length" unit="cm" value={eq.surfaceLengthCm} onChange={(v) => patch('equipment', { surfaceLengthCm: v })} />
             <NumberField label="Water surface width" unit="cm" value={eq.surfaceWidthCm} onChange={(v) => patch('equipment', { surfaceWidthCm: v })} />
+            <NumberField label="Water depth to the substrate" unit="cm" value={eq.waterDepthCm} onChange={(v) => patch('equipment', { waterDepthCm: v })} />
             <NumberField label="Heater power" unit="W" value={eq.heaterWatts} onChange={(v) => patch('equipment', { heaterWatts: v })} />
             <NumberField label="Circulation pump, max flow" unit="L/h" value={eq.pumpMaxLph} onChange={(v) => patch('equipment', { pumpMaxLph: v })} />
           </CCol>

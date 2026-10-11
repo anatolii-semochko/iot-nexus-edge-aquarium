@@ -18,6 +18,7 @@ interface FileEntry {
 interface PluginContext {
   pool: Pool;
   requireAuth: (request: FastifyRequest, reply: FastifyReply) => Promise<void>;
+  logCommand: (entry: { processId?: number; action: string; value?: unknown; source: string; actorUserId: number }) => Promise<void>;
   media: {
     store: {
       create(scope: string[], part: string, data: Buffer): Promise<FileEntry>;
@@ -36,7 +37,15 @@ interface PluginContext {
   previewMaxSide: number;
 }
 
-export default async function (app: FastifyInstance, { pool, requireAuth, media, resizeJpeg, previewMaxSide }: PluginContext): Promise<void> {
+// The session's user id - on a route behind requireAuth.
+const sessionUserId = (request: FastifyRequest) => (request as unknown as { user: { sub: number } }).user.sub;
+
+// Author columns of a row joined with users as `u` (the photos, tests,
+// calibrations and profile tables all show who made the record).
+const AUTHOR_COLUMNS =
+  "u.username AS author_username, u.display_name AS author_display_name, u.avatar_path AS author_avatar_path, u.roles AS author_roles";
+
+export default async function (app: FastifyInstance, { pool, requireAuth, logCommand, media, resizeJpeg, previewMaxSide }: PluginContext): Promise<void> {
   // Persistent runtime state of an aquarium process (migrations/023) -
   // what must survive an orchestrator restart but isn't a setting: the
   // simulation's model state, a control process's counters (UV lamp
@@ -77,9 +86,9 @@ export default async function (app: FastifyInstance, { pool, requireAuth, media,
       const { aquariumNodeId, parameter } = request.query;
       const limit = Math.min(500, Number(request.query.limit) || 100);
       const result = await pool.query(
-        `SELECT * FROM aquarium_manual_tests
-         WHERE aquarium_node_id = $1 AND ($2::text IS NULL OR parameter = $2)
-         ORDER BY tested_at DESC LIMIT $3`,
+        `SELECT t.*, ${AUTHOR_COLUMNS} FROM aquarium_manual_tests t LEFT JOIN users u ON u.id = t.author_user_id
+         WHERE t.aquarium_node_id = $1 AND ($2::text IS NULL OR t.parameter = $2)
+         ORDER BY t.tested_at DESC LIMIT $3`,
         [aquariumNodeId, parameter ?? null, limit],
       );
       return result.rows;
@@ -105,22 +114,24 @@ export default async function (app: FastifyInstance, { pool, requireAuth, media,
     },
   );
 
+  // Entered by a person - the session's user is its author.
   app.post<{ Body: { aquariumNodeId: number; parameter: string; value: number; testedAt?: string; note?: string } }>(
     "/aquarium-manual-tests",
+    { preHandler: requireAuth },
     async (request, reply) => {
       const { aquariumNodeId, parameter, value, testedAt, note } = request.body ?? ({} as never);
       if (!PARAMETERS.includes(parameter)) return reply.code(400).send({ error: `parameter must be one of ${PARAMETERS.join(", ")}` });
       if (!Number.isFinite(Number(value)) || Number(value) < 0) return reply.code(400).send({ error: "value must be a non-negative number" });
       const result = await pool.query(
-        `INSERT INTO aquarium_manual_tests (aquarium_node_id, parameter, value, tested_at, note)
-         VALUES ($1, $2, $3, COALESCE($4::timestamptz, now()), $5) RETURNING *`,
-        [aquariumNodeId, parameter, Number(value), testedAt ?? null, note ?? null],
+        `INSERT INTO aquarium_manual_tests (aquarium_node_id, parameter, value, tested_at, note, author_user_id)
+         VALUES ($1, $2, $3, COALESCE($4::timestamptz, now()), $5, $6) RETURNING *`,
+        [aquariumNodeId, parameter, Number(value), testedAt ?? null, note ?? null, sessionUserId(request)],
       );
       return result.rows[0];
     },
   );
 
-  app.delete<{ Params: { id: string } }>("/aquarium-manual-tests/:id", async (request) => {
+  app.delete<{ Params: { id: string } }>("/aquarium-manual-tests/:id", { preHandler: requireAuth }, async (request) => {
     await pool.query("DELETE FROM aquarium_manual_tests WHERE id = $1", [request.params.id]);
     return { ok: true };
   });
@@ -128,8 +139,8 @@ export default async function (app: FastifyInstance, { pool, requireAuth, media,
   // --- probe calibrations (migrations/026) ------------------------------
   app.get<{ Querystring: { aquariumNodeId: string } }>("/aquarium-calibrations/latest", async (request) => {
     const result = await pool.query(
-      `SELECT DISTINCT ON (probe) * FROM aquarium_calibrations
-       WHERE aquarium_node_id = $1 ORDER BY probe, calibrated_at DESC`,
+      `SELECT DISTINCT ON (c.probe) c.*, ${AUTHOR_COLUMNS} FROM aquarium_calibrations c LEFT JOIN users u ON u.id = c.author_user_id
+       WHERE c.aquarium_node_id = $1 ORDER BY c.probe, c.calibrated_at DESC`,
       [request.query.aquariumNodeId],
     );
     return result.rows;
@@ -137,13 +148,14 @@ export default async function (app: FastifyInstance, { pool, requireAuth, media,
 
   app.post<{ Body: { aquariumNodeId: number; probe: string; deviceId?: number; data?: object } }>(
     "/aquarium-calibrations",
+    { preHandler: requireAuth },
     async (request, reply) => {
       const { aquariumNodeId, probe, deviceId, data } = request.body ?? ({} as never);
       if (!PROBES.includes(probe)) return reply.code(400).send({ error: `probe must be one of ${PROBES.join(", ")}` });
       const result = await pool.query(
-        `INSERT INTO aquarium_calibrations (aquarium_node_id, probe, device_id, data)
-         VALUES ($1, $2, $3, $4) RETURNING *`,
-        [aquariumNodeId, probe, deviceId ?? null, JSON.stringify(data ?? {})],
+        `INSERT INTO aquarium_calibrations (aquarium_node_id, probe, device_id, data, author_user_id)
+         VALUES ($1, $2, $3, $4, $5) RETURNING *`,
+        [aquariumNodeId, probe, deviceId ?? null, JSON.stringify(data ?? {}), sessionUserId(request)],
       );
       return result.rows[0];
     },
@@ -240,6 +252,80 @@ export default async function (app: FastifyInstance, { pool, requireAuth, media,
     },
   );
 
+  // --- gauge settings (the dashboard's gears and Config -> Parameters) ---
+  // One value's settings (`gauges["<gauge>.<value>"]` in the aquarium's
+  // base process config, where the process takes them from): written
+  // alone, atomically, stamped with who changed it and when - the Config
+  // table shows the author. Logged like the core config route.
+  app.put<{ Params: { processId: string }; Body: { key: string; entry: Record<string, unknown> } }>(
+    "/aquarium-gauges/:processId",
+    { preHandler: requireAuth },
+    async (request, reply) => {
+      const { key, entry } = request.body ?? ({} as never);
+      if (typeof key !== "string" || !/^[A-Za-z0-9]+\.[A-Za-z0-9]+$/.test(key) || !entry || typeof entry !== "object") {
+        return reply.code(400).send({ error: "key (<gauge>.<value>) and entry are required" });
+      }
+      const userId = sessionUserId(request);
+      const stamped = { ...entry, updatedBy: userId, updatedAt: new Date().toISOString() };
+      const result = await pool.query(
+        `UPDATE processes SET config = jsonb_set(config, '{gauges}', COALESCE(config->'gauges', '{}'::jsonb) || jsonb_build_object($2::text, $3::jsonb)), updated_at = now()
+         WHERE id = $1 AND kind = 'aquarium-control' RETURNING id`,
+        [request.params.processId, key, JSON.stringify(stamped)],
+      );
+      if (!result.rows[0]) return reply.code(404).send({ error: "aquarium control process not found" });
+      await logCommand({ processId: Number(request.params.processId), action: "config", value: { gauges: { [key]: entry } }, source: "api", actorUserId: userId });
+      return { key, entry: stamped };
+    },
+  );
+
+  // --- profile (migrations/031) -------------------------------------------
+  const PROFILE_FIELDS = ["description", "address", "latitude", "longitude", "contact_name", "contact_phone", "contact_email"] as const;
+
+  // An aquarium with no saved profile yet gets an empty one.
+  app.get<{ Params: { nodeId: string } }>("/aquarium-profiles/:nodeId", async (request) => {
+    const result = await pool.query(
+      `SELECT p.*, ${AUTHOR_COLUMNS} FROM aquarium_profiles p LEFT JOIN users u ON u.id = p.updated_by WHERE p.aquarium_node_id = $1`,
+      [request.params.nodeId],
+    );
+    return result.rows[0] ?? { aquarium_node_id: Number(request.params.nodeId), description: "", address: "", latitude: null, longitude: null, contact_name: "", contact_phone: "", contact_email: "", updated_by: null };
+  });
+
+  app.put<{ Params: { nodeId: string }; Body: Record<string, unknown> }>(
+    "/aquarium-profiles/:nodeId",
+    { preHandler: requireAuth },
+    async (request, reply) => {
+      const body = request.body ?? {};
+      const node = await pool.query("SELECT id FROM nodes WHERE id = $1 AND type = 'aquarium-control'", [request.params.nodeId]);
+      if (!node.rows[0]) return reply.code(404).send({ error: "aquarium not found" });
+      const coordinate = (v: unknown) => (v === null || v === undefined || v === "" ? null : Number(v));
+      const values = [
+        String(body.description ?? ""),
+        String(body.address ?? ""),
+        coordinate(body.latitude),
+        coordinate(body.longitude),
+        String(body.contact_name ?? ""),
+        String(body.contact_phone ?? ""),
+        String(body.contact_email ?? ""),
+      ];
+      if ((values[2] !== null && !(Math.abs(values[2] as number) <= 90)) || (values[3] !== null && !(Math.abs(values[3] as number) <= 180))) {
+        return reply.code(400).send({ error: "latitude must be within -90..90 and longitude within -180..180" });
+      }
+      const email = values[6] as string;
+      if (email && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) return reply.code(400).send({ error: "contact email is not valid" });
+      await pool.query(
+        `INSERT INTO aquarium_profiles (aquarium_node_id, ${PROFILE_FIELDS.join(", ")}, updated_by, updated_at)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, now())
+         ON CONFLICT (aquarium_node_id) DO UPDATE SET ${PROFILE_FIELDS.map((f, i) => `${f} = $${i + 2}`).join(", ")}, updated_by = $9, updated_at = now()`,
+        [request.params.nodeId, ...values, sessionUserId(request)],
+      );
+      const saved = await pool.query(
+        `SELECT p.*, ${AUTHOR_COLUMNS} FROM aquarium_profiles p LEFT JOIN users u ON u.id = p.updated_by WHERE p.aquarium_node_id = $1`,
+        [request.params.nodeId],
+      );
+      return saved.rows[0];
+    },
+  );
+
   // --- photos (migrations/030, AQUARIUM V5) -----------------------------
   // The aquarium's photo gallery: a row per photo, its files in the Media
   // Store under this plugin's own scope - the original as uploaded plus a
@@ -249,8 +335,7 @@ export default async function (app: FastifyInstance, { pool, requireAuth, media,
   const PHOTO_SOURCES = ["upload", "camera"];
   const MAX_PAGE = 100;
   const photoScope = (aquariumNodeId: number | string) => media.pluginScope("aquarium", "photos", `node-${aquariumNodeId}`);
-  const PHOTO_SELECT = `SELECT p.*, u.username AS author_username, u.display_name AS author_display_name, u.avatar_path AS author_avatar_path
-    FROM aquarium_photos p LEFT JOIN users u ON u.id = p.author_user_id`;
+  const PHOTO_SELECT = `SELECT p.*, ${AUTHOR_COLUMNS} FROM aquarium_photos p LEFT JOIN users u ON u.id = p.author_user_id`;
   const storeError = (reply: FastifyReply, err: unknown) => {
     const status = (err as { statusCode?: number }).statusCode;
     if (typeof status === "number") return reply.code(status).send({ error: (err as Error).message });
@@ -331,7 +416,7 @@ export default async function (app: FastifyInstance, { pool, requireAuth, media,
         return storeError(reply, err);
       }
       const title = request.query.title ?? file.filename.replace(/\.[^.]*$/, "");
-      const userId = (request as unknown as { user: { sub: number } }).user.sub;
+      const userId = sessionUserId(request);
       const inserted = await pool.query(
         `INSERT INTO aquarium_photos (aquarium_node_id, media_id, title, source, author_user_id) VALUES ($1, $2, $3, 'upload', $4) RETURNING id`,
         [aquariumNodeId, mediaId, title, userId],

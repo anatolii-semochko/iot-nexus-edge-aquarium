@@ -573,7 +573,8 @@ export function registerAquariumControl(register: any, ctx: any): void {
       const reading = Number((await readValues(apiClient, [device.id])).get(device.id));
       const tolerance = cfg.manualTests.tolerance[param] ?? Infinity;
       if (Number.isFinite(reading) && Math.abs(reading - test.value) > tolerance) {
-        mismatches.push(`${PROBE_LABELS[probe]} reads ${reading}, test ${test.value}`);
+        // the probe's raw reading carries float noise - rounded for the message
+        mismatches.push(`${PROBE_LABELS[probe]} reads ${Number(reading.toFixed(2))}, test ${test.value}`);
       }
     }
     if (mismatches.length > 0) {

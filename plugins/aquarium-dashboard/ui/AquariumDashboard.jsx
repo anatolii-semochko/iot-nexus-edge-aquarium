@@ -15,7 +15,7 @@ import {
   CTableRow,
 } from '@coreui/react'
 import { usePersistedState } from 'src/hooks/usePersistedState'
-import { api } from 'src/api/client'
+import { request } from 'src/api/client'
 import AquariumCabinet from './AquariumCabinet'
 import AquariumInfoPanel from './AquariumInfoPanel'
 import ControlPanel from './ControlPanel'
@@ -103,6 +103,7 @@ const AquariumDashboard = () => {
     lightPanel: true,
     historyTab: 'parameters',
     tasksTab: 'manualTests',
+    configTab: 'aquarium',
   })
   // 'history' | 'tasks' | 'config' | 'photos' | null
   const [popup, setPopup] = useState(null)
@@ -154,10 +155,9 @@ const AquariumDashboard = () => {
     const entry = { limits: v.limits, target: v.target ?? null, wem: v.wem, ...changes }
     const gaugeKey = `${id}.${key}`
     setPendingGauges((p) => ({ ...p, [gaugeKey]: entry }))
-    const saved = live.control?.config?.gauges ?? {}
     setSaveError(null)
-    api
-      .setProcessConfig(live.control.id, { gauges: { ...saved, ...pendingGauges, [gaugeKey]: entry } })
+    // this value alone, stamped with its author by the server
+    request(`/aquarium-gauges/${live.control.id}`, { method: 'PUT', body: JSON.stringify({ key: gaugeKey, entry }) })
       .then(() => live.refresh())
       .catch((err) => setSaveError(err.message))
   }

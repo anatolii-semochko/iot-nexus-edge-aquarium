@@ -1,6 +1,5 @@
 import React, { useEffect, useState } from 'react'
 import {
-  CAvatar,
   CFormInput,
   CFormSelect,
   CModal,
@@ -21,7 +20,8 @@ import IconButton from 'src/components/IconButton'
 import TablePagination from 'src/components/table/TablePagination'
 import TableSearchInput from 'src/components/table/TableSearchInput'
 import { useServerPaginatedList } from 'src/hooks/useServerPaginatedList'
-import { formatSmartDateTime, userInitials } from 'src/utils/format'
+import { formatSmartDateTime } from 'src/utils/format'
+import AuthorAvatar, { authorOf } from '../../aquarium/ui/AuthorAvatar'
 import ConfirmDeleteButton from '../../aquarium-light-control/ui/ConfirmDeleteButton'
 import { photoUrl, photosApi } from './photosApi'
 
@@ -64,18 +64,11 @@ const NameCell = ({ photo, onSave }) => {
 
 const AuthorCell = ({ photo }) => {
   if (photo.source === 'camera') return <span className="text-body-secondary">Camera</span>
-  const user = photo.author_user_id ? { username: photo.author_username, display_name: photo.author_display_name } : null
-  const name = user ? (user.display_name ?? user.username) : 'Unknown user'
+  const user = authorOf(photo)
   return (
-    <span className="d-inline-flex align-items-center gap-2" title={name}>
-      {photo.author_avatar_path ? (
-        <CAvatar src={`/api/uploads/avatars/${photo.author_avatar_path}`} size="sm" />
-      ) : (
-        <CAvatar color="secondary" textColor="white" size="sm">
-          {user ? userInitials(user) : '?'}
-        </CAvatar>
-      )}
-      <span className="text-truncate">{name}</span>
+    <span className="d-inline-flex align-items-center gap-2">
+      <AuthorAvatar user={user} />
+      <span className="text-truncate">{user ? (user.display_name ?? user.username) : 'Unknown user'}</span>
     </span>
   )
 }

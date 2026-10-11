@@ -5,6 +5,7 @@ import { cilBell, cilReload, cilX } from '@coreui/icons'
 import { api } from 'src/api/client'
 import { formatSmartDateTime } from 'src/utils/format'
 import IconButton from 'src/components/IconButton'
+import ReadByAvatar from 'src/components/ReadByAvatar'
 import ResetFiltersButton from 'src/components/ResetFiltersButton'
 import TablePagination from 'src/components/table/TablePagination'
 import TableSearchInput from 'src/components/table/TableSearchInput'
@@ -12,7 +13,8 @@ import { WEM_TYPE_META } from 'src/components/header/wemTypeMeta'
 
 // Logs tab (AGENTS_TO_DO.md 2026-10-06): the aquarium's WEM log - real
 // data, the same `GET /log-messages` the header's notification center
-// pages through, with its "X" (mark as read) per row. New / All, filter
+// pages through, with its "X" (mark as read) per row - and, once read,
+// who read it (ReadByAvatar, in the button's place). New / All, filter
 // by type, process and text, server-side pagination. Live (2026-10-09):
 // `processes` = the aquarium's own processes (its nodes' - by id); the
 // list then shows only theirs (`processIds`). The demo shows all.
@@ -160,7 +162,11 @@ const LogsTab = ({ processes: scoped }) => {
                 <CTableDataCell className="text-nowrap">{item.process_name}</CTableDataCell>
                 <CTableDataCell className={`text-${WEM_TYPE_META[item.type]?.color ?? 'body'}`}>{item.text}</CTableDataCell>
                 <CTableDataCell className="text-end">
-                  {!item.hidden && <IconButton icon={cilX} size="sm" center onClick={() => dismiss(item.id)} ariaLabel="Mark as read" />}
+                  {item.hidden ? (
+                    item.hidden_by_user && <ReadByAvatar user={item.hidden_by_user} at={item.hidden_at} />
+                  ) : (
+                    <IconButton icon={cilX} size="sm" center title="Mark as read" onClick={() => dismiss(item.id)} ariaLabel="Mark as read" />
+                  )}
                 </CTableDataCell>
               </CTableRow>
             ))}

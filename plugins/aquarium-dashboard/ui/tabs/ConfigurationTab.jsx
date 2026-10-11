@@ -1,6 +1,8 @@
 import React, { useEffect, useState } from 'react'
 import { CFormInput, CFormSelect, CTable, CTableBody, CTableDataCell, CTableHead, CTableHeaderCell, CTableRow } from '@coreui/react'
 import { api } from 'src/api/client'
+import { formatSmartDateTime } from 'src/utils/format'
+import AuthorAvatar from '../../../aquarium/ui/AuthorAvatar'
 import { LIMIT_FIELDS } from '../GaugeConfigModal'
 import { gaugeValues } from '../gaugeModel'
 
@@ -9,8 +11,9 @@ import { gaugeValues } from '../gaugeModel'
 // one state, both places agree) and which WEM message level is raised
 // when the value leaves the green zone (warning) or the yellow zone
 // (error). Message levels are the core's own (Message Levels, GET
-// /message-levels). Temporary: edits stay in the dashboard's demo state,
-// nothing is saved or acted on yet.
+// /message-levels). The first column: who last changed the value's
+// settings, the last one: when (`updatedBy` / `updatedAt`, stamped by the
+// server - 2026-10-11).
 
 const DEFAULT_WEM = { warning: 1, error: 1 }
 const num = (text) => (text === '' ? null : Number(text))
@@ -46,12 +49,23 @@ const ConfigurationTab = ({ elements, onValueChange }) => {
       .catch(() => setLevels({ warning: [1, 2, 3, 4], error: [1, 2, 3, 4] }))
   }, [])
 
+  const [users, setUsers] = useState({})
+  useEffect(() => {
+    api
+      .listUserDirectory()
+      .then((rows) => setUsers(Object.fromEntries(rows.map((u) => [u.id, u]))))
+      .catch(() => setUsers({}))
+  }, [])
+
   const gauges = elements.filter((e) => e.kind === 'gauge')
 
   return (
     <CTable small hover responsive className="align-middle mb-0">
       <CTableHead>
         <CTableRow>
+          <CTableHeaderCell style={{ width: '3rem' }} title="Who last changed these settings">
+            By
+          </CTableHeaderCell>
           <CTableHeaderCell>Value</CTableHeaderCell>
           <CTableHeaderCell>Target</CTableHeaderCell>
           {LIMIT_FIELDS.map(([, label]) => (
@@ -59,6 +73,7 @@ const ConfigurationTab = ({ elements, onValueChange }) => {
           ))}
           <CTableHeaderCell title="WEM warning raised when the value leaves the green zone">WEM yellow</CTableHeaderCell>
           <CTableHeaderCell title="WEM error raised when the value leaves the yellow zone">WEM red</CTableHeaderCell>
+          <CTableHeaderCell title="When these settings were last changed">Changed</CTableHeaderCell>
         </CTableRow>
       </CTableHead>
       <CTableBody>
@@ -70,6 +85,9 @@ const ConfigurationTab = ({ elements, onValueChange }) => {
               const wem = v.wem ?? DEFAULT_WEM
               return (
                 <CTableRow key={`${e.id}:${v.key}`}>
+                  <CTableDataCell>
+                    <AuthorAvatar user={users[v.updatedBy] ?? null} emptyTitle="Default settings - not changed yet" />
+                  </CTableDataCell>
                   <CTableDataCell className="text-nowrap">
                     {i === 0 ? <span className="fw-semibold">{e.name}</span> : <span className="ps-3">{v.title}</span>}
                     {v.unit && <span className="text-body-secondary">, {v.unit}</span>}
@@ -88,6 +106,7 @@ const ConfigurationTab = ({ elements, onValueChange }) => {
                   <CTableDataCell>
                     <LevelSelect levels={levels.error} value={wem.error} onChange={(level) => change({ wem: { ...wem, error: level } })} />
                   </CTableDataCell>
+                  <CTableDataCell className="small text-body-secondary text-nowrap">{v.updatedAt ? formatSmartDateTime(v.updatedAt) : 'Default'}</CTableDataCell>
                 </CTableRow>
               )
             }),

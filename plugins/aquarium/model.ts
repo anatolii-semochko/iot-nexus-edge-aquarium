@@ -36,6 +36,9 @@ export interface Equipment {
   volumeL: number;
   surfaceLengthCm: number;
   surfaceWidthCm: number;
+  // water column from the surface down to the substrate (information for
+  // now - the dashboard's Aquarium tab, 2026-10-11)
+  waterDepthCm: number;
   heaterWatts: number;
   pumpMaxLph: number;
   co2StorageL: number;
@@ -78,6 +81,7 @@ export const DEFAULT_EQUIPMENT: Equipment = {
   volumeL: 450,
   surfaceLengthCm: 150,
   surfaceWidthCm: 60,
+  waterDepthCm: 50,
   heaterWatts: 200,
   pumpMaxLph: 2400,
   co2StorageL: 100,
