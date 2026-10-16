@@ -8,7 +8,7 @@
  * ONE command to the node - a timed-output window of dailyMl / rate ms -
  * so a lost orchestrator can never overdose. Skipped on low water level
  * when the base module says so (`lowLevel.dosing`); a missed time is
- * caught up within CATCH_UP_MIN, else skipped with a warning.
+ * caught up within `timing.catchUpMin`, else skipped with a warning.
  *
  * While a pump runs its current must stay in `current.minMa..maxMa`
  * (low = dry run / no pump, high = jammed / blocked hose).
@@ -32,12 +32,14 @@
  * says what to do (and for a simulated node also does it in the model).
  */
 
+import { duringMaintenance, inMaintenance, withLevels } from "./messages.ts";
+import { withControlDefaults } from "./controlConfig.ts";
+import { gateOf, withServiceDefaults } from "./services.ts";
 import { createLightPeriodCache, createTopologyCache, driveNodeSignaling, readValues, aquariumHoldMs, createMessageDebouncer } from "./context.ts";
-import { DEFAULT_EQUIPMENT } from "./model.ts";
+import { DEFAULT_EQUIPMENT, bottleCapacityMl } from "./model.ts";
 import { CHANNELS, mlForRaw, withDosingDefaults } from "./dosingConfig.ts";
 
 const SAVE_INTERVAL_MS = 30_000;
-const CATCH_UP_MIN = 120;
 const CURRENT_SETTLE_MS = 2_000;
 const HISTORY_DAYS = 60;
 // raw level change below this between two pulses = the bottle is empty
@@ -66,6 +68,9 @@ interface DosingState {
     lastRaw: (number | null)[];
     still: number[];
     done: boolean[];
+    // this run's pulse / pause, s (set in the wizard; the config's before)
+    pulseSeconds: number;
+    pauseSeconds: number;
   } | null;
   lastWindow: number[];
   // the last daily check's failure per channel (null = fine / not checked)
@@ -90,6 +95,8 @@ const freshState = (): DosingState => ({
   totalMl: Array(CHANNELS).fill(0),
   lastActionId: null,
 });
+
+const cfg0 = (process: any) => withDosingDefaults(process.config ?? {});
 
 const localDate = (now: number) => {
   const d = new Date(now);
@@ -132,6 +139,19 @@ export function registerAquariumNutrientDosing(register: any, ctx: any): void {
       }
       entry = { state, savedAt: now };
       entries.set(process.id, entry);
+      // Safe state after a restart (2026-10-14): a dose that was running
+      // ended with its timed window (the node closes it by itself) - it is
+      // counted as given, the rest of the day's queue is dropped (a later
+      // catch-up would double it); the pumps' windows are reset below.
+      if (state.running) {
+        const r = state.running;
+        state.totalMl[r.channel] = (state.totalMl[r.channel] ?? 0) + r.ml;
+        state.running = null;
+        state.queue = [];
+        await apiClient.syncMessages(process.id, "message", [
+          { code: `dose_interrupted_${now}`, level: 1, text: `${cfg0(process).channels[r.channel]?.name ?? `Channel ${r.channel + 1}`}: a dose was running at a restart - counted as given, the rest of today's doses dropped` },
+        ], "never");
+      }
       // A pump calibration can't survive a restart: the pulse running at
       // that moment is lost but already counted - its rate would be wrong.
       if (state.pumpCal) {
@@ -148,6 +168,7 @@ export function registerAquariumNutrientDosing(register: any, ctx: any): void {
     const errors: Msg[] = [];
     const warnings: Msg[] = [];
     const messages: Msg[] = [];
+    const notices: Msg[] = [];
     const today = localDate(now);
     const channelName = (i: number) => cfg.channels[i]?.name || `Channel ${i + 1}`;
 
@@ -155,10 +176,12 @@ export function registerAquariumNutrientDosing(register: any, ctx: any): void {
     const idx = [...Array(CHANNELS).keys()];
     // every reading of this tick in ONE batch read
     const levelLowId = topology.byType.get("aquarium-control")?.devices.get("level-low")?.id;
+    const flowId = topology.byType.get("aquarium-control")?.devices.get("circulation-flow")?.id;
     const values = await readValues(apiClient, [
       ...idx.map((i) => device(`bottle-${i + 1}-level`)),
       ...idx.map((i) => device(`pump-${i + 1}-current`)),
       levelLowId,
+      flowId,
     ]);
     const num = (id: number | undefined): number | null => {
       const n = Number(id === undefined ? undefined : values.get(id));
@@ -168,6 +191,13 @@ export function registerAquariumNutrientDosing(register: any, ctx: any): void {
     const currents = idx.map((i) => num(device(`pump-${i + 1}-current`)));
     const levelLowRaw = levelLowId === undefined ? undefined : values.get(levelLowId);
     const lowLevelStop = levelLowRaw === false && (control.lowLevel?.dosing ?? true);
+    // the plant nutrition service (services.ts): switched on, no ancestor
+    // off, its parents working - the filtration by the flow
+    const flow = num(flowId);
+    const noFlowLph = withControlDefaults(control).safety.noFlowLph;
+    const gate = gateOf(withServiceDefaults(control.services, topology.lightProcess?.config), "nutrition", (p) =>
+      p === "filtration" ? (flow !== null ? flow >= noFlowLph : undefined) : undefined,
+    );
     const ml = idx.map((i) => (raws[i] === null ? null : mlForRaw(st.levelTables[i] ?? undefined, raws[i] as number)));
 
     // one command per dose: a timed-output window (value change starts it)
@@ -198,7 +228,7 @@ export function registerAquariumNutrientDosing(register: any, ctx: any): void {
         continue;
       }
       const since = st.sinceRefill[i];
-      if (!since || m > since.startMl - since.dispensedMl + eq.bottleMl * 0.1) {
+      if (!since || m > since.startMl - since.dispensedMl + bottleCapacityMl(eq, i) * 0.1) {
         st.sinceRefill[i] = { startMl: m, dispensedMl: 0, warned: false, errorDate: null };
         st.checks[i] = null;
       }
@@ -223,9 +253,21 @@ export function registerAquariumNutrientDosing(register: any, ctx: any): void {
       const date = new Date(now);
       const minute = date.getHours() * 60 + date.getMinutes();
       const late = (minute - doseMinute + 1440) % 1440;
-      if (st.lastDoseDate !== today && !st.running && st.queue.length === 0 && late < CATCH_UP_MIN) {
+      const due = st.lastDoseDate !== today && !st.running && st.queue.length === 0 && late < cfg.timing.catchUpMin;
+      if (due && !gate.allowed && gate.why === "parent") {
+        // waits for its parent within the catch-up window, then skips
+        if (late + 1 >= cfg.timing.catchUpMin) {
+          st.lastDoseDate = today;
+          warnings.push({ code: "skipped_parent", level: 1, text: `Today's dosing skipped - ${gate.reason}` });
+        } else {
+          warnings.push({ code: "waiting_parent", level: 1, text: `Dosing waits - ${gate.reason}` });
+        }
+      } else if (due && !gate.allowed) {
+        // switched off (or a parent switched off): no dose today
         st.lastDoseDate = today;
-        dailyCheck(st, cfg, ml, channelName, now, messages);
+      } else if (due) {
+        st.lastDoseDate = today;
+        dailyCheck(st, cfg, ml, channelName, now, notices);
         if (lowLevelStop) {
           warnings.push({ code: "skipped_low_level", level: 1, text: "Today's dosing skipped - low water level" });
         } else {
@@ -241,7 +283,12 @@ export function registerAquariumNutrientDosing(register: any, ctx: any): void {
           if (current < cfg.current.minMa) errors.push({ code: `current_low_${r.channel + 1}`, level: 1, text: `${channelName(r.channel)} pump: ${current} mA - dry run or no pump` });
           else if (current > cfg.current.maxMa) errors.push({ code: `current_high_${r.channel + 1}`, level: 1, text: `${channelName(r.channel)} pump: ${current} mA - jammed or blocked hose` });
         }
-        if (lowLevelStop) {
+        if (!gate.allowed) {
+          await stopWindow(r.channel);
+          warnings.push({ code: "stopped_parent", level: 1, text: `${channelName(r.channel)} dose stopped - ${gate.reason}` });
+          st.queue = [];
+          st.running = null;
+        } else if (lowLevelStop) {
           await stopWindow(r.channel);
           errors.push({ code: "stopped_low_level", level: 1, text: `${channelName(r.channel)} dose stopped - low water level` });
           st.queue = [];
@@ -274,16 +321,23 @@ export function registerAquariumNutrientDosing(register: any, ctx: any): void {
       if (!st.levelTables[i]) warnings.push({ code: `level_uncal_${i + 1}`, level: 1, text: `${channelName(i)}: bottle level sensor not calibrated` });
       if (!st.pumpRates[i]) warnings.push({ code: `pump_uncal_${i + 1}`, level: 1, text: `${channelName(i)}: pump not calibrated` });
       const m = ml[i];
-      if (m !== null && m < (eq.bottleMl * cfg.reserve.warnPercent) / 100) {
+      if (m !== null && m < (bottleCapacityMl(eq, i) * cfg.reserve.errorPercent) / 100) {
+        errors.push({ code: `reserve_${i + 1}`, level: 1, text: `${channelName(i)}: ${m.toFixed(0)} ml left - the bottle is almost empty` });
+      } else if (m !== null && m < (bottleCapacityMl(eq, i) * cfg.reserve.warnPercent) / 100) {
         warnings.push({ code: `reserve_${i + 1}`, level: 1, text: `${channelName(i)}: ${m.toFixed(0)} ml left - refill the bottle` });
       }
     }
 
     // what is raised (and shown on LEDs) - after its hold time (createMessageDebouncer)
-    const shownErrors = debounce(process.id, "error", errors, now, aquariumHoldMs);
-    const shownWarnings = debounce(process.id, "warning", warnings, now, aquariumHoldMs);
+    // levels from Service -> Settings -> Messages (null - not raised)
+    const aquarium = withControlDefaults(control);
+    const signaling = aquarium.signaling;
+    // a maintenance period: only the critical messages
+    const muted = inMaintenance(aquarium.maintenance, now);
+    const shownErrors = debounce(process.id, "error", withLevels("aquarium-nutrient-dosing", "error", muted ? duringMaintenance("aquarium-nutrient-dosing", errors) : errors, signaling.levels), now, aquariumHoldMs);
+    const shownWarnings = debounce(process.id, "warning", withLevels("aquarium-nutrient-dosing", "warning", muted ? duringMaintenance("aquarium-nutrient-dosing", warnings) : warnings, signaling.levels), now, aquariumHoldMs);
     const worst = shownErrors.length > 0 ? "error" : shownWarnings.length > 0 ? "warning" : "ok";
-    await driveNodeSignaling(ctx, process.id, process.config, node, worst, leds);
+    await driveNodeSignaling(ctx, process.id, process.config, node, worst, leds, signaling.quietHours);
     await apiClient.setMetrics(process.id, {
       channels: idx.map((i) => ({
         name: channelName(i),
@@ -291,7 +345,7 @@ export function registerAquariumNutrientDosing(register: any, ctx: any): void {
         dailyMl: cfg.channels[i].dailyMl,
         raw: raws[i],
         ml: ml[i] === null ? null : Math.round(ml[i] as number),
-        percent: ml[i] === null ? null : Math.round(((ml[i] as number) / eq.bottleMl) * 100),
+        percent: ml[i] === null ? null : Math.round(((ml[i] as number) / bottleCapacityMl(eq, i)) * 100),
         daysLeft: ml[i] !== null && cfg.channels[i].dailyMl > 0 ? Math.floor((ml[i] as number) / cfg.channels[i].dailyMl) : null,
         mlPerSec: st.pumpRates[i]?.mlPerSec ?? null,
         pumpCalibratedAt: st.pumpRates[i]?.at ?? null,
@@ -313,7 +367,13 @@ export function registerAquariumNutrientDosing(register: any, ctx: any): void {
     await apiClient.setWarning(process.id, shownWarnings.length > 0);
     await apiClient.syncMessages(process.id, "error", shownErrors);
     await apiClient.syncMessages(process.id, "warning", shownWarnings);
-    if (messages.length > 0) await apiClient.syncMessages(process.id, "message", messages, "never");
+    // the routine reports (doses, refills, calibrations done...) - events
+    // for the log only, not active messages: the process's row keeps to
+    // what needs attention (AGENTS_TO_DO.md 2026-10-15)
+    if (messages.length > 0) await apiClient.logEvents(process.id, messages);
+    // a pump's dosing drifting from the level drop - a notice to read and
+    // dismiss (it asks for a recalibration), not a routine report
+    if (notices.length > 0) await apiClient.syncMessages(process.id, "message", notices, "never");
 
     if (now - entry.savedAt >= SAVE_INTERVAL_MS || messages.length > 0) {
       entry.savedAt = now;
@@ -365,6 +425,8 @@ export function registerAquariumNutrientDosing(register: any, ctx: any): void {
           lastRaw: channels.map((c) => raws[c]),
           still: channels.map(() => 0),
           done: channels.map(() => false),
+          pulseSeconds: Number(request.pulseSeconds) > 0 ? Number(request.pulseSeconds) : cfg.pumpCalibration.pulseSeconds,
+          pauseSeconds: Number(request.pauseSeconds) >= 0 && request.pauseSeconds != null ? Number(request.pauseSeconds) : cfg.pumpCalibration.pauseSeconds,
         };
         break;
       case "pumpCalCancel":
@@ -384,8 +446,8 @@ export function registerAquariumNutrientDosing(register: any, ctx: any): void {
     messages: Msg[],
   ) {
     const cal = st.pumpCal!;
-    const pulseMs = cfg.pumpCalibration.pulseSeconds * 1000;
-    const pauseMs = cfg.pumpCalibration.pauseSeconds * 1000;
+    const pulseMs = (cal.pulseSeconds ?? cfg.pumpCalibration.pulseSeconds) * 1000;
+    const pauseMs = (cal.pauseSeconds ?? cfg.pumpCalibration.pauseSeconds) * 1000;
     if (cal.phase === "pulse" && now - cal.phaseStartedAt >= pulseMs) {
       cal.phase = "pause";
       cal.phaseStartedAt = now;
@@ -399,17 +461,17 @@ export function registerAquariumNutrientDosing(register: any, ctx: any): void {
         const moved = raw !== null && cal.lastRaw[k] !== null ? Math.abs((cal.lastRaw[k] as number) - raw) : Infinity;
         cal.still[k] = moved <= STILL_RAW ? cal.still[k] + 1 : 0;
         cal.lastRaw[k] = raw;
-        const empty = (mlNow !== null && mlNow <= eq.bottleMl * 0.01) || cal.still[k] >= 2;
+        const empty = (mlNow !== null && mlNow <= bottleCapacityMl(eq, c) * 0.01) || cal.still[k] >= 2;
         if (empty) {
           cal.done[k] = true;
           // pulses that moved nothing (bottle already empty) don't count
-          const effectiveS = cal.pumpSeconds[k] - cal.still[k] * cfg.pumpCalibration.pulseSeconds;
+          const effectiveS = cal.pumpSeconds[k] - cal.still[k] * (cal.pulseSeconds ?? cfg.pumpCalibration.pulseSeconds);
           if (effectiveS > 0) {
-            st.pumpRates[c] = { mlPerSec: eq.bottleMl / effectiveS, at: now };
+            st.pumpRates[c] = { mlPerSec: bottleCapacityMl(eq, c) / effectiveS, at: now };
             messages.push({
               code: `pump_cal_${c + 1}_${now}`,
               level: 1,
-              text: `Pump ${c + 1} calibrated: ${(eq.bottleMl / effectiveS).toFixed(3)} ml/s (${effectiveS} s of pumping)`,
+              text: `Pump ${c + 1} calibrated: ${(bottleCapacityMl(eq, c) / effectiveS).toFixed(3)} ml/s (${effectiveS} s of pumping)`,
             });
           }
         }
@@ -427,7 +489,7 @@ export function registerAquariumNutrientDosing(register: any, ctx: any): void {
           continue;
         }
         await startWindow(c, pulseMs);
-        cal.pumpSeconds[k] += cfg.pumpCalibration.pulseSeconds;
+        cal.pumpSeconds[k] += cal.pulseSeconds ?? cfg.pumpCalibration.pulseSeconds;
       }
     }
   }
@@ -437,7 +499,7 @@ export function registerAquariumNutrientDosing(register: any, ctx: any): void {
 // since the last refill vs. what was dispensed. Beyond errorPercent - an
 // error that stays until the next check or refill; beyond warnPercent - a
 // one-time warning message.
-function dailyCheck(st: DosingState, cfg: any, ml: (number | null)[], channelName: (i: number) => string, now: number, messages: { code: string; level: number; text: string }[]) {
+function dailyCheck(st: DosingState, cfg: any, ml: (number | null)[], channelName: (i: number) => string, now: number, notices: { code: string; level: number; text: string }[]) {
   for (let i = 0; i < CHANNELS; i++) {
     const since = st.sinceRefill[i];
     const m = ml[i];
@@ -451,7 +513,7 @@ function dailyCheck(st: DosingState, cfg: any, ml: (number | null)[], channelNam
       st.checks[i] = { at: now, error: null };
       if (Math.abs(diffPercent) > cfg.check.warnPercent && !since.warned) {
         since.warned = true;
-        messages.push({ code: `check_warn_${i + 1}_${now}`, level: 1, text });
+        notices.push({ code: `check_warn_${i + 1}_${now}`, level: 1, text });
       }
     }
   }

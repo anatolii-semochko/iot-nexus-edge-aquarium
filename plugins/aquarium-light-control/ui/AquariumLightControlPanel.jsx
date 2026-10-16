@@ -8,24 +8,12 @@ import {
   CFormSelect,
   CInputGroup,
   CInputGroupText,
-  CTab,
-  CTabList,
-  CTabs,
 } from '@coreui/react'
 import CIcon from '@coreui/icons-react'
-import {
-  cilCalendar,
-  cilCalendarCheck,
-  cilEqualizer,
-  cilGrid,
-  cilLightbulb,
-  cilLoopCircular,
-  cilPowerStandby,
-  cilSpeedometer,
-} from '@coreui/icons'
+import { cilPowerStandby } from '@coreui/icons'
 import { api, request } from 'src/api/client'
+import SubTabs from 'src/components/SubTabs'
 import { useProcessLiveState } from 'src/api/useLiveProcess'
-import NumericStepper from 'src/views/devices/NumericStepper'
 import AquariumLightControlTemplatesTab from './AquariumLightControlTemplatesTab'
 import AquariumLightControlPowerCurvesTab from './AquariumLightControlPowerCurvesTab'
 import AquariumLightControlProgramsTab from './AquariumLightControlProgramsTab'
@@ -44,6 +32,7 @@ import {
   useTestVirtualMinute,
 } from './aquariumTest'
 import { TOTAL_POWER_COLOR } from './theme'
+import { ControlTabIcon, CurvesTabIcon, DayTabIcon, MonthTabIcon, SpectrumTabIcon, WeekTabIcon, YearTabIcon } from './tabIcons'
 
 // Labels renamed 2026-09-12 (Seasons/profile-hierarchy spec,
 // AGENTS_TO_DO.md) - these three become the bottom three levels of a
@@ -62,13 +51,13 @@ import { TOTAL_POWER_COLOR } from './theme'
 // (see mpt.ts's own `CONFLICT_CAPABLE`), so their own tabs never show
 // a badge.
 const TABS = [
-  { key: 'control', label: 'Control', icon: cilSpeedometer },
-  { key: 'year-profiles', label: 'Year Profiles', icon: cilLoopCircular, conflictRoute: '/yearly-profiles' },
-  { key: 'month-profiles', label: 'Month Profiles', icon: cilCalendarCheck, conflictRoute: '/monthly-profiles' },
-  { key: 'week-profiles', label: 'Week Profiles', icon: cilGrid, conflictRoute: '/weekly-profiles' },
-  { key: 'programs', label: 'Day Profiles', icon: cilCalendar, conflictRoute: '/light-programs' },
-  { key: 'power-curves', label: 'Day Curves', icon: cilEqualizer },
-  { key: 'templates', label: 'Spectrum Profiles', icon: cilLightbulb },
+  { key: 'control', label: 'Control', Icon: ControlTabIcon },
+  { key: 'year-profiles', label: 'Year', Icon: YearTabIcon, conflictRoute: '/yearly-profiles' },
+  { key: 'month-profiles', label: 'Month', Icon: MonthTabIcon, conflictRoute: '/monthly-profiles' },
+  { key: 'week-profiles', label: 'Week', Icon: WeekTabIcon, conflictRoute: '/weekly-profiles' },
+  { key: 'programs', label: 'Day', Icon: DayTabIcon, conflictRoute: '/light-programs' },
+  { key: 'power-curves', label: 'Day Curves', Icon: CurvesTabIcon },
+  { key: 'templates', label: 'Spectrum Profiles', Icon: SpectrumTabIcon },
 ]
 
 // Every value live-metrics `mode` can report (process.ts's own
@@ -185,9 +174,12 @@ const minuteToHHMM = (minute) => {
 // panel's own live numbers already use). This top section reflects
 // REAL current hardware output and is untouched by the profile-
 // hierarchy section below it.
-// `frameOnly` - just the control frame (and its warnings), without the
-// template / fast-test row: the aquarium dashboard's light panel.
-const ControlTab = ({ process, frameOnly }) => {
+// `controls` - the row above the frame: "all" - the active template and
+// the fast test (this panel's own tab); "fastTest" - the fast test alone
+// (Processes - the settings live in the aquarium's Service popup,
+// AGENTS_TO_DO.md 2026-10-15); "none" - just the control frame (and its
+// warnings): the aquarium dashboard's light panel.
+const ControlTab = ({ process, controls = 'all' }) => {
   const live = useProcessLiveState(process.id)
   const metrics = live.metrics ?? process.metrics ?? {}
   const mode = metrics.mode ?? 'auto'
@@ -248,7 +240,8 @@ const ControlTab = ({ process, frameOnly }) => {
 
   const [activeType, setActiveType] = useState(process.config.activeProfileType ?? 'dailyProfile')
   const [activeId, setActiveId] = useState(process.config.activeProfileId ?? null)
-  const [whDay, setWhDay] = useState(process.config.whDay ?? 0)
+  // the daily energy target - set in the aquarium dashboard's Service -> Settings (2026-10-14)
+  const whDay = process.config.whDay ?? 0
   // Light power switch (AGENTS_TO_DO.md 2026-09-27) - Off/Auto; default on.
   const [lightOn, setLightOn] = useState(process.config.lightOn !== false)
 
@@ -410,11 +403,12 @@ const ControlTab = ({ process, frameOnly }) => {
   const reloadDmctw = () => request(`/dmctw?processId=${process.id}`).then(setDmctw).catch(() => setDmctw(null))
   // Also refetched when the SERVER's date rolls over (live metrics'
   // `serverDate`) - `/dmctw` resolves "today" on the server, so a panel
-  // left open past midnight would otherwise keep yesterday's day plan.
+  // left open past midnight would otherwise keep yesterday's day plan -
+  // and when the daily energy target changes (set elsewhere now).
   const serverDate = metrics.serverDate ?? null
   useEffect(() => {
     reloadDmctw()
-  }, [serverDate])
+  }, [serverDate, whDay])
 
   const commitProfile = async (nextType, nextId) => {
     setActiveType(nextType)
@@ -423,11 +417,6 @@ const ControlTab = ({ process, frameOnly }) => {
     reloadDmctw()
   }
 
-  const commitWhDay = async (value) => {
-    setWhDay(value)
-    await api.setProcessConfig(process.id, { whDay: value })
-    reloadDmctw()
-  }
 
   const commitLightOn = async (value) => {
     setLightOn(value)
@@ -575,8 +564,9 @@ const ControlTab = ({ process, frameOnly }) => {
           the conflict blink sits on the Template select itself (a wrapper
           div would break the joined borders), `zIndex` lifts its
           box-shadow above the neighbouring Smooth cell. */}
-      {!frameOnly && (
+      {controls !== 'none' && (
       <div className="d-flex flex-wrap align-items-center column-gap-4 row-gap-2">
+        {controls === 'all' && (
         <div className="d-flex align-items-center gap-2">
           <span className="text-body-secondary small text-nowrap">Active Template:</span>
           <CInputGroup size="sm" className="flex-nowrap">
@@ -627,6 +617,7 @@ const ControlTab = ({ process, frameOnly }) => {
             </CInputGroupText>
           </CInputGroup>
         </div>
+        )}
         <div className="d-flex align-items-center gap-2">
           <span className="text-body-secondary small text-nowrap">Fast Test:</span>
           <CInputGroup size="sm" className="flex-nowrap">
@@ -658,17 +649,12 @@ const ControlTab = ({ process, frameOnly }) => {
           `data-coreui-theme="dark"` keeps its CoreUI controls/text legible
           on the dark background in either page theme. Only the live power
           numbers are bold - everything else here is secondary. */}
-      <div className={frameOnly ? 'aq-control-frame' : 'aq-control-frame mt-3'}>
+      <div className={controls === 'none' ? 'aq-control-frame' : 'aq-control-frame mt-3'}>
         <div className="aq-control-block" data-coreui-theme="dark">
           <div className="aq-control-left">
             <ModeText mode={mode} />
-            <div className="aq-control-item" title="Target Watts/Day">
-              <div className={overBudget ? 'aq-overbudget-blink d-inline-block' : undefined}>
-                <div className="aq-control-stepper">
-                  <NumericStepper value={whDay} step={1} min={0} editable onCommit={commitWhDay} />
-                </div>
-              </div>
-              <span className="aq-control-muted">Wh/D</span>
+            <div className="aq-control-item" title="Target Wh a day - set in the aquarium's Service -> Settings">
+              <span className={overBudget ? 'aq-overbudget-blink d-inline-block aq-control-muted' : 'aq-control-muted'}>{whDay} Wh/D</span>
             </div>
             <div
               className="aq-control-item"
@@ -775,10 +761,10 @@ const ControlTab = ({ process, frameOnly }) => {
  * Expandable-row detail for the "aquarium-light-control" process kind
  * (`Node Aquarium Light.txt`/`Node Aquarium Light Control Panel.txt`,
  * AGENTS_TO_DO.md 2026-08-23, 2026-09-01 Light Program Editor roadmap
- * for the "Light Profiles"/"Power Curves" rename+addition) - same
- * `CTabs`/`CTabList` + conditionally-rendered content pattern
- * LogsList.jsx already uses (not `CTabContent`/`CTabPanel`, so an
- * inactive tab doesn't keep fetching).
+ * for the "Light Profiles"/"Power Curves" rename+addition) - a tab
+ * strip + conditionally-rendered content (not `CTabContent`/`CTabPanel`,
+ * so an inactive tab doesn't keep fetching). The strip is the shared
+ * sub-tab one (src/components/SubTabs, 2026-10-15).
  *
  * This process kind's own *runner* lives in a target project's own
  * plugins/aquarium-light-control/process.ts (not nexus-edge core) -
@@ -812,21 +798,19 @@ const AquariumLightControlPanel = ({ process }) => {
 
   return (
     <div className="pt-0 pb-3 px-2">
-      <CTabs activeItemKey={activeTab} onChange={setActiveTab}>
-        <CTabList variant="tabs" className="mb-3">
-          {TABS.map((tab) => (
-            <CTab key={tab.key} itemKey={tab.key}>
-              <CIcon icon={tab.icon} className="me-2 align-middle" />
-              {tab.label}
-              {conflictCounts[tab.key] > 0 && (
-                <CBadge color="danger" className="ms-2">
-                  {conflictCounts[tab.key]}
-                </CBadge>
-              )}
-            </CTab>
-          ))}
-        </CTabList>
-      </CTabs>
+      {/* the shared sub-tab strip (src/components/SubTabs, 2026-10-15) - in
+          the aquarium's Service popup it sits under the popup's tabs */}
+      <SubTabs
+        tabs={TABS.map(({ key, label, Icon }) => ({
+          key,
+          label,
+          icon: <Icon />,
+          badge: conflictCounts[key] > 0 && <CBadge color="danger">{conflictCounts[key]}</CBadge>,
+        }))}
+        tab={activeTab}
+        onChange={setActiveTab}
+        size="md"
+      />
       {activeTab === 'control' && <ControlTab process={process} />}
       {activeTab === 'year-profiles' && <AquariumLightControlYearProfilesTab process={process} />}
       {activeTab === 'month-profiles' && <AquariumLightControlMonthProfilesTab process={process} />}
@@ -837,6 +821,18 @@ const AquariumLightControlPanel = ({ process }) => {
     </div>
   )
 }
+
+/**
+ * The light process's row in Processes (AGENTS_TO_DO.md 2026-10-15): its
+ * control frame and the fast test only - the profiles, curves and
+ * templates are edited in the aquarium's Service -> Main Light (this same
+ * panel, whole), not repeated here.
+ */
+export const AquariumLightControlProcessPanel = ({ process }) => (
+  <div className="pt-0 pb-3 px-2">
+    <ControlTab process={process} controls="fastTest" />
+  </div>
+)
 
 export default AquariumLightControlPanel
 // The Control tab on its own - also the aquarium dashboard's Main Light tab

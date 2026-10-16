@@ -45,10 +45,19 @@ export interface Equipment {
   co2FullBar: number;
   co2MinBar: number;
   bottleMl: number;
+  // per fertilizer channel (the dashboard's Service -> Profile); null / missing
+  // = bottleMl
+  bottlesMl?: (number | null)[];
   // electric power, for the energy statistics (the heater's is heaterWatts)
   pumpWatts: number; // circulation pump at 100 %
   aeratorWatts: number;
   uvWatts: number;
+  dosingPumpWatts: number; // one fertilizer pump while it runs
+  // the CO2 storage (AGENTS_TO_DO.md 2026-10-13): "gas" - cylinders up to
+  // ~30 bar without a liquid phase, the pressure falls with what is left
+  // (the days-left estimate relies on it); a liquid high-pressure cylinder
+  // (pressure ~constant until nearly empty) is not supported yet
+  co2StorageType: "gas";
 }
 
 export interface Biology {
@@ -75,6 +84,16 @@ export interface SimParams {
   // Per fertilizer channel: what one ml adds to the tank.
   fertilizers: { no3MgPerMl: number; ecPerMlPerL: number }[];
   clogPerDay: number;
+  // a filter's efficiency (Profile: low / middle / high) as a factor on its media volume
+  filterEfficiency: Record<string, number>;
+  // the media volume of a filter whose volume the profile leaves empty
+  filterDefaultL: number;
+}
+
+/** A fertilizer channel's bottle size (ml): its own, else the common one. */
+export function bottleCapacityMl(eq: Partial<Equipment>, channel: number): number {
+  const own = eq.bottlesMl?.[channel];
+  return typeof own === "number" && own > 0 ? own : (eq.bottleMl ?? DEFAULT_EQUIPMENT.bottleMl);
 }
 
 export const DEFAULT_EQUIPMENT: Equipment = {
@@ -91,6 +110,8 @@ export const DEFAULT_EQUIPMENT: Equipment = {
   pumpWatts: 50,
   aeratorWatts: 6,
   uvWatts: 11,
+  dosingPumpWatts: 4,
+  co2StorageType: "gas",
 };
 
 // T8 (AGENTS_TO_DO.md): an empty Biology section runs on these, marked
@@ -122,6 +143,8 @@ export const DEFAULT_SIM_PARAMS: SimParams = {
     { no3MgPerMl: 0, ecPerMlPerL: 120 }, // Micro
   ],
   clogPerDay: 0.005,
+  filterEfficiency: { low: 0.6, middle: 1, high: 1.4 },
+  filterDefaultL: 1,
 };
 
 // Faults the Simulation tab can inject (S2). `dosing*` are per channel.
@@ -155,6 +178,9 @@ export interface Inputs {
   lightWatts: number; // total light power on the tank
   optionalFilterIn: boolean;
   hourOfDay: number; // local, fractional - for the room temperature
+  // the effective media volume (L) of the internal filters running now
+  // (their relays on; volume x efficiency) - Service -> Profile -> Filters
+  internalBiofilterL?: number;
 }
 
 export interface ModelState {
@@ -212,7 +238,7 @@ export function initialState(eq: Equipment, sim: SimParams): ModelState {
     co2GasKg: co2FullKg(eq) * 0.9,
     bubbleRate: 0,
     bubbleCount: 0,
-    bottleMl: Array.from({ length: FERTILIZER_CHANNELS }, () => eq.bottleMl * 0.8),
+    bottleMl: Array.from({ length: FERTILIZER_CHANNELS }, (_, i) => bottleCapacityMl(eq, i) * 0.8),
     bottleWater: Array.from({ length: FERTILIZER_CHANNELS }, () => false),
     drift: { ph: 0, ec: 0, no3: 0, nh4: 0, doSat: 0 },
     sync: { testId: 0, calibrations: {} },
@@ -366,7 +392,10 @@ function substep(
   const plantResp = 0.08 * (bio.plantsPercent / 100) * tempFactor;
   const fishO2 = ((bio.fishSmall * 0.6 + bio.fishMedium * 3 + bio.fishLarge * 15) * tempFactor) / V;
   const bloomFactor = 1 + 3 * s.bloom;
-  const biofilterO2 = (bio.biofilterL * 1.5 * tempFactor * bloomFactor) / V;
+  // the bio-filter works with the flow through it (full from a third of the
+  // pump's maximum), the internal filters while their pumps run
+  const workingBioL = bio.biofilterL * Math.min(1, flowFraction * 3) + (inputs.internalBiofilterL ?? 0);
+  const biofilterO2 = (workingBioL * 1.5 * tempFactor * bloomFactor) / V;
   const respiration = plantResp + fishO2 + biofilterO2;
 
   const o2Sat = o2Saturation(s.waterTemp);
@@ -409,7 +438,7 @@ function substep(
 
   // --- nitrogen cycle, EC
   const fishNh4 = ((bio.fishSmall * 0.05 + bio.fishMedium * 0.25 + bio.fishLarge * 1.2) * tempFactor) / V;
-  const nitrifyRate = ((5.5 * bio.biofilterL) / V) * (faults.biofilterCrash ? 0.05 : 1) * tempFactor;
+  const nitrifyRate = ((5.5 * workingBioL) / V) * (faults.biofilterCrash ? 0.05 : 1) * tempFactor;
   const nitrified = nitrifyRate * s.nh4;
   const plantNh4 = (0.2 * P * s.nh4) / (s.nh4 + 0.1);
   s.nh4 += (fishNh4 + 0.02 * s.bloom - nitrified - plantNh4) * hours;
@@ -500,7 +529,7 @@ export function readSensors(
     if (typeof v === "number") out[role] = r(Math.max(0, v + drift + sd * noise()), sd >= 1 ? 1 : sd >= 0.1 ? 0.1 : 0.001);
   }
   for (let i = 0; i < FERTILIZER_CHANNELS; i++) {
-    const f = Math.max(0, Math.min(1, s.bottleMl[i] / eq.bottleMl));
+    const f = Math.max(0, Math.min(1, s.bottleMl[i] / bottleCapacityMl(eq, i)));
     out[`bottle-${i + 1}-level`] = Math.round(300 + 3400 * Math.pow(f, 0.85) + 4 * noise());
     out[`pump-${i + 1}-current`] = d.pumpCurrentMa[i] > 0 ? r(d.pumpCurrentMa[i] + 6 * noise(), 1) : 0;
   }

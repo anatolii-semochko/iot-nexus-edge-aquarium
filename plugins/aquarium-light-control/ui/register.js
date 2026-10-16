@@ -6,10 +6,12 @@
 // core's own apps/ui/src/ so this file can reach processTypeRegistry
 // despite living outside that package.
 import { processTypeRegistry } from 'src/processTypeRegistry'
-import AquariumLightControlPanel from './AquariumLightControlPanel'
+import { AquariumLightControlProcessPanel } from './AquariumLightControlPanel'
 import AquariumLightControlSettingsSection from './AquariumLightControlSettingsSection'
 
-processTypeRegistry.registerPanel('aquarium-light-control', AquariumLightControlPanel)
+// Processes: the control frame and the fast test only - the rest is in
+// the aquarium's Service -> Main Light (AGENTS_TO_DO.md 2026-10-15)
+processTypeRegistry.registerPanel('aquarium-light-control', AquariumLightControlProcessPanel)
 // '*' - this section stages an object of several top-level config fields
 // at once (mainChannels, externalChannels, messageGroupIds, ...), not one
 // - see processTypeRegistry.js's own doc comment on what that means to

@@ -1,6 +1,7 @@
 import React from 'react'
 import { CBadge, CCol, CRow } from '@coreui/react'
 import { useProcessLiveState } from 'src/api/useLiveProcess'
+import { PanelFrame } from './fields'
 import { GAUGE_DEFS, gaugeSettings, zoneOf } from '../gauges.ts'
 import { useAquariumGaugeConfig } from './useAquariumGaugeConfig'
 
@@ -32,24 +33,26 @@ const WaterQualityPanel = ({ process }) => {
   }
   const installed = new Set([...(m.installed ?? []), ...(m.installed?.includes('ec') ? ['tds'] : [])])
   return (
-    <CRow className="g-2">
-      {ITEMS.filter(([key]) => installed.has(key)).map(([key, label, unit, digits]) => {
-        const v = m[key]
-        const limits = limitsOf(key)
-        const zone = v === null || v === undefined ? 'error' : limits ? zoneOf(v, limits) : 'ok'
-        return (
-          <CCol xs={6} md={4} xl={2} key={key}>
-            <div className="border rounded p-2 text-center h-100">
-              <div className="small text-body-secondary">{label}</div>
-              <div className="fs-4 fw-semibold">{v === null || v === undefined ? 'failed' : v.toFixed(digits)}</div>
-              <div className="small">
-                {unit} {limits && <CBadge color={COLOR[zone]}>{zone}</CBadge>}
+    <PanelFrame>
+      <CRow className="g-2">
+        {ITEMS.filter(([key]) => installed.has(key)).map(([key, label, unit, digits]) => {
+          const v = m[key]
+          const limits = limitsOf(key)
+          const zone = v === null || v === undefined ? 'error' : limits ? zoneOf(v, limits) : 'ok'
+          return (
+            <CCol xs={6} md={4} xl={2} key={key}>
+              <div className="border rounded p-2 text-center h-100">
+                <div className="small text-body-secondary">{label}</div>
+                <div className="fs-4 fw-semibold">{v === null || v === undefined ? 'failed' : v.toFixed(digits)}</div>
+                <div className="small">
+                  {unit} {limits && <CBadge color={COLOR[zone]}>{zone}</CBadge>}
+                </div>
               </div>
-            </div>
-          </CCol>
-        )
-      })}
-    </CRow>
+            </CCol>
+          )
+        })}
+      </CRow>
+    </PanelFrame>
   )
 }
 

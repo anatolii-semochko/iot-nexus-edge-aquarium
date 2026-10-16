@@ -16,6 +16,7 @@ import {
 } from '@coreui/react'
 import { usePersistedState } from 'src/hooks/usePersistedState'
 import { request } from 'src/api/client'
+import { SETTING_KEYS } from '../../aquarium/gauges.ts'
 import AquariumCabinet from './AquariumCabinet'
 import AquariumInfoPanel from './AquariumInfoPanel'
 import ControlPanel from './ControlPanel'
@@ -102,11 +103,12 @@ const AquariumDashboard = () => {
     aquariumId: null,
     lightPanel: true,
     historyTab: 'parameters',
-    tasksTab: 'manualTests',
-    configTab: 'aquarium',
+    serviceTab: 'control',
   })
-  // 'history' | 'tasks' | 'config' | 'photos' | null
+  // 'history' | 'service' | 'maintenance' | 'photos' | null; `maintenanceItem`
+  // - the maintenance list's item whose popup is open
   const [popup, setPopup] = useState(null)
+  const [maintenanceItem, setMaintenanceItem] = useState(null)
   const [photosChanged, setPhotosChanged] = useState(0)
   const live = useAquariumLive(prefs.aquariumId)
   const [demoElements, setDemoElements] = useState(DEMO_ELEMENTS)
@@ -121,8 +123,7 @@ const AquariumDashboard = () => {
 
   const patch = (id, changes) => setDemoElements((list) => list.map((e) => (e.id === id ? { ...e, ...changes } : e)))
   const patchLimit = (e, field, value) => patch(e.id, { limits: { ...e.limits, [field]: value } })
-  const patchExtra = (e, key, changes) =>
-    patch(e.id, { extra: e.extra.map((x) => (x.key === key ? { ...x, ...changes } : x)) })
+  const patchExtra = (e, key, changes) => patch(e.id, { extra: e.extra.map((x) => (x.key === key ? { ...x, ...changes } : x)) })
 
   const liveElementsShown = useMemo(() => {
     if (demo || !live.elements) return []
@@ -130,14 +131,14 @@ const AquariumDashboard = () => {
     return live.elements.map((e) => {
       if (e.kind !== 'gauge') return e
       const over = (key, v) => ({ ...v, ...(pendingGauges[`${e.id}.${key}`] ?? {}) })
-      const main = over('main', { limits: e.limits, target: e.target, wem: e.wem })
+      const main = over('main', Object.fromEntries(SETTING_KEYS.map((k) => [k, e[k]])))
       return { ...e, ...main, extra: e.extra.map((x) => over(x.key, x)) }
     })
   }, [demo, live.elements, pendingGauges])
   const elements = demo ? demoElements : liveElementsShown
 
   // One value of a gauge (gaugeModel.js) - shared by the gear popup and
-  // the Configuration tab. Demo: local state. Live: the aquarium's
+  // Service -> Settings. Demo: local state. Live: the aquarium's
   // base-process config `gauges["<gauge>.<value>"]`.
   const patchValue = (id, key, changes) => {
     if (demo) {
@@ -152,7 +153,7 @@ const AquariumDashboard = () => {
     }
     const e = elements.find((x) => x.id === id)
     const v = key === 'main' ? e : e.extra.find((x) => x.key === key)
-    const entry = { limits: v.limits, target: v.target ?? null, wem: v.wem, ...changes }
+    const entry = { ...Object.fromEntries(SETTING_KEYS.map((k) => [k, v[k] ?? null])), ...changes }
     const gaugeKey = `${id}.${key}`
     setPendingGauges((p) => ({ ...p, [gaugeKey]: entry }))
     setSaveError(null)
@@ -196,13 +197,17 @@ const AquariumDashboard = () => {
               lightShown={prefs.lightPanel}
               lightAvailable={lightAvailable}
               onToggleLight={() => setPrefs({ lightPanel: !prefs.lightPanel })}
-              onOpen={setPopup}
+              onOpen={(next, item) => {
+                setPopup(next)
+                setMaintenanceItem(item ?? null)
+              }}
             />
           </div>
         </div>
       </AquariumCabinet>
       <DashboardPopups
         popup={popup}
+        maintenanceItem={maintenanceItem}
         onClose={() => setPopup(null)}
         name={name}
         prefs={prefs}
@@ -223,132 +228,130 @@ const AquariumDashboard = () => {
       {demo ? content : <LiveSeriesProvider aquariumNodeId={live.aquarium.id}>{content}</LiveSeriesProvider>}
 
       {demo && (
-      <CCard className="mb-4">
-        <CCardHeader>
-          <strong>Element states</strong> <span className="text-body-secondary small">(temporary demo, not saved)</span>
-        </CCardHeader>
-        <CCardBody>
-          <CTable small hover responsive className="align-middle mb-0">
-            <CTableHead>
-              <CTableRow>
-                <CTableHeaderCell>Element</CTableHeaderCell>
-                <CTableHeaderCell>State</CTableHeaderCell>
-                <CTableHeaderCell>Value</CTableHeaderCell>
-                <CTableHeaderCell>Unit</CTableHeaderCell>
-                {LIMIT_FIELDS.map(([, label]) => (
-                  <CTableHeaderCell key={label}>{label}</CTableHeaderCell>
-                ))}
-                <CTableHeaderCell>Zone</CTableHeaderCell>
-              </CTableRow>
-            </CTableHead>
-            <CTableBody>
-              {demoElements.map((e) => {
-                const zone = HAS_ZONE.has(e.kind) && e.value != null ? zoneAt(e.value, e.limits) : null
-                return (
-                  <CTableRow key={e.id}>
-                    <CTableDataCell className="text-nowrap">{e.name}</CTableDataCell>
-                    <CTableDataCell>
-                      <CFormSelect
-                        size="sm"
-                        style={{ width: '7.5rem', color: STATE_COLORS[e.state], fontWeight: 600 }}
-                        value={e.state}
-                        onChange={(ev) => patch(e.id, { state: ev.target.value })}
-                      >
-                        {STATES.map((s) => (
-                          <option key={s} value={s}>
-                            {STATE_LABELS[s]}
-                          </option>
-                        ))}
-                      </CFormSelect>
-                    </CTableDataCell>
-                    <CTableDataCell>
-                      <div className="d-flex align-items-center gap-2">
-                        {HAS_VALUE.has(e.kind) && <NumberCell value={e.value} onChange={(v) => patch(e.id, { value: v })} />}
-                        {/* device activities follow their device's state - not edited here */}
-                        {e.extra?.filter((x) => !x.device).map((x) => (
-                          <span key={x.key} className="d-flex align-items-center gap-1" title={x.title}>
-                            <span className="text-body-secondary small text-nowrap">{x.title}</span>
-                            <NumberCell value={x.value} onChange={(v) => patchExtra(e, x.key, { value: v })} />
-                            <span className="text-body-secondary small">{x.unit}</span>
-                          </span>
-                        ))}
-                        {e.kind === 'lamp' && (
-                          <CFormInput
-                            size="sm"
-                            type="number"
-                            step="1"
-                            style={{ width: '5rem' }}
-                            value={e.whDay ?? ''}
-                            title="Wh/D - today's target energy"
-                            onChange={(ev) => patch(e.id, { whDay: num(ev.target.value) })}
-                          />
-                        )}
-                        {e.kind === 'bottle' && (
-                          <>
-                            <CFormInput
-                              size="sm"
-                              style={{ width: '4.5rem' }}
-                              value={e.fertilizer ?? ''}
-                              title="Fertilizer short name"
-                              onChange={(ev) => patch(e.id, { fertilizer: ev.target.value })}
-                            />
-                            <CFormInput
-                              size="sm"
-                              type="number"
-                              step="0.01"
-                              style={{ width: '5rem' }}
-                              value={e.volumeL ?? ''}
-                              title="Volume, L"
-                              onChange={(ev) => patch(e.id, { volumeL: num(ev.target.value) })}
-                            />
+        <CCard className="mb-4">
+          <CCardHeader>
+            <strong>Element states</strong> <span className="text-body-secondary small">(temporary demo, not saved)</span>
+          </CCardHeader>
+          <CCardBody>
+            <CTable small hover responsive className="align-middle mb-0">
+              <CTableHead>
+                <CTableRow>
+                  <CTableHeaderCell>Element</CTableHeaderCell>
+                  <CTableHeaderCell>State</CTableHeaderCell>
+                  <CTableHeaderCell>Value</CTableHeaderCell>
+                  <CTableHeaderCell>Unit</CTableHeaderCell>
+                  {LIMIT_FIELDS.map(([, label]) => (
+                    <CTableHeaderCell key={label}>{label}</CTableHeaderCell>
+                  ))}
+                  <CTableHeaderCell>Zone</CTableHeaderCell>
+                </CTableRow>
+              </CTableHead>
+              <CTableBody>
+                {demoElements.map((e) => {
+                  const zone = HAS_ZONE.has(e.kind) && e.value != null ? zoneAt(e.value, e.limits) : null
+                  return (
+                    <CTableRow key={e.id}>
+                      <CTableDataCell className="text-nowrap">{e.name}</CTableDataCell>
+                      <CTableDataCell>
+                        <CFormSelect
+                          size="sm"
+                          style={{ width: '7.5rem', color: STATE_COLORS[e.state], fontWeight: 600 }}
+                          value={e.state}
+                          onChange={(ev) => patch(e.id, { state: ev.target.value })}
+                        >
+                          {STATES.map((s) => (
+                            <option key={s} value={s}>
+                              {STATE_LABELS[s]}
+                            </option>
+                          ))}
+                        </CFormSelect>
+                      </CTableDataCell>
+                      <CTableDataCell>
+                        <div className="d-flex align-items-center gap-2">
+                          {HAS_VALUE.has(e.kind) && <NumberCell value={e.value} onChange={(v) => patch(e.id, { value: v })} />}
+                          {/* device activities follow their device's state - not edited here */}
+                          {e.extra
+                            ?.filter((x) => !x.device)
+                            .map((x) => (
+                              <span key={x.key} className="d-flex align-items-center gap-1" title={x.title}>
+                                <span className="text-body-secondary small text-nowrap">{x.title}</span>
+                                <NumberCell value={x.value} onChange={(v) => patchExtra(e, x.key, { value: v })} />
+                                <span className="text-body-secondary small">{x.unit}</span>
+                              </span>
+                            ))}
+                          {e.kind === 'lamp' && (
                             <CFormInput
                               size="sm"
                               type="number"
                               step="1"
-                              style={{ width: '4.5rem' }}
-                              value={e.daysLeft ?? ''}
-                              title="Days until empty"
-                              onChange={(ev) => patch(e.id, { daysLeft: num(ev.target.value) })}
+                              style={{ width: '5rem' }}
+                              value={e.whDay ?? ''}
+                              title="Wh/D - today's target energy"
+                              onChange={(ev) => patch(e.id, { whDay: num(ev.target.value) })}
                             />
-                            <CFormInput
-                              size="sm"
-                              type="color"
-                              style={{ width: '2.5rem', padding: '0.15rem' }}
-                              value={e.capColor ?? '#f39c12'}
-                              title="Cap / spout color"
-                              onChange={(ev) => patch(e.id, { capColor: ev.target.value })}
-                            />
-                          </>
-                        )}
-                      </div>
-                      {e.kind === 'weather' && (
-                        <CFormCheck
-                          label="Thunder"
-                          checked={Boolean(e.thunder)}
-                          onChange={(ev) => patch(e.id, { thunder: ev.target.checked })}
-                        />
-                      )}
-                    </CTableDataCell>
-                    <CTableDataCell className="text-body-secondary">{e.unit ?? ''}</CTableDataCell>
-                    {LIMIT_FIELDS.map(([field]) => (
-                      <CTableDataCell key={field}>
-                        {(TABLE_LIMITS.has(e.kind) || (e.kind === 'lamp' && field === 'max')) && (
-                          <NumberCell value={e.limits?.[field]} onChange={(v) => patchLimit(e, field, v)} />
+                          )}
+                          {e.kind === 'bottle' && (
+                            <>
+                              <CFormInput
+                                size="sm"
+                                style={{ width: '4.5rem' }}
+                                value={e.fertilizer ?? ''}
+                                title="Fertilizer short name"
+                                onChange={(ev) => patch(e.id, { fertilizer: ev.target.value })}
+                              />
+                              <CFormInput
+                                size="sm"
+                                type="number"
+                                step="0.01"
+                                style={{ width: '5rem' }}
+                                value={e.volumeL ?? ''}
+                                title="Volume, L"
+                                onChange={(ev) => patch(e.id, { volumeL: num(ev.target.value) })}
+                              />
+                              <CFormInput
+                                size="sm"
+                                type="number"
+                                step="1"
+                                style={{ width: '4.5rem' }}
+                                value={e.daysLeft ?? ''}
+                                title="Days until empty"
+                                onChange={(ev) => patch(e.id, { daysLeft: num(ev.target.value) })}
+                              />
+                              <CFormInput
+                                size="sm"
+                                type="color"
+                                style={{ width: '2.5rem', padding: '0.15rem' }}
+                                value={e.capColor ?? '#f39c12'}
+                                title="Cap / spout color"
+                                onChange={(ev) => patch(e.id, { capColor: ev.target.value })}
+                              />
+                            </>
+                          )}
+                        </div>
+                        {e.kind === 'weather' && (
+                          <CFormCheck
+                            label="Thunder"
+                            checked={Boolean(e.thunder)}
+                            onChange={(ev) => patch(e.id, { thunder: ev.target.checked })}
+                          />
                         )}
                       </CTableDataCell>
-                    ))}
-                    <CTableDataCell>
-                      {zone && (
-                        <span style={{ color: ZONE_COLORS[zone], fontWeight: 600 }}>{zone}</span>
-                      )}
-                    </CTableDataCell>
-                  </CTableRow>
-                )
-              })}
-            </CTableBody>
-          </CTable>
-        </CCardBody>
-      </CCard>
+                      <CTableDataCell className="text-body-secondary">{e.unit ?? ''}</CTableDataCell>
+                      {LIMIT_FIELDS.map(([field]) => (
+                        <CTableDataCell key={field}>
+                          {(TABLE_LIMITS.has(e.kind) || (e.kind === 'lamp' && field === 'max')) && (
+                            <NumberCell value={e.limits?.[field]} onChange={(v) => patchLimit(e, field, v)} />
+                          )}
+                        </CTableDataCell>
+                      ))}
+                      <CTableDataCell>{zone && <span style={{ color: ZONE_COLORS[zone], fontWeight: 600 }}>{zone}</span>}</CTableDataCell>
+                    </CTableRow>
+                  )
+                })}
+              </CTableBody>
+            </CTable>
+          </CCardBody>
+        </CCard>
       )}
 
       <GaugeConfigModal element={configElement} onClose={() => setConfigId(null)} onLimitChange={changeGaugeLimit} />

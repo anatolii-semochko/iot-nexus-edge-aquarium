@@ -529,7 +529,7 @@ const AquariumLightControlMonthProfilesTab = ({ process }) => {
     )
   }
 
-  const columnCount = 8
+  const columnCount = 7
 
   return (
     <div>
@@ -538,7 +538,6 @@ const AquariumLightControlMonthProfilesTab = ({ process }) => {
         <CTableHead>
           <CTableRow>
             <CTableHeaderCell>Name</CTableHeaderCell>
-            <CTableHeaderCell>Description</CTableHeaderCell>
             <CTableHeaderCell>Preview</CTableHeaderCell>
             <CTableHeaderCell>Smooth</CTableHeaderCell>
             <CTableHeaderCell>Max</CTableHeaderCell>
@@ -574,15 +573,7 @@ const AquariumLightControlMonthProfilesTab = ({ process }) => {
             return (
               <React.Fragment key={m.id}>
                 <CTableRow color={m.has_conflict ? 'warning' : undefined}>
-                  <CTableDataCell className={noBorderWhenExpanded}>{m.name}</CTableDataCell>
-                  <CTableDataCell className={noBorderWhenExpanded}>
-                    <div
-                      style={{ maxWidth: 240, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}
-                      title={m.description || ''}
-                    >
-                      {m.description}
-                    </div>
-                  </CTableDataCell>
+                  <CTableDataCell title={m.description || undefined} className={noBorderWhenExpanded}>{m.name}</CTableDataCell>
                   <CTableDataCell className={noBorderWhenExpanded} title={summary}>
                     <AquariumHierarchyPreview totalUnits={31} periodStarts={periodStartUnits(m.periods)} />
                   </CTableDataCell>

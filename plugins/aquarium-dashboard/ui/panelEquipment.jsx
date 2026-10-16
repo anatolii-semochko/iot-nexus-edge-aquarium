@@ -428,6 +428,65 @@ export const DosingPump = ({ x, y, state }) => {
   )
 }
 
+// --- Internal filter ----------------------------------------------------------
+// After images/internal-filter.jpg, mirrored (AQUARIUM V9.png,
+// AGENTS_TO_DO.md 2026-10-15): the pump head on top with the dosing
+// pumps' round rotor laid over it (green and spinning - faster than the
+// dosing pumps', `.aq-spin-fast` - while it runs), the
+// outlet nozzle on the left, the ribbed media body, a base. Unlike the
+// other equipment it is not drawn when not installed (the caller leaves
+// it out). Local size 60 x 130.
+const INTERNAL_PALETTES = {
+  natural: { head: '#4a5057', headLight: '#5f666e', tab: '#3a3f45', neck: '#7d868f', cap: '#6b747c', body: '#8d969e', rib: '#5f6870', base: '#636c74' },
+  error: { head: '#b23a3a', headLight: '#c95454', tab: '#9a2f2f', neck: '#e58e8e', cap: '#d65a5a', body: '#f4c4c4', rib: '#d97373', base: '#d65a5a' },
+}
+export const INTERNAL_FILTER_SIZE = { w: 60, h: 130 }
+const INTERNAL_ROTOR = { cx: 30, cy: 17 }
+
+export const InternalFilter = ({ x, y, state }) => {
+  const p = INTERNAL_PALETTES[state === 'error' ? 'error' : 'natural']
+  const d = DOSER_PALETTES[variantOf(state)]
+  const on = state === 'active'
+  const rotor = on ? '#2eb85c' : d.rotor
+  const rotorEdge = on ? '#1f8a45' : d.rotorEdge
+  return (
+    <g transform={`translate(${x} ${y})`}>
+      {/* the outlet nozzle (left) and the head's side tabs (right) */}
+      <rect x={1} y={37} width={18} height={8} rx={1.5} fill={p.tab} />
+      <rect x={50} y={5} width={6} height={10} rx={1.5} fill={p.tab} />
+      <rect x={50} y={19} width={6} height={10} rx={1.5} fill={p.tab} />
+      <rect x={7} y={0} width={46} height={34} rx={4} fill={p.head} />
+      <rect x={9} y={2} width={42} height={5} rx={2.5} fill={p.headLight} />
+      <rect x={18} y={34} width={24} height={9} fill={p.neck} />
+      <rect x={14} y={43} width={32} height={7} rx={1.5} fill={p.cap} />
+      <rect x={10} y={50} width={40} height={8} rx={2} fill={p.cap} />
+      <rect x={12} y={58} width={36} height={60} fill={p.body} />
+      {Array.from({ length: 14 }, (_, i) => (
+        <line key={i} x1={14} y1={61.5 + i * 4} x2={46} y2={61.5 + i * 4} stroke={p.rib} strokeWidth={1.6} />
+      ))}
+      <rect x={9} y={118} width={42} height={12} rx={2} fill={p.base} />
+      {/* the dosing pumps' rotor, smaller, over the head */}
+      <circle cx={INTERNAL_ROTOR.cx} cy={INTERNAL_ROTOR.cy} r={13.5} fill={d.cover} stroke={d.coverEdge} strokeWidth={1.5} />
+      <g transform={`translate(${INTERNAL_ROTOR.cx} ${INTERNAL_ROTOR.cy})`}>
+        <g className={on ? 'aq-spin-fast' : undefined}>
+          {[-90, 30, 150].map((a) => (
+            <circle
+              key={a}
+              cx={5 * Math.cos((a * Math.PI) / 180)}
+              cy={5 * Math.sin((a * Math.PI) / 180)}
+              r={4.7}
+              fill={rotor}
+              stroke={rotorEdge}
+              strokeWidth={0.8}
+            />
+          ))}
+          <circle r={3} fill={rotor} stroke={rotorEdge} strokeWidth={0.8} />
+        </g>
+      </g>
+    </g>
+  )
+}
+
 // Fertilizer bottle: spout and cap band in `capColor`, grey rings, black
 // outline; inside, the fill height = level (0-100 %) colored by its zone
 // (limits: warnLow / errLow); the fertilizer's short name and the volume

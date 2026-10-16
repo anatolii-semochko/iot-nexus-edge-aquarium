@@ -1039,7 +1039,6 @@ const AquariumLightControlProgramsTab = ({ process }) => {
         <CTableHead>
           <CTableRow>
             <CTableHeaderCell>Name</CTableHeaderCell>
-            <CTableHeaderCell>Description</CTableHeaderCell>
             <CTableHeaderCell>Preview</CTableHeaderCell>
             <CTableHeaderCell>Smooth</CTableHeaderCell>
             <CTableHeaderCell>Max</CTableHeaderCell>
@@ -1056,12 +1055,12 @@ const AquariumLightControlProgramsTab = ({ process }) => {
           {creating && (
             <React.Fragment key="new">
               <CTableRow active>
-                <CTableDataCell colSpan={8} className="text-body-secondary small border-bottom-0">
+                <CTableDataCell colSpan={7} className="text-body-secondary small border-bottom-0">
                   New program
                 </CTableDataCell>
               </CTableRow>
               <CTableRow>
-                <CTableDataCell colSpan={8} className="p-0">
+                <CTableDataCell colSpan={7} className="p-0">
                   <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)' }}>{renderEditor('new')}</div>
                 </CTableDataCell>
               </CTableRow>
@@ -1075,17 +1074,9 @@ const AquariumLightControlProgramsTab = ({ process }) => {
             return (
             <React.Fragment key={p.id}>
               <CTableRow color={p.has_conflict ? 'warning' : undefined}>
-                <CTableDataCell className={noBorderWhenExpanded}>
+                <CTableDataCell title={p.description || undefined} className={noBorderWhenExpanded}>
                   {p.name}
                   {p.is_active && <span className="text-body-secondary small ms-2">(active)</span>}
-                </CTableDataCell>
-                <CTableDataCell className={noBorderWhenExpanded}>
-                  <div
-                    style={{ maxWidth: 240, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}
-                    title={p.description || ''}
-                  >
-                    {p.description}
-                  </div>
                 </CTableDataCell>
                 <CTableDataCell className={noBorderWhenExpanded}>
                   <AquariumProgramPreview
@@ -1156,7 +1147,7 @@ const AquariumLightControlProgramsTab = ({ process }) => {
               </CTableRow>
               {isExpanded(p.id) && (
                 <CTableRow>
-                  <CTableDataCell colSpan={8} className="p-0">
+                  <CTableDataCell colSpan={7} className="p-0">
                     <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)' }}>{renderEditor(p.id)}</div>
                   </CTableDataCell>
                 </CTableRow>

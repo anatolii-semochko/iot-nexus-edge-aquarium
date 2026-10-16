@@ -100,6 +100,11 @@ export const DEMO_ELEMENTS = [
   { id: 'airPump', kind: 'device', name: 'Air pump (O2)', state: 'active' },
   { id: 'co2', kind: 'device', name: 'CO2 supply', state: 'active' },
   { id: 'uv', kind: 'device', name: 'UV sterilizer', state: 'active' },
+  // internal filters: not drawn at all when absent (the scene's exception)
+  { id: 'internalFilter1', kind: 'device', name: 'Internal filter 1', state: 'active' },
+  { id: 'internalFilter2', kind: 'device', name: 'Internal filter 2', state: 'inactive' },
+  { id: 'internalFilter3', kind: 'device', name: 'Internal filter 3', state: 'absent' },
+  { id: 'internalFilter4', kind: 'device', name: 'Internal filter 4', state: 'absent' },
 
   // Fertilizer channels (2026-10-04): a dosing pump and a bottle each, two
   // separate elements with their own states. Bottle: value = level %,

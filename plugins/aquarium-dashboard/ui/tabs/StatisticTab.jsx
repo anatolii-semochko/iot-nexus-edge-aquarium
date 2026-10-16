@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react'
 import { CSpinner, CTable, CTableBody, CTableDataCell, CTableHead, CTableHeaderCell, CTableRow } from '@coreui/react'
 import { request } from 'src/api/client'
+import { roleMissing } from '../../../aquarium/gauges.ts'
 
 // Statistic tab (AGENTS_TO_DO.md 2026-10-06): what the aquarium consumes -
 // water, CO2, each fertilizer, electricity per device - today, this month
@@ -38,29 +39,37 @@ const LIVE_PERIODS = [
   ['This month', 'month'],
   ['This year', 'year'],
 ]
+// [energy key, name, the device role it needs (null - the light module)]
 const ENERGY = [
-  ['light', 'Main Light'],
-  ['heater', 'Heater'],
-  ['pump', 'Circulation pump'],
-  ['aerator', 'Air compressor'],
-  ['uv', 'UV sterilizer'],
+  ['light', 'Main Light', null],
+  ['heater', 'Heater', 'heater'],
+  ['pump', 'Circulation pump', 'circulation-pump'],
+  ['aerator', 'Air compressor', 'aeration'],
+  ['uv', 'UV sterilizer', 'uv'],
+  ['dosing', 'Fertilizer pumps', 'pump-1'],
 ]
 
-// Rows from the three periods' statistics: [group, name, unit, values[], decimals].
+// Rows from the three periods' statistics: [group, name, unit, values[],
+// decimals] - only what this aquarium has (its modules and devices).
 const liveRows = (stats, live) => {
-  const eq = live.snap.equipment
+  const snap = live.snap
+  const has = (role) => !roleMissing(snap, role)
   // CO2 gas mass per bar of storage pressure (gas phase, ~linear - answer 17)
-  const gramsPerBar = ((eq.co2StorageL ?? 100) / 1000) * 1e5 / (188.9 * 293) * 1000
-  const names = live.snap.dosing?.channels?.map((c) => c.name) ?? []
-  const rows = [
-    ['Water', 'Fresh water (water change)', 'L', stats.map((s) => s.counters.freshL ?? 0), 1],
-    ['CO2', 'CO2 (from the storage pressure)', 'g', stats.map((s) => s.co2PressureDropBar * gramsPerBar), 0],
-  ]
-  if (live.snap.dosing) {
-    names.forEach((name, i) => rows.push(['Fertilizers', name, 'ml', stats.map((s) => s.counters[`dosed${i + 1}`] ?? 0), 1]))
+  const gramsPerBar = ((((snap.equipment.co2StorageL ?? 100) / 1000) * 1e5) / (188.9 * 293)) * 1000
+  const names = snap.dosing?.channels?.map((c) => c.name) ?? []
+  const rows = []
+  if (has('fresh-water-counter')) rows.push(['Water', 'Fresh water (water change)', 'L', stats.map((s) => s.counters.freshL ?? 0), 1])
+  if (snap.co2 && has('cylinder-pressure')) {
+    rows.push(['CO2', 'CO2 (from the storage pressure)', 'g', stats.map((s) => s.co2PressureDropBar * gramsPerBar), 0])
   }
-  ENERGY.forEach(([key, name]) => {
-    if (stats.some((s) => key in s.energyWh)) rows.push(['Electricity', name, 'kWh', stats.map((s) => (s.energyWh[key] ?? 0) / 1000), 2])
+  if (snap.dosing) {
+    names.forEach((name, i) => {
+      if (has(`pump-${i + 1}`)) rows.push(['Fertilizers', name, 'ml', stats.map((s) => s.counters[`dosed${i + 1}`] ?? 0), 1])
+    })
+  }
+  ENERGY.forEach(([key, name, role]) => {
+    if (role ? !has(role) : !snap.light) return
+    rows.push(['Electricity', name, 'kWh', stats.map((s) => (s.energyWh[key] ?? 0) / 1000), 2])
   })
   return rows
 }

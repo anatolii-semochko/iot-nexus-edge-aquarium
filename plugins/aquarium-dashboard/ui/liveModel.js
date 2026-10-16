@@ -1,4 +1,6 @@
 import { GAUGE_DEFS, gaugeSettings, roleMissing, valueInstalled } from '../../aquarium/gauges.ts'
+import { withDosingDefaults } from '../../aquarium/dosingConfig.ts'
+import { bottleCapacityMl } from '../../aquarium/model.ts'
 
 // The info panel's elements from the aquarium's live state
 // (AGENTS_TO_DO.md 2026-10-09) - the same shape as demoElements.js, so the
@@ -27,12 +29,19 @@ export const gaugeElement = (g, snap, gaugeConfig) => {
       value: typeof raw === 'number' && Number.isFinite(raw) ? raw : null,
       limits: v.onoff ? { min: 0, max: 1 } : set.limits,
       target: set.target,
+      hysteresis: set.hysteresis,
       wem: set.wem,
+      staleMin: set.staleMin,
+      offTarget: set.offTarget,
       steps: v.steps,
       onoff: v.onoff,
       device: v.device,
       shownWhen: v.shownWhen,
-      // who last changed these settings (user id) and when - the Config table
+      // the value's devices are there (Service -> Settings lists only these)
+      installed: installed(v),
+      // the scale comes from the equipment (Service -> Profile), not a setting
+      scaleFixed: Boolean(v.scale),
+      // who last changed these settings (user id) and when - Service -> Settings
       updatedBy: gaugeConfig?.[`${g.id}.${v.key}`]?.updatedBy ?? null,
       updatedAt: gaugeConfig?.[`${g.id}.${v.key}`]?.updatedAt ?? null,
     }
@@ -51,9 +60,13 @@ export const gaugeElement = (g, snap, gaugeConfig) => {
     value: m.value,
     limits: m.limits,
     target: m.target,
+    hysteresis: m.hysteresis,
     wem: m.wem,
+    staleMin: m.staleMin,
+    offTarget: m.offTarget,
     updatedBy: m.updatedBy,
     updatedAt: m.updatedAt,
+    scaleFixed: m.scaleFixed,
     // on/off activities are filled from their device element (withDeviceValues)
     extra: extra.map(toValue).map((x) => (x.device ? { ...x, value: null } : x)),
     modes: g.modes,
@@ -84,22 +97,43 @@ export const liveElements = (snap, gaugeConfig, { light, dosing, weather }) => {
   }
 
   const clog = c?.clogPercent
-  // a device switched off (Config -> Devices) or not on the aquarium's
+  // the bio-filter is red past the Clogging gauge's red limit
+  const clogLimit = gauges.find((g) => g.id === 'clogging')?.limits?.errHigh
+  // a device switched off (Service -> Devices) or not on the aquarium's
   // nodes is drawn as not installed
   const off = (role) => roleMissing(snap, role)
   const devices = [
     { id: 'tap', name: 'Fresh water refill', state: onState(has.control && !off('fresh-water-valve'), Boolean(c?.dose)) },
-    { id: 'filter', name: 'Water filter', state: has.control ? ((c.cartridges ?? []).some((x) => x.leftL !== null && x.leftL <= 0) ? 'error' : 'active') : 'absent' },
+    {
+      id: 'filter',
+      name: 'Water filter',
+      state: has.control ? ((c.cartridges ?? []).some((x) => x.leftL !== null && x.leftL <= 0) ? 'error' : 'active') : 'absent',
+    },
     { id: 'heater', name: 'Heater', state: onState(has.control && !off('heater'), c?.heaterOn) },
-    { id: 'pump', name: 'Circulation pump', state: has.control && !off('circulation-pump') ? (c.flowLph === null ? 'error' : c.flowLph > 0 ? 'active' : 'inactive') : 'absent' },
-    { id: 'strainer', name: 'Bio-filter', state: has.control ? (typeof clog === 'number' && clog > 80 ? 'error' : 'active') : 'absent' },
+    {
+      id: 'pump',
+      name: 'Circulation pump',
+      state: has.control && !off('circulation-pump') ? (c.flowLph === null ? 'error' : c.flowLph > 0 ? 'active' : 'inactive') : 'absent',
+    },
+    {
+      id: 'strainer',
+      name: 'Bio-filter',
+      state: has.control ? (typeof clog === 'number' && clogLimit != null && clog >= clogLimit ? 'error' : 'active') : 'absent',
+    },
     { id: 'airPump', name: 'Air pump (O2)', state: onState(has.control && !off('aeration'), c?.aerationOn) },
     { id: 'co2', name: 'CO2 supply', state: onState(has.co2 && !off('co2-valve'), snap.co2?.valveOpen) },
     { id: 'uv', name: 'UV sterilizer', state: onState(has.control && !off('uv'), c?.uvOn) },
+    // internal filters: those with a filter row and a relay (control.ts
+    // `internalFilters`); the others absent - the scene leaves them out
+    ...[1, 2, 3, 4].map((n) => {
+      const f = (c?.internalFilters ?? []).find((x) => x.id === `internalFilter${n}`)
+      return { id: `internalFilter${n}`, name: f?.name ?? `Internal filter ${n}`, state: onState(has.control && Boolean(f), f?.on) }
+    }),
   ].map((d) => ({ ...d, kind: 'device' }))
 
   const channels = snap.dosing?.channels ?? []
-  const bottleMl = snap.equipment.bottleMl ?? 2000
+  // the bottles' zones - the dosing process's own reserve thresholds
+  const reserve = withDosingDefaults(dosing?.config ?? {}).reserve
   const fertilizer = [1, 2, 3, 4, 5].flatMap((n, i) => {
     const ch = channels[i]
     const enabled = has.dosing && ch?.enabled !== false
@@ -121,10 +155,10 @@ export const liveElements = (snap, gaugeConfig, { light, dosing, weather }) => {
         state: !bottleOn ? 'absent' : ch?.percent === null || ch?.percent === undefined ? 'inactive' : 'active',
         value: bottleOn ? (ch?.percent ?? null) : null,
         fertilizer: name,
-        volumeL: bottleMl / 1000,
+        volumeL: bottleCapacityMl(snap.equipment, i) / 1000,
         capColor: CHANNEL_COLORS[i],
         daysLeft: bottleOn ? (ch?.daysLeft ?? null) : null,
-        limits: { min: 0, max: 100, errLow: 10, warnLow: 25, warnHigh: null, errHigh: null },
+        limits: { min: 0, max: 100, errLow: reserve.errorPercent, warnLow: reserve.warnPercent, warnHigh: null, errHigh: null },
       },
     ]
   })
@@ -155,6 +189,12 @@ export const liveElements = (snap, gaugeConfig, { light, dosing, weather }) => {
     ...devices,
     ...fertilizer,
     // level switches off: no overflow / low level to show
-    { id: 'water', kind: 'water', name: 'Water level', state: has.control ? 'active' : 'absent', level: off('level-high') && off('level-low') ? 'normal' : (c?.level ?? 'normal') },
+    {
+      id: 'water',
+      kind: 'water',
+      name: 'Water level',
+      state: has.control ? 'active' : 'absent',
+      level: off('level-high') && off('level-low') ? 'normal' : (c?.level ?? 'normal'),
+    },
   ]
 }

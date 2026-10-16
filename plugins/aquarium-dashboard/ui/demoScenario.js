@@ -53,7 +53,7 @@ const CARTRIDGES = ['cartridge1', 'cartridge2', 'cartridge3']
 const APPEAR_ORDER = [
   ['lamp'],
   ['pump', 'flow'],
-  ['strainer', 'clogging'],
+  ['strainer', 'clogging', 'internalFilter1', 'internalFilter2'],
   ['temp', 'heater'],
   ['airPump'],
   ['o2', 'ph'],
@@ -202,6 +202,14 @@ export const buildDemoFrames = (base) => {
           return { ...e, value: running ? e.limits.max * (0.5 - 0.5 * Math.cos((2 * Math.PI * tau) / (4 * SLOW))) : 0, state: stateOf(id, true) }
         case 'uv':
           return { ...e, state: stateOf(id, Math.floor(tau / (2 * SLOW)) % 2 === 0) }
+        case 'internalFilter1':
+        case 'internalFilter2':
+        case 'internalFilter3':
+        case 'internalFilter4':
+          // an internal filter the demo has not got stays out of the scene
+          // (never even failing in); the second one runs half the time
+          if (e.state === 'absent') return e
+          return { ...e, state: stateOf(id, id === 'internalFilter1' || Math.floor(tau / (3 * SLOW)) % 2 === 0) }
         case 'flow':
           return { ...e, value: clamp(900 + 650 * Math.sin((2 * Math.PI * tau) / (3.3 * SLOW)), 0, 1500), state: stateOf(id, true) }
         case 'clogging':

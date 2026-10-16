@@ -28,9 +28,10 @@ export const Svg = ({ children }) => (
 // Main light: a lamp tube with end caps and its rays.
 export const LightIcon = () => (
   <Svg>
-    <rect x="1.5" y="5" width="29" height="12" rx="6" />
-    <path d="M7.5 5.5v11M24.5 5.5v11M11 11h10" />
-    <path d="M10 21.5 7.5 26M16 21.5V27M22 21.5l2.5 4.5" />
+    {/* from y 3 to 29 - the same top and bottom as the other icons */}
+    <rect x="1.5" y="3" width="29" height="13" rx="6.5" />
+    <path d="M7.5 3.5v12M24.5 3.5v12M11 9.5h10" />
+    <path d="M10 20.5 7 29M16 20.5V29M22 20.5l3 8.5" />
   </Svg>
 )
 
@@ -43,17 +44,7 @@ export const HistoryIcon = () => (
   </Svg>
 )
 
-// Tasks: a sheet with lines and a check mark.
-export const TasksIcon = () => (
-  <Svg>
-    <path d="M17 29H8a3 3 0 0 1-3-3V6a3 3 0 0 1 3-3h13a3 3 0 0 1 3 3v9" />
-    <path d="M9.5 9h7M20 9h.01M9.5 14h10M9.5 19h5" />
-    <circle cx="23.5" cy="23.5" r="6" />
-    <path d="m20.8 23.6 1.9 1.9 3.6-3.8" />
-  </Svg>
-)
-
-// Config: a gear - 8 teeth around a ring, built from its outline.
+// Service: a gear - 8 teeth around a ring, built from its outline.
 const gearPath = (() => {
   const teeth = 8
   const [rOut, rIn, cx] = [14, 10.6, 16]
@@ -68,7 +59,7 @@ const gearPath = (() => {
   return `M${points.map(xy).join(' L')} Z`
 })()
 
-export const ConfigIcon = () => (
+export const ServiceIcon = () => (
   <Svg>
     <path d={gearPath} />
     <circle cx="16" cy="16" r="4.5" />

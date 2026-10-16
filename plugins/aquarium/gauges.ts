@@ -1,6 +1,6 @@
 /**
  * The aquarium's measured values ("gauges") - ONE definition shared by the
- * dashboard (scene gauges, History, Configuration tab), the base process
+ * dashboard (scene gauges, History, Service -> Settings), the base process
  * (zone WEM, the per-minute history sample) and the Water Quality node's
  * LEDs (AGENTS_TO_DO.md 2026-10-09). Each value says which module's
  * process metrics it comes from; a value whose module isn't installed
@@ -8,12 +8,12 @@
  *
  * Settings per value - limits, target, WEM levels - live in the base
  * process's config `gauges["<gauge>.<value>"]` (edited by the gauge gear
- * and the Configuration tab); `gaugeSettings` merges them over the
+ * and Service -> Settings); `gaugeSettings` merges them over the
  * defaults below. One place for a value's limits: module processes don't
  * keep their own copies.
  */
+import { DEFAULT_EQUIPMENT, type Equipment } from "./model.ts";
 
-import { DEFAULT_CO2_CONFIG } from "./co2Config.ts";
 
 export type Module = "control" | "co2" | "waterQuality" | "dosing" | "light";
 
@@ -33,7 +33,7 @@ export interface AquariumSnapshot {
   waterQuality: any | null;
   dosing: any | null;
   light: any | null;
-  equipment: { volumeL: number; pumpMaxLph: number };
+  equipment: Equipment;
   waterChangeDailyPercent: number;
   // device roles switched off (the control config's `disabledRoles`)
   disabledRoles: string[];
@@ -49,15 +49,24 @@ export interface ValueDef {
   decimals: number;
   module: Module;
   // the device roles the value comes from (node.yaml roles) - a value of
-  // a device switched off (Config -> Devices) is not installed either
+  // a device switched off (Service -> Devices) is not installed either
   roles?: string[];
   read: (s: AquariumSnapshot) => number | null | undefined;
   limits?: (s: AquariumSnapshot) => Limits;
+  // the scale fixed by the equipment (Service -> Profile) - not a setting:
+  // a saved min / max is ignored, Settings doesn't offer it
+  scale?: (s: AquariumSnapshot) => { min: number; max: number };
   onoff?: boolean; // an on/off activity (drawn as a strip, no zones)
   device?: string; // the scene device whose on/off this is
   steps?: boolean;
   shownWhen?: string; // shown on the live faces only while this on/off value is on
   wem?: { warning: number | null; error: number | null };
+  // the stale-reading default, minutes (null - not checked); else by module
+  staleMin?: number | null;
+  // a process that checks this value's zones itself, with its own messages
+  // (e.g. the bubbles only while the valve is open) - the base process's
+  // zone messages leave it out; the limits stay one setting (Settings)
+  checkedBy?: Module;
 }
 
 export interface GaugeDef {
@@ -79,7 +88,6 @@ const on = (b: unknown) => (b === true ? 1 : b === false ? 0 : null);
 const WEM_ON = { warning: 1, error: 1 };
 const WEM_OFF = { warning: null, error: null };
 
-const BUBBLES = DEFAULT_CO2_CONFIG.bubbles;
 
 export const GAUGE_DEFS: GaugeDef[] = [
   {
@@ -123,7 +131,8 @@ export const GAUGE_DEFS: GaugeDef[] = [
         key: "main", unit: "l/h", decimals: 0, module: "control", roles: ["circulation-flow"], read: (s) => s.control?.flowLph, wem: WEM_ON,
         limits: (s) => {
           const target = s.control?.targetFlowLph ?? 1500;
-          return L(0, s.equipment.pumpMaxLph, Math.round(target * 0.5), Math.round(target * 0.8), null, null);
+          // the scale up to the calibrated maximum (the datasheet's before a calibration)
+          return L(0, s.control?.pumpMaxLph ?? s.equipment.pumpMaxLph, Math.round(target * 0.5), Math.round(target * 0.8), null, null);
         },
       },
       { key: "power", title: "Power", unit: "%", decimals: 0, module: "control", roles: ["circulation-pump"], read: (s) => s.control?.pumpPower, limits: fixed(L(0, 100, null, null, 90, 99)), wem: WEM_OFF },
@@ -139,13 +148,19 @@ export const GAUGE_DEFS: GaugeDef[] = [
     // analog: the cylinder pressure alone, + bubbles while CO2 is supplied
     modes: { analog: ["pressure", "bubbles"], digital: ["pressure", "main", "bubbles"], graph: ["pressure", "supply", "bubbles"] },
     values: [
-      { key: "main", unit: "days", decimals: 0, module: "co2", roles: ["cylinder-pressure"], read: (s) => s.co2?.daysLeft, limits: fixed(L(0, 120, 10, 25, null, null)), wem: WEM_OFF },
-      { key: "pressure", title: "Cylinder", unit: "bar", decimals: 1, module: "co2", roles: ["cylinder-pressure"], read: (s) => s.co2?.storageBar, limits: fixed(L(0, 35, 3, 6, null, null)), wem: WEM_OFF },
+      { key: "main", unit: "days", decimals: 0, module: "co2", roles: ["cylinder-pressure"], read: (s) => s.co2?.daysLeft, limits: fixed(L(0, 120, 10, 25, null, null)), wem: WEM_OFF, staleMin: null },
+      // the storage's warning / error - checked by the CO2 process (co2.ts)
+      // the scale: the cylinder's minimum and full working pressure (Service -> Profile -> CO2)
+      {
+        key: "pressure", title: "Cylinder", unit: "bar", decimals: 1, module: "co2", roles: ["cylinder-pressure"], read: (s) => s.co2?.storageBar, limits: fixed(L(0, 35, 3, 6, null, null)), wem: WEM_OFF, checkedBy: "co2",
+        scale: (s) => ({ min: s.equipment.co2MinBar, max: s.equipment.co2FullBar }),
+      },
       { key: "supply", title: "Supply", unit: "", decimals: 0, module: "co2", roles: ["co2-valve"], onoff: true, device: "co2", read: (s) => on(s.co2?.valveOpen) },
-      // default band = the CO2 process's default bubble band (co2Config.ts)
+      // the band the CO2 process checks while the valve is open and settled (co2.ts)
       {
         key: "bubbles", title: "Bubbles", unit: "/min", decimals: 0, module: "co2", roles: ["bubble-counter"], read: (s) => s.co2?.bubblesPerMin, wem: WEM_OFF, shownWhen: "supply",
-        limits: fixed(L(0, 150, BUBBLES.errMin, BUBBLES.warnMin, BUBBLES.warnMax, BUBBLES.errMax)),
+        limits: fixed(L(0, 150, 20, 40, 80, 120)),
+        checkedBy: "co2",
       },
     ],
   },
@@ -178,19 +193,73 @@ export const GAUGE_DEFS: GaugeDef[] = [
 
 export interface ValueSettings {
   limits: Limits;
+  // the target where it is the gauge's own (targets.ts kind "gauge");
+  // a service's target lives in its controller's settings
   target: number | null;
+  // tolerance around a target that has no controller hysteresis (flow)
+  hysteresis: number | null;
   wem: { warning: number | null; error: number | null };
+  // a reading older than this is stale - the sensor counts as failed
+  // (null - not checked)
+  staleMin: number | null;
+  // the "off target" alert: a warning when the value stays outside
+  // target +/- hysteresis longer than `afterMin`
+  offTarget: { notify: boolean; afterMin: number };
 }
+
+// Stale-reading defaults by module, minutes: the control and CO2 sensors
+// report every few seconds, the water quality probes less often.
+const STALE_MIN: Record<Module, number | null> = { control: 10, co2: 10, waterQuality: 30, dosing: 60, light: 10 };
+const OFF_TARGET = { notify: true, afterMin: 60 };
+
+/** A value's stale-reading limit, minutes (null - not checked). */
+export function staleMinOf(config: Record<string, any> | undefined, g: GaugeDef, v: ValueDef): number | null {
+  const saved = config?.[`${g.id}.${v.key}`] ?? {};
+  return saved.staleMin !== undefined ? saved.staleMin : v.staleMin !== undefined ? v.staleMin : STALE_MIN[v.module];
+}
+
+/**
+ * The stale-reading limit, ms, of a sensor by its device role - the
+ * first measured value it feeds (null - not checked / no such value).
+ */
+export function staleMsOfRole(config: Record<string, any> | undefined, role: string): number | null {
+  for (const g of GAUGE_DEFS) {
+    const v = g.values.find((x) => !x.onoff && (x.roles ?? []).includes(role));
+    if (v) {
+      const min = staleMinOf(config, g, v);
+      return min == null ? null : min * 60_000;
+    }
+  }
+  return null;
+}
+
+/** The settings fields stored per value (`gauges["<id>.<key>"]`). */
+export const SETTING_KEYS = ["limits", "target", "hysteresis", "wem", "staleMin", "offTarget"] as const;
 
 /** A value's settings: the base process's `gauges["<id>.<key>"]` over the defaults. */
 export function gaugeSettings(config: Record<string, any> | undefined, g: GaugeDef, v: ValueDef, s: AquariumSnapshot): ValueSettings {
   const saved = config?.[`${g.id}.${v.key}`] ?? {};
   const base = v.limits ? v.limits(s) : L(0, 1, null, null, null, null);
   return {
-    limits: { ...base, ...(saved.limits ?? {}) },
+    limits: { ...base, ...(saved.limits ?? {}), ...(v.scale && s ? v.scale(s) : {}) },
     target: saved.target ?? null,
+    hysteresis: saved.hysteresis ?? null,
     wem: { ...(v.wem ?? WEM_OFF), ...(saved.wem ?? {}) },
+    staleMin: staleMinOf(config, g, v),
+    offTarget: { ...OFF_TARGET, ...(saved.offTarget ?? {}) },
   };
+}
+
+/**
+ * A value's limits as set - the base process's `gauges` config over the
+ * defaults - for a process that checks the value itself (`checkedBy`; fixed
+ * default limits only). null - no such value.
+ */
+export function valueLimits(gaugeConfig: Record<string, any> | undefined, gaugeId: string, key: string): Limits | null {
+  const g = GAUGE_DEFS.find((x) => x.id === gaugeId);
+  const v = g?.values.find((x) => x.key === key);
+  if (!g || !v) return null;
+  return gaugeSettings(gaugeConfig, g, v, null as unknown as AquariumSnapshot).limits;
 }
 
 export function moduleInstalled(s: AquariumSnapshot, m: Module): boolean {
@@ -260,7 +329,7 @@ export function snapshotFrom(
     waterQuality: moduleMetrics("waterQuality"),
     dosing: moduleMetrics("dosing"),
     light: moduleMetrics("light"),
-    equipment: { volumeL: 450, pumpMaxLph: 2400, ...(cfg.equipment ?? {}) },
+    equipment: { ...DEFAULT_EQUIPMENT, ...(cfg.equipment ?? {}) },
     waterChangeDailyPercent: cfg.waterChange?.dailyPercent ?? 10,
     disabledRoles: cfg.disabledRoles ?? [],
     installedRoles: Array.isArray(control?.metrics?.installedRoles) ? control.metrics.installedRoles : null,

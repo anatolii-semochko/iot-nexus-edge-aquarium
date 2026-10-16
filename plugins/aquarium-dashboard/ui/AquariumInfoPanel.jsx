@@ -3,7 +3,20 @@ import SimpleRoundGauge from './SimpleRoundGauge'
 import { zoneAt } from 'src/components/indicators/PrecisionRoundGauge'
 import { usePersistedState } from 'src/hooks/usePersistedState'
 import { gaugeModes, nextPeriod, withDeviceValues } from './gaugeModel'
-import { BioFilter, Diffuser, DosingPump, FertilizerBottle, FILTER_INLET, SpiralHeater, UV_GLASS_TOP, UV_WIDTH, UvSterilizer, WaterFilter, WaterPump } from './panelEquipment'
+import {
+  BioFilter,
+  Diffuser,
+  DosingPump,
+  FertilizerBottle,
+  FILTER_INLET,
+  INTERNAL_FILTER_SIZE,
+  InternalFilter,
+  SpiralHeater,   UV_GLASS_TOP,
+  UV_WIDTH,
+  UvSterilizer,
+  WaterFilter,
+  WaterPump,
+} from './panelEquipment'
 import {
   AIR_COMPRESSOR_OUTLET,
   AirPump,
@@ -117,6 +130,10 @@ const LAYOUT = {
   // ending on the bottles' bottom line (pump top 617.7 .. bottle bottom
   // ~909.5 incl. its outline, measured on a render; uv-lamp-2.png).
   uv: { x: 1031 - UV_WIDTH / 2, y: 617.7, glassLen: 909.5 - 617.7 - UV_GLASS_TOP },
+  // internal filters (AQUARIUM V9.png): a block between the heater and the
+  // O2 gauge - one centered, two side by side at their natural size, more
+  // narrowed to the block's width
+  internalFilters: { cx: 341, y: 516, pitch: 60, width: 160 },
   channels: { firstCenter: 1138.8, step: 84.6, pumpY: 617.7, pumpS: 1.18, bottleY: 714.8, bottleSx: 1.09, bottleSy: 1.21 },
 }
 // Where the refill line enters the filter head.
@@ -133,6 +150,7 @@ const CO2_VALVE_Y = LAYOUT.co2.y + LAYOUT.co2.h * 0.48
 const CONNECTOR = { stroke: '#3c4047', strokeWidth: 4 }
 
 const CHANNELS = ['1', '2', '3', '4', '5']
+const INTERNAL_FILTERS = ['1', '2', '3', '4']
 const CARTRIDGES = ['1', '2', '3']
 
 // One gauge with its own view (mode + graph period), kept in the cookie
@@ -203,6 +221,8 @@ const AquariumInfoPanel = ({ elements, onConfigureGauge, storageKey }) => {
         @keyframes aq-rain-a { 0% { transform: translateY(0); } 50% { transform: translateY(23px); } 100% { transform: translateY(0); } }
         @keyframes aq-rain-b { 0% { transform: translateY(0); } 50% { transform: translateY(-23px); } 100% { transform: translateY(0); } }
         .aq-spin { animation: aq-spin 1.6s linear infinite; }
+        /* the internal filters' pumps run faster than the dosing pumps (2026-10-15) */
+        .aq-spin-fast { animation: aq-spin 0.6s linear infinite; }
         @keyframes aq-spin { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
         .aq-flicker { animation: aq-flicker 0.25s steps(1, end) infinite; }
         @keyframes aq-flicker { 0% { opacity: 1; } 50% { opacity: 0.3; } 100% { opacity: 1; } }
@@ -268,20 +288,25 @@ const AquariumInfoPanel = ({ elements, onConfigureGauge, storageKey }) => {
       <Bubbles cx={O2_X} bottom={LAYOUT.o2Diffuser.y} top={SURFACE + 20} state={st('airPump')} />
       <Bubbles cx={CO2_X} bottom={LAYOUT.co2Diffuser.y} top={SURFACE + 20} state={st('co2')} variant={1} />
 
-      {/* Gauge -> device connectors */}
-      <path
-        d={[
-          `M205 ${gaugeBottom('temp')} V${LAYOUT.heater.y}`,
-          `M205 ${gaugeBottom('flow')} V${LAYOUT.pump.y + 30 * LAYOUT.pump.s}`,
-          `M390 ${gaugeBottom('clogging') - 2} V${LAYOUT.bioFilter.y - 1.5 * LAYOUT.bioFilter.sy}`,
-          `M410 ${gaugeBottom('clogging') - 2} V${LAYOUT.bioFilter.y - 1.5 * LAYOUT.bioFilter.sy}`,
-          `M${CO2_GAUGE_X} ${gaugeBottom('co2Days')} V${LAYOUT.co2.y}`,
-          // supply pressure gauge -> the filter head's inlet side
-          `M${SUPPLY_GAUGE.x} ${gaugeTop('supply')} V${FILTER_INLET_Y} H${LAYOUT.filter.x}`,
-        ].join(' ')}
-        fill="none"
-        {...CONNECTOR}
-      />
+      {/* Gauge -> device connectors: light grey only when the devices at
+          BOTH ends are unavailable - one available end keeps it drawn */}
+      {[
+        ['temp', 'heater', `M205 ${gaugeBottom('temp')} V${LAYOUT.heater.y}`],
+        ['flow', 'pump', `M205 ${gaugeBottom('flow')} V${LAYOUT.pump.y + 30 * LAYOUT.pump.s}`],
+        ['clogging', 'strainer', `M390 ${gaugeBottom('clogging') - 2} V${LAYOUT.bioFilter.y - 1.5 * LAYOUT.bioFilter.sy}`],
+        ['clogging', 'strainer', `M410 ${gaugeBottom('clogging') - 2} V${LAYOUT.bioFilter.y - 1.5 * LAYOUT.bioFilter.sy}`],
+        ['co2Days', 'co2', `M${CO2_GAUGE_X} ${gaugeBottom('co2Days')} V${LAYOUT.co2.y}`],
+        // supply pressure gauge -> the filter head's inlet side
+        ['supply', 'filter', `M${SUPPLY_GAUGE.x} ${gaugeTop('supply')} V${FILTER_INLET_Y} H${LAYOUT.filter.x}`],
+      ].map(([gauge, device, d]) => (
+        <path
+          key={d}
+          d={d}
+          fill="none"
+          {...CONNECTOR}
+          stroke={st(gauge) === 'absent' && st(device) === 'absent' ? STATE_COLORS.absent : CONNECTOR.stroke}
+        />
+      ))}
 
       {GAUGES.map(([id, x, y, r]) =>
         el[id] ? (
@@ -310,6 +335,21 @@ const AquariumInfoPanel = ({ elements, onConfigureGauge, storageKey }) => {
         <AirPump x={0} y={0} state={st('airPump')} />
       </g>
       <Co2Cylinder x={LAYOUT.co2.x} y={LAYOUT.co2.y} w={LAYOUT.co2.w} h={LAYOUT.co2.h} state={st('co2')} />
+
+      {/* Internal filters: only the installed ones - not even a placeholder
+          without them (AGENTS_TO_DO.md 2026-10-15) */}
+      {(() => {
+        const shown = INTERNAL_FILTERS.map((n) => el[`internalFilter${n}`]).filter((f) => f && f.state !== 'absent')
+        const { cx, y, pitch, width } = LAYOUT.internalFilters
+        const step = Math.min(pitch, width / shown.length)
+        const s = step / pitch
+        return shown.map((f, i) => (
+          <g key={f.id} transform={`translate(${cx + (i - (shown.length - 1) / 2) * step - (INTERNAL_FILTER_SIZE.w * s) / 2} ${y}) scale(${s})`}>
+            <title>{f.name}</title>
+            <InternalFilter x={0} y={0} state={f.state} />
+          </g>
+        ))
+      })()}
 
       {/* Fertilizer channels: dosing pump above its bottle, centered on the
           group axis. */}

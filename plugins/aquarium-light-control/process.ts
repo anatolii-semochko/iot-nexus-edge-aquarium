@@ -34,6 +34,7 @@
 // Sibling plugin file, not a nexus-edge package import - shared with the
 // UI so both sides read the same Test durations.
 import { DEFAULT_TEST_DURATION_SEC } from "./testPlayback.ts";
+import { inQuietHours } from "../aquarium/messages.ts";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- registry/apiClient/logger/alarm-policy types live in nexus-edge's own orchestrator package, not importable here (see file header) - keeping this file dependency-free is the point, not a shortcut.
 export default function registerAquariumLightControl(
@@ -68,6 +69,26 @@ export default function registerAquariumLightControl(
   // already established, reimplemented here since determineAlarmPlan/
   // driveSoundOutput (alarmPolicy.ts/soundOutput.ts) have no mute concept
   // of their own - they just play whatever plan they're given each tick.
+  // The quiet hours of the aquarium this light belongs to (its node's
+  // parent - the Aquarium Control node; that process's config
+  // `signaling.quietHours`), refreshed every QUIET_TTL_MS; none without one.
+  const QUIET_TTL_MS = 60_000;
+  const quietCache = new Map<number, { at: number; quiet: any }>();
+  async function aquariumQuietHours(nodeId: number | null): Promise<any> {
+    if (nodeId == null) return undefined;
+    const cached = quietCache.get(nodeId);
+    if (cached && Date.now() - cached.at < QUIET_TTL_MS) return cached.quiet;
+    let quiet;
+    try {
+      const node = await apiClient.request(`/nodes/${nodeId}`);
+      const processes = node?.parent_id != null ? await apiClient.listProcesses() : [];
+      quiet = processes.find((p: any) => p.kind === "aquarium-control" && p.node_id === node.parent_id)?.config?.signaling?.quietHours;
+    } catch {
+      quiet = undefined;
+    }
+    quietCache.set(nodeId, { at: Date.now(), quiet });
+    return quiet;
+  }
   const buzzerMuted = new Map<number, boolean>();
   const buzzerMutedSignature = new Map<number, string>();
 
@@ -373,12 +394,21 @@ export default function registerAquariumLightControl(
     // "any of them", not "only the last one". ---
     let hasActiveError = false;
     let hasActiveWarning = false;
+    // the groups' active levels (2026-10-14: real levels 1-4) - the buzzer's plan
+    const errorLevels = new Set<number>();
+    const warningLevels = new Set<number>();
     if (Array.isArray(messageGroupIds) && messageGroupIds.length > 0) {
       const groups = await apiClient.getMessageGroupsActiveState();
       for (const id of messageGroupIds) {
         const group = groups.find((g: any) => g.id === id);
-        if (group?.hasActiveError) hasActiveError = true;
-        if (group?.hasActiveWarning) hasActiveWarning = true;
+        if (group?.hasActiveError) {
+          hasActiveError = true;
+          (group.errorLevels?.length ? group.errorLevels : [1]).forEach((l: number) => errorLevels.add(l));
+        }
+        if (group?.hasActiveWarning) {
+          hasActiveWarning = true;
+          (group.warningLevels?.length ? group.warningLevels : [1]).forEach((l: number) => warningLevels.add(l));
+        }
       }
     }
     const weSignature = `${hasActiveError}:${hasActiveWarning}`;
@@ -716,10 +746,14 @@ export default function registerAquariumLightControl(
         silenceSoundOutput(process.id, buzzerDeviceId);
       } else {
         const messageLevels = await apiClient.getMessageLevels();
+        // the aquarium's quiet hours: warnings silent, errors from a level
+        const quiet = await aquariumQuietHours(process.node_id);
+        const nowDate = new Date();
+        const isQuiet = inQuietHours(quiet, nowDate.getHours() * 60 + nowDate.getMinutes());
         const plan = determineAlarmPlan(
           {
-            error: hasActiveError ? [1] : [],
-            warning: hasActiveWarning ? [1] : [],
+            error: [...errorLevels].filter((l) => !isQuiet || l >= (quiet?.errorsFromLevel ?? 1)),
+            warning: isQuiet ? [] : [...warningLevels],
           },
           messageLevels,
         );

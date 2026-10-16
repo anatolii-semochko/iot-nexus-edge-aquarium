@@ -47,3 +47,13 @@ devices:
     type: timed-output
   - role: buzzer
     type: active-buzzer
+  # internal filters (Service -> Profile -> Filters, "Internal with pump") -
+  # the k-th internal filter row is switched by `internal-filter-<k>`
+  - role: internal-filter-1
+    type: relay
+  - role: internal-filter-2
+    type: relay
+  - role: internal-filter-3
+    type: relay
+  - role: internal-filter-4
+    type: relay

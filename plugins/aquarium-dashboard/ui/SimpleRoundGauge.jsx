@@ -106,10 +106,14 @@ const polar = (deg, radius) => {
   return [radius * Math.cos(rad), radius * Math.sin(rad)]
 }
 
+// An arc clockwise from `fromDeg` to `toDeg`; over 180 degrees it needs
+// the SVG large-arc flag, else it is drawn the short way round (a gauge
+// with one zone over the whole scale - e.g. TDS - came out downwards).
 const arc = (fromDeg, toDeg, radius) => {
   const [x1, y1] = polar(fromDeg, radius)
   const [x2, y2] = polar(toDeg, radius)
-  return `M${x1} ${y1} A${radius} ${radius} 0 0 1 ${x2} ${y2}`
+  const large = toDeg - fromDeg > 180 ? 1 : 0
+  return `M${x1} ${y1} A${radius} ${radius} 0 ${large} 1 ${x2} ${y2}`
 }
 
 // Font size that makes `text` about `width` wide (average glyph ~0.56 em),

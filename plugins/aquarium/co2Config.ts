@@ -22,13 +22,18 @@ export const DEFAULT_CO2_CONFIG = {
   mode: "phDrop",
   window: { startBeforeLightMin: 60, stopBeforeLightEndMin: 60, schedule: [{ on: "09:00", off: "19:00" }] },
   ph: { openAbove: 6.7, closeBelow: 6.6 },
-  phDrop: { drop: 1.0, hysteresis: 0.05 },
+  // baselineMaxAgeDays - a missed morning uses the last baseline up to this old
+  phDrop: { drop: 1.0, hysteresis: 0.05, baselineMaxAgeDays: 3 },
   co2: { targetMgL: 30, hysteresis: 0.05, khFallback: 4 },
   safety: { phMin: 6.2, o2Min: 70, stopOnNoFlow: true, stopOnLowLevel: true },
-  // bubbles per minute while the valve is open (warning / error band);
-  // checked only after `settleSeconds` - bubbles follow the valve slowly
-  bubbles: { warnMin: 40, warnMax: 80, errMin: 20, errMax: 120, settleSeconds: 120 },
-  storage: { warnPercent: 10, errorPercent: 3, trendDays: 7 },
+  // bubbles per minute: their band is the Bubbles gauge's zones (Service
+  // -> Settings, gauges.ts); checked only after `settleSeconds` - bubbles
+  // follow the valve slowly
+  bubbles: { settleSeconds: 120 },
+  // the storage: its warning / error - the Cylinder gauge's zones (bar);
+  // the days left from the pressure trend of the last `trendDays` days
+  // `refillBar` - the pressure up this much within half an hour is a refill
+  storage: { trendDays: 7, refillBar: 1 },
   leaseSeconds: 60,
 };
 

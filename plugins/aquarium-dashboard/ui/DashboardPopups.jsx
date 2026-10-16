@@ -1,95 +1,138 @@
 import React from 'react'
 import { CAlert } from '@coreui/react'
-import { ManualTests, ProbeCalibration } from '../../aquarium/ui/TestsAndCalibrationCard'
+import { CalibrationHistory, ManualTests } from '../../aquarium/ui/TestsAndCalibrationCard'
 import DashboardModal from './DashboardModal'
 import PhotoGallery from './PhotoGallery'
-import AquariumProfileTab from './tabs/AquariumProfileTab'
+import ControlTab from './tabs/ControlTab'
+import CalibrationTab from './tabs/CalibrationTab'
 import DevicesTab from './tabs/DevicesTab'
-import ConfigurationTab from './tabs/ConfigurationTab'
+import DosingTab from './tabs/DosingTab'
+import ProfileTab from './tabs/ProfileTab'
+import SystemTab from './tabs/SystemTab'
+import BackupTab from './tabs/BackupTab'
+import { ExternalLightTab, MainLightTab } from './tabs/LightTabs'
+import SettingsTab from './tabs/SettingsTab'
 import HistoryTab from './tabs/HistoryTab'
 import LogsTab from './tabs/LogsTab'
 import StatisticTab from './tabs/StatisticTab'
+import ChangesTab from './tabs/ChangesTab'
+import MaintenancePopup from './MaintenancePopup'
 
 // The dashboard's popups (AGENTS_TO_DO.md 2026-10-11, AQUARIUM V5), opened
-// from the cabinet: History (parameter charts, logs, statistics), Tasks
-// (manual tests, probe calibration), Config (the aquarium's profile, its
-// devices, gauge settings) - the
-// control panel's icons - and the photo gallery (the photo block). The
-// open tab of each is remembered (`prefs.<popup>Tab`).
+// from the cabinet: History (parameter charts, logs, statistics, the
+// manual tests' and probe calibrations' records - entered through the
+// MAINTENANCE labels and Service -> Calibration - and the
+// settings' change log), Service (its services, devices, the light,
+// dosing, calibration, the aquarium's profile, settings, safety, backups)
+// - the control panel's icons -, the maintenance popup (a label of the
+// MAINTENANCE list) and the photo gallery (the photo block). The open tab
+// of each is remembered (`prefs.<popup>Tab`).
 
 export const HISTORY_TABS = [
   { key: 'parameters', label: 'Parameters' },
   { key: 'logs', label: 'Logs' },
   { key: 'statistic', label: 'Statistic' },
-]
-export const CONFIG_TABS = [
-  { key: 'aquarium', label: 'Aquarium' },
-  { key: 'devices', label: 'Devices' },
-  { key: 'parameters', label: 'Parameters' },
-]
-export const TASKS_TABS = [
   { key: 'manualTests', label: 'Manual Tests' },
   { key: 'calibration', label: 'Calibration' },
+  { key: 'changes', label: 'Changes' },
 ]
-
+// Calibration only when the aquarium has a probe.
+const historyTabs = (live) =>
+  live && !(live.control?.metrics?.services?.probes?.length > 0) ? HISTORY_TABS.filter((t) => t.key !== 'calibration') : HISTORY_TABS
+// in the order of use - the rarely used ones last (AGENTS_TO_DO.md 2026-10-13)
+export const SERVICE_TABS = [
+  { key: 'control', label: 'Control' },
+  { key: 'devices', label: 'Devices' },
+  { key: 'mainLight', label: 'Main Light' },
+  { key: 'externalLight', label: 'External Light' },
+  { key: 'dosing', label: 'Dosing' },
+  { key: 'calibration', label: 'Calibration' },
+  { key: 'profile', label: 'Profile' },
+  { key: 'settings', label: 'Settings' },
+  { key: 'system', label: 'System' },
+  { key: 'backup', label: 'Backup' },
+]
+// Main Light only with a light attached.
+const serviceTabs = (live) => (live && !live.light ? SERVICE_TABS.filter((t) => t.key !== 'mainLight') : SERVICE_TABS)
 // What needs a real aquarium (records of its own).
 const NoAquarium = () => <CAlert color="info">Available for a real aquarium, not in the demo.</CAlert>
 
+// The Service popup's tabs that need a real aquarium, by key.
+const LIVE_TABS = {
+  devices: DevicesTab,
+  mainLight: MainLightTab,
+  dosing: DosingTab,
+  calibration: CalibrationTab,
+  profile: ProfileTab,
+  system: SystemTab,
+  backup: BackupTab,
+}
+
+// One Service tab's content; Settings works in the demo too (the gauges).
+const serviceTab = (tab, { live, settingsElements, onValueChange, setPrefs }) => {
+  if (tab === 'settings')
+    return (
+      <SettingsTab
+        elements={settingsElements}
+        onValueChange={onValueChange}
+        live={live}
+        onOpenTab={(serviceTab) => setPrefs({ serviceTab })}
+      />
+    )
+  if (tab === 'externalLight') return <ExternalLightTab />
+  if (!live) return <NoAquarium />
+  const Tab = LIVE_TABS[tab] ?? ControlTab
+  return <Tab live={live} />
+}
+
 // `popup` - the open one or null; `live` - useAquariumLive's result, null
 // in the demo; `elements` - what the scene shows (a demo frame
-// included); `settingsElements` - the elements whose settings Config
+// included); `settingsElements` - the elements whose settings Service -> Settings
 // edits.
-const DashboardPopups = ({ popup, onClose, name, prefs, setPrefs, live, elements, settingsElements, onValueChange, onPhotosChanged }) => (
+// `maintenanceItem` - the MAINTENANCE item whose popup is open.
+const DashboardPopups = ({
+  popup,
+  maintenanceItem,
+  onClose,
+  name,
+  prefs,
+  setPrefs,
+  live,
+  elements,
+  settingsElements,
+  onValueChange,
+  onPhotosChanged,
+}) => (
   <>
     <DashboardModal
       visible={popup === 'history'}
       onClose={onClose}
       title={`${name} - History`}
-      tabs={HISTORY_TABS}
+      tabs={historyTabs(live)}
       tab={prefs.historyTab}
       onTabChange={(historyTab) => setPrefs({ historyTab })}
     >
       {(tab) =>
         (tab === 'parameters' && <HistoryTab elements={elements} />) ||
         (tab === 'logs' && <LogsTab processes={live ? live.processes : undefined} />) ||
-        (tab === 'statistic' && <StatisticTab live={live} />)
+        (tab === 'statistic' && <StatisticTab live={live} />) ||
+        (!live && <NoAquarium />) ||
+        (tab === 'manualTests' && <ManualTests aquariumNodeId={live.aquarium.id} services={live.control?.metrics?.services} readOnly />) ||
+        (tab === 'calibration' && <CalibrationHistory aquariumNodeId={live.aquarium.id} />) ||
+        (tab === 'changes' && <ChangesTab live={live} />)
       }
     </DashboardModal>
+    <MaintenancePopup visible={popup === 'maintenance'} item={maintenanceItem} live={live} elements={elements} onClose={onClose} />
     <DashboardModal
-      visible={popup === 'tasks'}
+      visible={popup === 'service'}
       onClose={onClose}
-      title={`${name} - Tasks`}
-      tabs={TASKS_TABS}
-      tab={prefs.tasksTab}
-      onTabChange={(tasksTab) => setPrefs({ tasksTab })}
+      title={`${name} - Service`}
+      narrow
+      tabs={serviceTabs(live)}
+      tab={prefs.serviceTab}
+      onTabChange={(serviceTab) => setPrefs({ serviceTab })}
     >
-      {(tab) =>
-        !live ? (
-          <NoAquarium />
-        ) : tab === 'manualTests' ? (
-          <ManualTests aquariumNodeId={live.aquarium.id} services={live.control?.metrics?.services} />
-        ) : (
-          <ProbeCalibration aquariumNodeId={live.aquarium.id} services={live.control?.metrics?.services} onSaved={live.refresh} />
-        )
-      }
-    </DashboardModal>
-    <DashboardModal
-      visible={popup === 'config'}
-      onClose={onClose}
-      title={`${name} - Config`}
-      tabs={CONFIG_TABS}
-      tab={prefs.configTab}
-      onTabChange={(configTab) => setPrefs({ configTab })}
-    >
-      {(tab) =>
-        tab === 'aquarium' ? (
-          live ? <AquariumProfileTab live={live} /> : <NoAquarium />
-        ) : tab === 'devices' ? (
-          live ? <DevicesTab live={live} /> : <NoAquarium />
-        ) : (
-          <ConfigurationTab elements={settingsElements} onValueChange={onValueChange} />
-        )
-      }
+      {(tab) => serviceTab(tab, { live, settingsElements, onValueChange, setPrefs })}
     </DashboardModal>
     <DashboardModal visible={popup === 'photos'} onClose={onClose} title={`${name} - Photos`}>
       {live ? <PhotoGallery aquariumNodeId={live.aquarium.id} onChanged={onPhotosChanged} /> : <NoAquarium />}

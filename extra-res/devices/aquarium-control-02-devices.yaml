@@ -106,3 +106,36 @@ deviceList:
     protocols:
       backend: { mode: "virtual" }
       virtual: { "initial.Buzzer": false }
+
+  - name: "aquarium-control-02-internal-filter-1"
+    profileName: "NexusEdge-Relay"
+    description: "Internal filter 1 relay (its pump) - migrations/035"
+    labels: [ "actuator" ]
+    protocols:
+      backend: { mode: "virtual" }
+      virtual: { "initial.Relay": false }
+
+  - name: "aquarium-control-02-internal-filter-2"
+    profileName: "NexusEdge-Relay"
+    description: "Internal filter 2 relay (its pump) - migrations/035"
+    labels: [ "actuator" ]
+    protocols:
+      backend: { mode: "virtual" }
+      virtual: { "initial.Relay": false }
+
+  - name: "aquarium-control-02-internal-filter-3"
+    profileName: "NexusEdge-Relay"
+    description: "Internal filter 3 relay (its pump) - migrations/035"
+    labels: [ "actuator" ]
+    protocols:
+      backend: { mode: "virtual" }
+      virtual: { "initial.Relay": false }
+
+  - name: "aquarium-control-02-internal-filter-4"
+    profileName: "NexusEdge-Relay"
+    description: "Internal filter 4 relay (its pump) - migrations/035"
+    labels: [ "actuator" ]
+    protocols:
+      backend: { mode: "virtual" }
+      virtual: { "initial.Relay": false }
+

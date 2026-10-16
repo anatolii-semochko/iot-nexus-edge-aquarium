@@ -13,7 +13,7 @@ import { zoneAt } from 'src/components/indicators/PrecisionRoundGauge'
 // limits, steps }]`. `modes: { analog: [keys], digital: [keys], graph:
 // [keys] }` lists which values each mode shows (`main` = the main value;
 // a missing mode is not offered); `graphPeriod` is the graph's default
-// period. Configuration (Configuration tab): `target` - the wanted value,
+// period. Configuration (Service -> Settings): `target` - the wanted value,
 // `wem: { warning, error }` - WEM message level raised when the value
 // leaves the green / the yellow zone (null = no message); on the element
 // itself for the main value, on the extra value for the others.
@@ -76,9 +76,13 @@ export const gaugeValues = (e) => [
     limits: e.limits,
     steps: e.steps,
     target: e.target,
+    hysteresis: e.hysteresis,
     wem: e.wem,
+    staleMin: e.staleMin,
+    offTarget: e.offTarget,
     updatedBy: e.updatedBy,
     updatedAt: e.updatedAt,
+    scaleFixed: e.scaleFixed,
   },
   ...(e.extra ?? []),
 ]

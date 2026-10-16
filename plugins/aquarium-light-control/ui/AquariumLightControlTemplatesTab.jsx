@@ -498,7 +498,6 @@ const AquariumLightControlTemplatesTab = ({ process }) => {
           <CTableRow>
             <CTableHeaderCell>Icon</CTableHeaderCell>
             <CTableHeaderCell>Name</CTableHeaderCell>
-            <CTableHeaderCell>Description</CTableHeaderCell>
             <CTableHeaderCell>Preview</CTableHeaderCell>
             <CTableHeaderCell>Power</CTableHeaderCell>
             <CTableHeaderCell>Total</CTableHeaderCell>
@@ -514,12 +513,12 @@ const AquariumLightControlTemplatesTab = ({ process }) => {
           {creating && (
             <React.Fragment key="new">
               <CTableRow active>
-                <CTableDataCell colSpan={8} className="text-body-secondary small border-bottom-0">
+                <CTableDataCell colSpan={7} className="text-body-secondary small border-bottom-0">
                   New profile
                 </CTableDataCell>
               </CTableRow>
               <CTableRow>
-                <CTableDataCell colSpan={8} className="p-0">
+                <CTableDataCell colSpan={7} className="p-0">
                   {renderEditor('new')}
                 </CTableDataCell>
               </CTableRow>
@@ -531,15 +530,7 @@ const AquariumLightControlTemplatesTab = ({ process }) => {
             <React.Fragment key={t.id}>
               <CTableRow>
                 <CTableDataCell className={noBorderWhenExpanded} style={{ fontSize: '1.1rem' }}>{t.icon}</CTableDataCell>
-                <CTableDataCell className={noBorderWhenExpanded}>{t.name}</CTableDataCell>
-                <CTableDataCell className={noBorderWhenExpanded}>
-                  <div
-                    style={{ maxWidth: 240, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}
-                    title={t.description || ''}
-                  >
-                    {t.description}
-                  </div>
-                </CTableDataCell>
+                <CTableDataCell title={t.description || undefined} className={noBorderWhenExpanded}>{t.name}</CTableDataCell>
                 <CTableDataCell className={noBorderWhenExpanded}>
                   <AquariumLightProfilePreview channelWatts={channelWattsFromRow(t, mainChannels)} mainChannels={mainChannels} />
                 </CTableDataCell>
@@ -597,7 +588,7 @@ const AquariumLightControlTemplatesTab = ({ process }) => {
               </CTableRow>
               {isExpanded(t.id) && (
                 <CTableRow>
-                  <CTableDataCell colSpan={8} className="p-0">
+                  <CTableDataCell colSpan={7} className="p-0">
                     {renderEditor(t.id)}
                   </CTableDataCell>
                 </CTableRow>

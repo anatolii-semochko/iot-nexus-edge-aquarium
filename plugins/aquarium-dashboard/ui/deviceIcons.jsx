@@ -1,7 +1,7 @@
 import React from 'react'
 import { LightIcon, Svg } from './controlIcons'
 
-// Device icons (AGENTS_TO_DO.md 2026-10-11) - the dashboard's Config ->
+// Device icons (AGENTS_TO_DO.md 2026-10-11) - the dashboard's Service ->
 // Devices cards. The same line style as the control panel's icons
 // (controlIcons.jsx: 32x32, one stroke, `currentColor`, transparent),
 // each drawn after its device on the aquarium scene (panelEquipment.jsx)

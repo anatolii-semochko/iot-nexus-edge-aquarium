@@ -45,8 +45,10 @@ import {
   type Inputs,
   type ModelState,
   type SimParams,
+  bottleCapacityMl,
 } from "./model.ts";
 import { createTopologyCache, createWindowTracker, deviceByRole, NODE_TYPES, readValues, type Topology } from "./context.ts";
+import { bioFilterOf, filtersOf, internalFiltersOf, optionalFiltersOf, optionalFilterInLine } from "./controlConfig.ts";
 
 const SAVE_INTERVAL_MS = 30_000;
 const LIGHT_READ_INTERVAL_MS = 5_000;
@@ -121,6 +123,17 @@ export function registerAquariumSimulation(register: any, { apiClient, logger }:
     const eq: Equipment = { ...DEFAULT_EQUIPMENT, ...(control.equipment ?? {}) };
     const bio: Biology = { ...DEFAULT_BIOLOGY, ...nonEmpty(control.biology) };
     const sim: SimParams = { ...DEFAULT_SIM_PARAMS, ...(process.config?.params ?? {}) };
+    // the filters of Service -> Profile -> Filters: the bio-filter's media
+    // (and the optional pack's while in line) x their efficiency - on
+    // the circulation loop; the internal ones - readInputs, by their relays
+    const filters = filtersOf(control);
+    const efficiency = (f: { efficiency?: string } | null) => sim.filterEfficiency[f?.efficiency ?? "middle"] ?? 1;
+    const volumeOf = (f: { volumeL: number | null } | null, fallback: number) => (typeof f?.volumeL === "number" && f.volumeL > 0 ? f.volumeL : fallback);
+    const bioRow = bioFilterOf(filters);
+    const packL = optionalFilterInLine(control)
+      ? optionalFiltersOf(filters).reduce((sum, f) => sum + volumeOf(f, sim.filterDefaultL) * efficiency(f), 0)
+      : 0;
+    bio.biofilterL = volumeOf(bioRow, bio.biofilterL) * efficiency(bioRow) + packL;
     const faults: Faults = process.config?.faults ?? {};
 
     let rt = runtimes.get(process.id);
@@ -140,7 +153,7 @@ export function registerAquariumSimulation(register: any, { apiClient, logger }:
       applyRecords(rt.state, tests, calibrations);
     }
 
-    const inputs = await readInputs(topology, rt, control, now);
+    const inputs = await readInputs(topology, rt, control, now, sim);
     const dt = Math.min(MAX_CATCH_UP_S, Math.max(0, (now - rt.t) / 1000));
     if (dt > FAILSAFE_AFTER_S) {
       // A gap: the orchestrator wasn't running, so the nodes went
@@ -260,9 +273,9 @@ export function registerAquariumSimulation(register: any, { apiClient, logger }:
       case "addToBottle":
         for (let i = 0; i < FERTILIZER_CHANNELS; i++) {
           if (Array.isArray(request.channels) && !request.channels.includes(i)) continue;
-          if (request.action === "refillBottle") s.bottleMl[i] = eq.bottleMl;
+          if (request.action === "refillBottle") s.bottleMl[i] = bottleCapacityMl(eq, i);
           else if (request.action === "emptyBottle") s.bottleMl[i] = 0;
-          else s.bottleMl[i] = Math.min(eq.bottleMl, s.bottleMl[i] + (Number(request.ml) || 0));
+          else s.bottleMl[i] = Math.min(bottleCapacityMl(eq, i), s.bottleMl[i] + (Number(request.ml) || 0));
           // `water: true` - filled with water (calibrations); otherwise fertilizer
           if (request.action !== "emptyBottle") s.bottleWater[i] = Boolean(request.water);
         }
@@ -286,8 +299,10 @@ export function registerAquariumSimulation(register: any, { apiClient, logger }:
     }
   }
 
-  async function readInputs(topology: Topology, rt: Runtime, control: any, now: number): Promise<Inputs> {
-    const ACTUATORS = ["heater", "aeration", "uv", "circulation-pump", "fresh-water-valve", "co2-valve", ...Array.from({ length: FERTILIZER_CHANNELS }, (_, i) => `pump-${i + 1}`)];
+  async function readInputs(topology: Topology, rt: Runtime, control: any, now: number, sim: SimParams): Promise<Inputs> {
+    const internalRows = internalFiltersOf(filtersOf(control));
+    const internalRoles = internalRows.map((_, k) => `internal-filter-${k + 1}`);
+    const ACTUATORS = ["heater", "aeration", "uv", "circulation-pump", "fresh-water-valve", "co2-valve", ...Array.from({ length: FERTILIZER_CHANNELS }, (_, i) => `pump-${i + 1}`), ...internalRoles];
     const lightDue = now - rt.lightReadAt >= LIGHT_READ_INTERVAL_MS;
     const lightIds = lightDue ? lightDeviceIds(topology) : [];
     // every actuator (and, when due, the light's channels) in ONE batch read
@@ -323,7 +338,15 @@ export function registerAquariumSimulation(register: any, { apiClient, logger }:
       co2ValveOpen: co2 as boolean,
       dosingRunning: dosing as boolean[],
       lightWatts: rt.lightWatts,
-      optionalFilterIn: Boolean(control.optionalFilter?.inLine),
+      optionalFilterIn: optionalFilterInLine(control),
+      // the internal filters whose relays are on: media x efficiency
+      internalBiofilterL: internalRows.reduce(
+        (sum, f, k) =>
+          value(internalRoles[k]) === true
+            ? sum + (typeof f.volumeL === "number" && f.volumeL > 0 ? f.volumeL : sim.filterDefaultL) * (sim.filterEfficiency[f.efficiency] ?? 1)
+            : sum,
+        0,
+      ),
       hourOfDay: date.getHours() + date.getMinutes() / 60 + date.getSeconds() / 3600,
     };
   }

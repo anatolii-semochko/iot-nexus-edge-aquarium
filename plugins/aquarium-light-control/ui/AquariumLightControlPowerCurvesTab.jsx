@@ -449,7 +449,6 @@ const AquariumLightControlPowerCurvesTab = ({ process }) => {
         <CTableHead>
           <CTableRow>
             <CTableHeaderCell>Name</CTableHeaderCell>
-            <CTableHeaderCell>Description</CTableHeaderCell>
             <CTableHeaderCell>Preview</CTableHeaderCell>
             <CTableHeaderCell>Smooth</CTableHeaderCell>
             <CTableHeaderCell>Step</CTableHeaderCell>
@@ -467,12 +466,12 @@ const AquariumLightControlPowerCurvesTab = ({ process }) => {
           {creating && (
             <React.Fragment key="new">
               <CTableRow active>
-                <CTableDataCell colSpan={9} className="text-body-secondary small border-bottom-0">
+                <CTableDataCell colSpan={8} className="text-body-secondary small border-bottom-0">
                   New power curve
                 </CTableDataCell>
               </CTableRow>
               <CTableRow>
-                <CTableDataCell colSpan={9} className="p-0">
+                <CTableDataCell colSpan={8} className="p-0">
                   <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)' }}>{renderEditor('new')}</div>
                 </CTableDataCell>
               </CTableRow>
@@ -483,15 +482,7 @@ const AquariumLightControlPowerCurvesTab = ({ process }) => {
             return (
             <React.Fragment key={c.id}>
               <CTableRow>
-                <CTableDataCell className={noBorderWhenExpanded}>{c.name}</CTableDataCell>
-                <CTableDataCell className={noBorderWhenExpanded}>
-                  <div
-                    style={{ maxWidth: 240, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}
-                    title={c.description || ''}
-                  >
-                    {c.description}
-                  </div>
-                </CTableDataCell>
+                <CTableDataCell title={c.description || undefined} className={noBorderWhenExpanded}>{c.name}</CTableDataCell>
                 <CTableDataCell className={noBorderWhenExpanded}>
                   <AquariumPowerCurvePreview curve={c} maxPower={maxPower} />
                 </CTableDataCell>
@@ -541,7 +532,7 @@ const AquariumLightControlPowerCurvesTab = ({ process }) => {
               </CTableRow>
               {isExpanded(c.id) && (
                 <CTableRow>
-                  <CTableDataCell colSpan={9} className="p-0">
+                  <CTableDataCell colSpan={8} className="p-0">
                     <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)' }}>{renderEditor(c.id)}</div>
                   </CTableDataCell>
                 </CTableRow>

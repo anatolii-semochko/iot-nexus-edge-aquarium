@@ -6841,7 +6841,7 @@ After the user's `images/AQUARIUM V5.png` (replaces the V4 layout above):
 
 - The Config popup's tabs: Aquarium, **Devices**, Parameters.
   `tabs/DevicesTab.jsx` lists every device an aquarium can have as
-  borderless cards that wrap with the width, grouped by module. A card
+  cards that wrap with the width, grouped by module. A card
   = one piece of equipment and its device roles (as `plugins/nodes/*/
   node.yaml` declare them; a dosing pump and its current sensor are one
   card), one group per module under a light grey line. Status by color, as on the scene: green active, dark grey
@@ -6891,3 +6891,654 @@ then restart `device-service` (EdgeX picks the new device list up at
 start) and only then the orchestrator - started earlier, the simulation
 logs one round of "no device with name ..." until EdgeX has them.
 
+## Popups show only what the aquarium has (2026-10-11)
+
+- Config -> Devices lists only the modules attached to the aquarium (the
+  base always; the light only when attached); a device its module's node
+  lacks stays a greyed "Not installed" card.
+- Tasks -> Calibration lists only the probes the aquarium has
+  (`services.probes`); with none the tab itself is left out.
+- History -> Statistic: only the aquarium's resources - fresh water with
+  its counter, CO2 with the CO2 module and its cylinder pressure sensor,
+  each fertilizer with its pump, electricity per device it has
+  (`roleMissing`), the light with the light module.
+- **Group headings** in the popups: one style, `GroupTitle.jsx` - an
+  <h3>, semibold, colored halfway between the body text and the
+  secondary grey (`color-mix` of the theme's colors). Use it for any new
+  group there.
+
+## Config -> Main and Schedulers; connectors (2026-10-11)
+
+- Config tabs (2026-10-11): Aquarium, **Main**, Devices, Parameters
+  (since 2026-10-12: Control, Devices, Profile, Parameters).
+  Their forms share `tabs/formParts.jsx` (FormCard with GroupTitle,
+  Field, Unit, SaveRow).
+- **Main** (`tabs/MainTab.jsx`) - equipment sizes, all of them module
+  settings: the tank (moved here from Aquarium: volume, depth,
+  evaporation surface), the heater power (with a heater), the filters -
+  main (the bio-filter: `mainFilter.name`, its media volume is
+  `biology.biofilterL`) and optional (`optionalFilter.name` /
+  `.volumeL`; the name is the user's, e.g. "Sand Filter" - nothing in
+  the code names it), CO2 (with the module: cylinder volume, working
+  pressure = `co2FullBar`), Nutrients (with the dosing module: each
+  channel in use, its name - dosing config `channels` - and bottle
+  volume). **Bottle volume per channel**: `equipment.bottlesMl[i]`,
+  empty = the common `bottleMl`; `model.ts` `bottleCapacityMl(eq, i)` is
+  what the model, simulation, dosing and the scene use.
+- **Schedulers** - removed 2026-10-12: every schedule moved to Config ->
+  Control (a service's calendar icon).
+- **Connectors** on the scene (gauge -> device lines): light grey only
+  when the devices at both ends are unavailable; one available end
+  keeps it drawn.
+
+## Config -> Control: services (2026-10-12)
+
+- **Form actions on the right** - project-wide: Save / Cancel / Add sit at
+  the right end of their form or row (`formParts.jsx` SaveRow, the
+  schedule fields, modal footers). On/off in forms - the slide switches
+  (`CFormSwitch`), not checkboxes (a list to pick from keeps checkboxes).
+- Config popup: one size narrower (`DashboardModal` `narrow` - the
+  extra-large modal width, full height); tabs **Control**, Devices,
+  **Profile**, Parameters. Forms there go into one column.
+- **Profile** (`tabs/ProfileTab.jsx`, 2026-10-12 - replaced the Aquarium
+  and Main tabs): one column by importance - Aquarium (name, purpose),
+  Tank, Fish and plants, Filters, Heater, CO2, Nutrients, Location,
+  Responsible person - one Save. Only the groups whose devices the
+  aquarium's nodes register (a device switched off in Devices still
+  counts): Heater with a heater, CO2 / Nutrients with their modules.
+  Each filter (main / optional) has an efficiency selector - Low / Middle
+  / High level (`mainFilter.efficiency`, `optionalFilter.efficiency`,
+  default "middle"; the user's estimate, information for now).
+- **Services** (`plugins/aquarium/services.ts`, control config
+  `services`): filtration, heating, aeration, water exchange, UV always;
+  CO2 / plant nutrition with their module. Per service `enabled` (ON/OFF)
+  and `parents` (services, or `light` - the attached light). A parent
+  switched off **locks** its dependants, transitively (`lockedBy`); a
+  parent whose device stands now (no flow, light off) holds them
+  (**forced idle**). Loops are refused in the form (`wouldCycle`); a loop
+  that is there anyway (`servicesInCycles`) shows Error. Defaults follow
+  the old built-in interlocks: heating, UV, nutrition <- filtration; CO2
+  <- filtration + light.
+- **Schedules** stay the modules' own settings: filtration / heating -
+  `services.<id>.schedule` (default 24/7); aeration, water change, UV -
+  control config; CO2 `window`, nutrition `timing` - their processes.
+  **Schedule conflict** = the service is scheduled while a parent isn't
+  (`scheduleGaps`; a parent on AUTO by its fallback schedule; the light's
+  period isn't checked) - Warning, red calendar icon, the rows
+  highlighted in the form. Saved rows are sorted by time.
+- **AUTO** = the module's sensor mode: aeration `mode: "oxygen"` (with a DO
+  probe), CO2 any mode but `schedule` (with a pH probe; switching off
+  remembers the mode in `services.co2.autoMode`).
+- Cards (`tabs/ControlTab.jsx`, `serviceModel.js`) - a grid like
+  Devices, one card per service, laid out after `images/AQUARIUM V8.png`:
+  icon + status badge side by side, the name, the **status line** (a
+  large green "OK", else the first error / what locks or holds it / the
+  first warning in small text, up to two lines, the full text in its
+  title; a fixed-height block), ON / AUTO, the
+  schedule and parents icons (a pair in one bold style). **Nothing moves
+  with the values**: every row has a fixed height, the badge a fixed
+  width (the longest value fits, tabular digits). Only what the card has
+  is shown - AUTO only with its sensor, no switches / icons without a
+  device - the empty rows keep their place: icon (green - switched on
+  and fine, also while waiting for a parent; yellow / red - a warning /
+  an error; grey - off, locked, absent), status
+  badge - OK / Warning / Error or the live value in their colors (outline
+  idle, filled while the device runs; title = why): filtration l/h,
+  heating °C, aeration O2 %, water exchange `done / plan L` (control
+  metrics `waterChangeToday`), CO2 pH, nutrition `done/due doses`; UV
+  none. Messages map to services by process kind + code
+  (`MESSAGE_OWNERS`; live `messages` from the fleet push).
+- **Times are 24-hour** (`fields.jsx` `TimeInput`): a validated "HH:MM"
+  text field (a native time input shows AM/PM by the browser's locale),
+  committed on blur / Enter, "24:00" allowed for a window's end; every
+  schedule field (TimesField, WindowsField, the dosing time) uses it.
+- Popups over Config: the schedule form - `NestedDialog.jsx` (inside the
+  popup's `.modal`: a second CModal would be outside its focus trap);
+  the parents - `ParentsMenu.jsx` (fixed-positioned over the cards, below
+  or above its icon, kept inside the window). Plugins can't import
+  `react-dom` - portals via CoreUI's `CConditionalPortal`.
+- **Not done yet (logic step)**: the processes don't read
+  `services.enabled` / `parents` yet (ON/OFF and locks are UI only); the
+  fallback "AUTO sensor failed or stale -> schedule -> no schedule:
+  nothing + Error" is not implemented (readings' age is not checked).
+
+## Config -> Parameters: cards (2026-10-12)
+
+- `tabs/ParametersTab.jsx` (replaced the table `ConfigurationTab.jsx`):
+  one card per measured value the aquarium has (installed gauges and
+  their installed values - liveModel `installed`; on/off activities
+  excluded). Left - a double analog gauge (SimpleRoundGauge, two
+  values): the big one is the **target**, the small one the current
+  reading, on the value's zones. Right - three rows: target / scale min
+  / max; warning below / above + WEM level; error below / above + WEM
+  level - the same gauge settings the gear popup edits
+  (`gauges["<gauge>.<value>"]`, PUT /aquarium-gauges).
+- Empty allowed: the target (not set yet - a service may later refuse to
+  run without one), zone limits (no such zone), WEM levels (off).
+  **Required**: the scale's min and max (the gauge can't draw without
+  them); the limits must keep their order (min <= red < yellow <
+  yellow > red <= max). An invalid field is red and not saved; fields
+  save on blur / Enter.
+- Every value fits the card, so the old list is gone.
+
+## Config -> Dosing (2026-10-12)
+
+- Tabs: Control, Devices, Profile, **Dosing**, Parameters. In every
+  tabbed popup the tab strip stays put - only the content under it
+  scrolls (`DashboardModal` `.aq-modal-scroll`).
+  `tabs/DosingTab.jsx` - how much each service supplies (Control's
+  schedules say when), cards only for what the nodes register, one Save:
+  - Water exchange (fresh-water valve): `waterChange.dailyPercent` (with
+    the liters a day / per dose), `minSupplyBar`, `expectedLpm`;
+  - CO2 (CO2 module with a pH probe; without one there is nothing to dose
+    by): `mode` - pH drop / pH target / CO2 mg/L target / schedule - and
+    that mode's fields (`phDrop`, `ph`, `co2`);
+  - Fertilizers (dosing module): `channels[].dailyMl` of the channels in
+    use (Profile), with how long a full bottle lasts; `pauseSeconds`.
+- `SimpleRoundGauge` `arc()`: arcs over 180 degrees need the SVG
+  large-arc flag - a value with one zone over the whole scale (TDS) was
+  drawn the short way round, downwards (fixed 2026-10-12).
+
+## Config -> Calibration and System (2026-10-12)
+
+- Tabs: Control, Devices, Profile, Dosing, Parameters, **Calibration**,
+  **System**.
+- **Calibration** (`tabs/CalibrationTab.jsx`): a card per calibration the
+  nodes register - probes (ProbeCalibrationWizard, the same as Tasks ->
+  Calibration), the flow curve (control `calibrateFlow` /
+  `cancelCalibration`, on the current filter path), bottle levels and
+  dosing pumps (DosingPanel's wizards, now `useDosingCalibration` +
+  `BottleLevelCalibration` / `PumpCalibration`, shared with the process
+  panel). Status: never / due / partly / calibrated / in progress, the
+  last date (and who, for probes). Popups - NestedDialog, the probe
+  wizard its own modal.
+- **System** (`tabs/SystemTab.jsx`, catalogue `plugins/aquarium/safety.ts`):
+  the safety rules as a matrix - conditions (low level, overflow, no
+  flow, O2 critically low, O2 low for CO2, pH too low, overheating,
+  temperature sensor failed) x services, a cell Stop / Force on / Error.
+  Every switchable cell and threshold is **bound to the config field the
+  process already reads** (`lowLevel.*`, `heater.stopOn*`,
+  `co2.safety.*`, `aeration.o2Emergency`, ...) - so the matrix edits the
+  real behaviour now; locked cells are built in. Rows only for
+  conditions measured by registered devices, columns only for present
+  services. Advanced: tuning values that were constants.
+- Constants moved to config (defaults = the old values): control
+  `safety.noFlowLph` (100; heater, CO2 - CO2 reads the control config -
+  and the Control cards' "no flow"), `safety.overheatC` (2),
+  `waterChange.noProgressS` / `leakLiters` / `leakWindowMin` (20 s, 0.5 L,
+  10 min); dosing `timing.catchUpMin` (120); CO2
+  `phDrop.baselineMaxAgeDays` (3).
+- Next (logic step): one shared evaluator over `SAFETY_RULES` instead of
+  the per-process code; WEM levels per rule (now level 1 in the code).
+- 2026-10-12: Config cards have their border back (`shadow-sm` only).
+  Profile -> Filters: a placement selector per filter (`placement`
+  internal / external, default external - information for now). System:
+  Set Default (every shown rule / value back to the defaults in the form;
+  Save writes). Parameters: one card per function (`GROUPS`: heating,
+  filtration, aeration, CO2, water exchange, water quality), a row per
+  value; a gauge in no group gets its own card.
+
+## Service popup: Settings, targets, System Advanced (2026-10-14)
+
+- The Config popup is now **Service** (popup key `service`, prefs
+  `serviceTab`, `SERVICE_TABS`, `ServiceIcon`): it has maintenance
+  functions too. Tabs in the order of use: Control, Devices, Dosing,
+  Calibration, Profile, **Settings**, System (Main Light, External Light,
+  Backup come later). Text and comments say "Service -> <tab>".
+- **Settings** (`tabs/SettingsTab.jsx`, was Parameters - "what is good
+  for the aquarium", the user's choice; System - how the equipment
+  protects itself). Cards by function (`GROUPS`), a row per value:
+  - **Target ± hysteresis only while a service holds the value** -
+    catalogue `plugins/aquarium/targets.ts` (`targetOf`): they ARE that
+    service's controller settings, edited in place:
+    temp - heater `onBelow` / `offAbove` (band: target = middle,
+    hysteresis = half); O2 - aeration `o2OnBelow` / `o2OffAbove`, only in
+    AUTO (`mode: "oxygen"`); flow - pump `targetFlowLph` (a continuous
+    controller - the ± is a tolerance of the gauge settings, for the
+    alert only); pH - by the CO2 mode: `ph` band / `phDrop.drop` ±
+    `phDrop.hysteresis` / `co2.targetMgL` ± `co2.hysteresis`, nothing in
+    `schedule`; bubbles - the gauge's own target (no controller). No
+    target: room temperature, pump power, clogging, CO2 left / cylinder,
+    supply pressure, EC / TDS / NO3 / NH4. The old gauge `target` of the
+    held values is no longer used. A relative pH target is drawn as the
+    pH the CO2 process holds now (`metrics.target`).
+  - Scale, warning, error - the gauge settings as before.
+  - **Alerts** (gauge settings, new): `staleMin` - a reading older is a
+    failed sensor (defaults by module: control / CO2 10 min, water
+    quality 30, dosing 60; computed CO2 days - none); `offTarget {notify,
+    afterMin}` - a warning when the value stays outside target ±
+    hysteresis longer (rows with a target). Stored only - the processes
+    read them in the logic step.
+  - **Probe** (probe values): `calibration.intervalDays[probe]` (calendar
+    icon) and `manualTests.tolerance[test]` (caliper icon,
+    `CaliperIcon`, images/measureSensor.png).
+  - TDS row: the water-quality `tdsFactor`. CO2 card: the dosing mode
+    (moved from Dosing - one place with the pH target) and KH without a
+    test. Fertilizer bottles: dosing `reserve.warnPercent` /
+    `errorPercent` (new - an error below it; the bottles' zones on the
+    scene come from these, no longer hardcoded 25 / 10). Fresh-water
+    filter: one drawing, per-cartridge `cartridge.list[i].warnPercent` /
+    `errorPercent` (the shared ones as the fallback; control.ts reads
+    them). Manual tests: `manualTests.intervalDays`.
+  - Every field saves on blur / Enter: gauge fields via PUT
+    /aquarium-gauges (now with `hysteresis`, `staleMin`, `offTarget` -
+    `SETTING_KEYS`), process fields via `tabs/useConfigEdits.js` (the
+    field's top-level section merged over the live config; the edit
+    shows at once and stays until the reload brings it back).
+  - `patchFor` (safety.ts) keeps arrays as arrays (a path key is the
+    index).
+- **Dosing**: water exchange and fertilizers only (CO2 -> Settings).
+- **System -> Advanced** (two columns) adds: CO2 `bubbles.settleSeconds`,
+  `leaseSeconds` (the valve's watchdog lease, not bubble inertia),
+  fertilizer daily check `check.warnPercent` / `errorPercent` /
+  `minDispensedMl`, pump current `current.minMa` / `maxMa`.
+- Control panel: the lamp icon spans the icons' full height (y 3..29);
+  the aquarium chooser draws its own arrow a word space after the name.
+- Known duplicate (for the UI audit): the bubble band - the gauge's zones
+  (Settings) vs. the CO2 process's `bubbles.warnMin/...` (what it checks).
+
+## Service -> Control: card V9, gear settings, Light, Maintenance (2026-10-14)
+
+- Service card after images/servicecard.png: a larger OK (2.6rem, its
+  line 3.4rem high), a light line above the icon row, the icon pair
+  **calendar + gear** (`ServiceIcon` - the panel's gear). The chain icon
+  and `ParentsMenu.jsx` are gone.
+- **Gear** -> `ServiceSettings.jsx` (NestedDialog): the parent services
+  (checkboxes; a loop disabled / highlighted, as before) and the
+  service's WEM levels - `services[id].wem {warning, error}` (new,
+  default level 1; the processes read them in the logic step). One Save.
+- **Light is a service** (`services.ts` `SERVICE_IDS` + "light",
+  `LIGHT_PARENT` = its id): a card when a light is attached (module
+  `light`, no device roles - `SERVICES` roles `[]` = the module itself),
+  its value - the power now; ON/OFF switched off locks its dependants
+  (`lockedBy` - CO2 by default); the calendar shows that the light
+  follows its own program (the Main Light tab later); the gear - WEM only
+  (no parents). The System matrix shows only services a rule acts on.
+- **Maintenance** card - first in the grid, control config
+  `maintenance {durationMin, normal, normalSavedAt, startedAt, endsAt}`:
+  Save state - the services' ON/OFF (present ones) + AUTO (aeration
+  mode, CO2 mode) as the normal state; a period select + Start (needs a
+  saved state) -> a countdown (badge In progress / Overdue); Stop (in a
+  period) / Restore (out of it, only when the state differs) writes the
+  normal state back and closes the period. Restoring by itself when the
+  countdown ends, muting the expected messages meanwhile - the control
+  process, logic step (6.5); the period then moves to the process state.
+
+## Service -> Profile: filter rows, equipment, cartridges, CO2 storage (2026-10-14)
+
+- **Filters - one list** `filters: FilterDef[]` in the control config
+  (`controlConfig.ts`): `{type: "internal" | "external", name, volumeL,
+  efficiency, optional}`, 1-4 rows (`MAX_FILTERS`, 4 since 2026-10-15). Internal - in the
+  tank with its own pump, not controlled; external inline - on the
+  circulation loop: at most one permanent (the bio-filter) and one
+  optional (with a bypass, its own flow curve) - `filterProblems`.
+  `withControlDefaults` always gives the list: until the profile saves
+  one it is derived (`filtersOf`) from the old `mainFilter` /
+  `optionalFilter` fields and `biology.biofilterL`. Helpers:
+  `bioFilterOf`, `optionalFilterOf`, `internalFiltersOf`,
+  `optionalFilterInLine(cfg)` (an optional row exists, Devices `present`,
+  `inLine`) - control.ts and the simulation use it, so a filter switched
+  off in Devices is out of the water's path. `optionalFilter` keeps only
+  the state `{present, inLine}`; the bio-filter's media volume is its row
+  (the simulation reads it; Profile drops `biology.biofilterL`). Devices
+  shows the optional filter's card only when there is an optional row.
+  Internal filters as Control services / Devices cards need their relay
+  roles (logic step 6.12).
+- Profile cards: Filters (the number 1-5, a row: kind / name / volume /
+  efficiency / permanent-optional - external only); **Equipment** (the
+  powers of the registered devices - heater, circulation pump at 100 %,
+  air compressor, UV, the fertilizer pump `dosingPumpWatts` (new, not
+  read by the statistics yet) - and the pump's rated `pumpMaxLph`);
+  **Fresh-water filter** (the cartridge names, `cartridge.list[i].name`;
+  the resource is entered at a replacement); CO2: the storage
+  `equipment.co2StorageType` - "gas" (up to ~30 bar, pressure falls with
+  what is left; a liquid cylinder - not supported, shown disabled);
+  Nutrients: the typical bottle `bottleMl`.
+- The process settings page (AquariumControlSettingsSection) no longer
+  edits the bio-filter volume or the optional filter's name.
+
+## Service: Main Light, External Light, Backup, Messages (2026-10-14)
+
+- Tabs: Control, Devices, **Main Light** (only with a light),
+  **External Light**, Dosing, Calibration, Profile, Settings, System,
+  **Backup**. `DashboardPopups.jsx`: `serviceTab()` + `LIVE_TABS` (a
+  table instead of the ternary chain).
+- **Main Light** (`tabs/LightTabs.jsx`): the light process's own panel
+  `aquarium-light-control/ui/AquariumLightControlPanel` imported (its own
+  tab strip inside). The Light card's calendar in Control opens this tab
+  (`ControlTab` `onOpenTab`). **External Light** - "not implemented yet".
+- **Backup** (`tabs/BackupTab.jsx`, `migrations/033_aquarium_backups.sql`,
+  routes in `plugins/aquarium/api.ts`): per-aquarium snapshots in the
+  database - `content {format: "nexus-aquarium-backup", version: 1,
+  aquarium {name}, processes {kind: config} (control, CO2, dosing, water
+  quality, light - not the simulation), profile, roles}`. Routes: GET
+  `/aquarium-backups?aquariumNodeId=`, POST `/aquarium-backups` (built
+  server-side from the DB), POST `/aquarium-backups/upload` (validated
+  `format` / `version` / kinds), GET / DELETE `/aquarium-backups/:id`.
+  The tab: Save current (a default name with the date), Upload file
+  (JSON), Download, Apply (a confirm: which processes are replaced, which
+  are missing here, the device roles the backup's aquarium had and this
+  one hasn't), Delete. Apply - in the browser, through the core config
+  route per process (top-level sections replaced, logged, pushed) + PUT
+  the profile; a running maintenance period is not restored.
+  Calibrations, process state (flow curves, level tables) and the light
+  profiles (their own tables) are not in a backup.
+- **Settings -> Messages**: a table service x {warning, error} level (the
+  same `services[id].wem` as the gear), each option with how that core
+  Message Level sounds (`listMessageLevels`: silent / continuous / N
+  beeps every S s); **quiet hours** `signaling.quietHours {enabled, on,
+  off, errorsFromLevel}` - warnings silent, errors from the level sound
+  (the processes follow it in the logic step). The core Message Levels
+  (how a level sounds) and Message Groups (who gets it) stay in the
+  core's Settings - not duplicated. `useConfigEdits` merges the control
+  services service by service (`withServiceDefaults`).
+
+## MAINTENANCE labels, Tasks -> History, two-stage flow curve (2026-10-14)
+
+- **Tasks popup and icon removed.** History tabs: Parameters, Logs,
+  Statistic, **Manual Tests**, **Calibration** (only with a probe),
+  **Changes**. Panel icons: Light, History, Service.
+- **MAINTENANCE list** (ControlPanel): each item has a zone - red: an
+  error zone / a supply ended (a cartridge, a bottle, the CO2 pressure or
+  days at their red limit, the bio-filter clogged, the UV lamp out of
+  hours); yellow: a warning zone, due now (tests, calibrations) or within
+  a week; green otherwise. The label of an item with a popup is a button
+  -> `MaintenancePopup.jsx` (`popup === 'maintenance'`, the item id in
+  AquariumDashboard's `maintenanceItem`): manual tests (ManualTests),
+  probe calibration (ProbeCalibration), a cartridge / the UV lamp -
+  "Replaced" with the new part's resource (prefilled with the last one;
+  config `cartridge.list[i].capacityL` / `uv.lampLifeHours`, then the
+  `cartridgeReplaced` / `uvLampReplaced` action), the bio-filter -
+  "Filter cleaned" + the optional flow calibration, the CO2 / a bottle -
+  their state (a refill is recognized by the pressure / level rising -
+  the logic step). The automatic water change stays a plain item.
+- control.ts: `filterCleaned` **only records** the cleaning
+  (`filterCleanedAt` in the state and metrics, a message); the flow curve
+  is `calibrateFlow` alone (the process panel has both buttons).
+- **Flow calibration** (`CalibrationTab.jsx` `FlowCalibration`, also in
+  the bio-filter popup): the sweep length and the flow meter lag
+  (`pump.calibrationMinutes` / `calibrationLagSeconds`) set in it; with an
+  optional filter two stages - the bio-filter only (the optional filter
+  bypassed), then with it in line; a stage asks to switch the path by
+  hand and confirm (`optionalFilter.inLine`), then Start; a round starts
+  at the bio-filter's last recorded cleaning (`filterCleanedAt`; else at
+  the popup's opening or "Calibrate again") - a stage is done when its
+  curve is newer, so closing the popup between the stages loses nothing.
+- **History -> Changes** (`tabs/ChangesTab.jsx`): the core command log's
+  config changes of the aquarium's processes - core `/logs/commands`
+  got a `processIds` filter (nexus-edge `routes/logs.ts`,
+  `commandLog.ts`, `api.listCommandLogs`). A one-shot command shows as
+  "action: <name>".
+- Backups keep configuration only: `actionRequest`, `testRequest`,
+  `calibratingProbe` are left out (at creation and upload) and a running
+  maintenance period is cleared - otherwise applying one could replay a
+  command (the processes ignore commands older than 10 minutes or
+  already seen, but the backup must not rely on that).
+
+## Audit fixes (stage 5.5, 2026-10-14)
+
+- **Saved-config comparison** - `aquarium-dashboard/ui/sameValue.js`
+  (key-order independent; Postgres jsonb reorders keys): the Maintenance
+  card's "Not normal" and `useConfigEdits`.
+- **`useConfigEdits`** (now Control too): writes of one process are
+  queued, each built on the edits before it (quick edits never overwrite
+  each other); an edit is dropped when the live config shows it or a
+  reload came after its save. Owners: control, co2, dosing,
+  waterQuality, light.
+- **Service -> Control**: the cards without the calendar and gear (ON /
+  AUTO only). **Settings** sub-tabs (`tabs/InnerTabs.jsx`,
+  `tabs/settings/*`): Parameters (gauges, CO2 mode, TDS factor, the
+  light's daily energy `whDay`), Schedules (every service - Edit opens
+  ScheduleModal; the light -> Main Light), Parents (service x parent
+  matrix, loops disabled / red), Supplies (bottles, cartridges, manual
+  tests), Messages. **System** sub-tabs: Safety, Advanced (+ CO2
+  days-left trend).
+- **Every WEM level in Settings -> Messages**: a value's zone - the gauge
+  settings' `wem`; the rest - `plugins/aquarium/messages.ts`
+  (MESSAGE_KINDS: safety rules, equipment, supplies, reminders, each with
+  its process message codes) -> control config `signaling.levels[kind]`
+  (missing = 1, null = none); quiet hours `signaling.quietHours`. The
+  services' own `wem` and ServiceSettings.jsx / ParentsMenu are gone. The
+  processes read the levels in the logic step.
+- **One source**: the bubble band = the Bubbles gauge's zones, the CO2
+  storage warning / error = the Cylinder gauge's zones (bar) - checked by
+  the CO2 process (`gauges.ts` `checkedBy: "co2"`, `valueLimits`); the
+  control process's zone messages skip `checkedBy` values.
+  `co2.bubbles.warn/err*`, `co2.storage.warn/errorPercent` removed.
+- **History** - records only: Manual Tests (`ManualTests readOnly`),
+  Calibration (`CalibrationHistory`, new GET `/aquarium-calibrations`).
+  Entering - the MAINTENANCE labels and Service -> Calibration.
+- **Hardcoded values gone**: the bio-filter's red state - the Clogging
+  gauge's red limit; the days to its cleaning - the clogging trend of the
+  last 30 days since the last cleaning (`cloggingPerDay`, unknown - "-");
+  the UV hours from `withControlDefaults`; the run span - one constant
+  `RUN_SPAN_MIN` (services.ts; control.ts and the schedules).
+- Removed: `lowLevel.heater` (the heater reads `heater.stopOnLowLevel`),
+  the UV treatment (`treatment`, its actions and schedule), the gauges'
+  old `target` of the held values - migration
+  `034_aquarium_config_cleanup.sql` (also strips the CO2 band / percents
+  and the services' `wem`).
+- **Main Light**: the profile tables without the Description column
+  (the name's title; edited in the expanded row), tabs Year / Month /
+  Week / Day; the light frame shows the daily energy read-only (set in
+  Settings -> Parameters; still blinks when the template can't reach it;
+  the day plan reloads when it changes).
+- Settings rows are responsive (container queries on the card): wide -
+  the gauge left; < 52rem - the gauge above; < 34rem - a row's fields
+  wrap.
+- The fertilizer pump calibration's pulse / pause are set in its wizard
+  (`pumpCalStart {pulseSeconds, pauseSeconds}`, the config's as the
+  prefill). Profile -> CO2 got the minimum working pressure
+  (`co2MinBar`).
+
+### Where each setting lives
+
+The aquarium's settings are edited in the dashboard's Service popup
+only; a process's own settings popup (Processes) keeps only the
+technical part: its Message Groups and its node's LEDs
+(`ui/ModuleSignalingSection.jsx` - control, CO2, water quality, dosing).
+The light's settings popup keeps its hardware (channels, devices,
+buzzer); the simulation's - its parameters (a development tool). The
+process panels are status views (the control panel's maintenance
+buttons moved to the dashboard; the dosing panel keeps the calibration
+wizards - shared with Service -> Calibration).
+
+| Setting | Where |
+|---|---|
+| Tank, fish / plants, filters, powers, pump max flow, cartridge names, CO2 storage (type, volume, pressures), fertilizer channels / bottles | Profile |
+| Devices on / off, the optional filter present | Devices |
+| Services ON / OFF, AUTO, maintenance period | Control |
+| Targets + hysteresis, scales, zones, stale / off-target alerts, probe intervals + tolerances, CO2 mode, TDS factor, light Wh a day | Settings -> Parameters |
+| Schedules (filtration, heating, aeration, water change, CO2 window, dosing time, UV) | Settings -> Schedules |
+| Parent services | Settings -> Parents |
+| Bottle reserve, cartridge thresholds, manual test intervals | Settings -> Supplies |
+| Every WEM level, quiet hours | Settings -> Messages |
+| Water change amount / pressure / flow, fertilizer daily doses, pause | Dosing |
+| Safety rules + thresholds; tuning (leaks, catch-up, baseline age, bubble settle, valve lease, CO2 trend, dosing checks, pump current) | System |
+| Flow curve (sweep, lag), probes, bottle levels, pump rates (pulse / pause) | Calibration |
+| Cartridge / UV lamp resource (at a replacement), filter cleaned | MAINTENANCE labels |
+| Light program (profiles, curves, spectra) | Main Light |
+| Message Groups, node LEDs | Processes -> settings |
+
+**Access rights** (who may change System / Settings / Profile / Backup,
+who only views) - not built: any signed-in user can now. Planned as one
+package with the access rights of the whole Nexus Edge (AGENTS_TO_DO.md,
+"Відкладено до окремого пакета").
+
+## Logic step: services, levels, maintenance, stale readings (2026-10-14)
+
+- **Services run as set** (`services.ts` `gateOf`): a service runs while
+  switched on, no ancestor switched off (`lockedBy`), its parents working
+  and inside its own schedule (filtration / heating -
+  `services[id].schedule`). `why`: off / locked / parent / schedule.
+  - control.ts: filtration (pump 0, its loop reseeds), heating (the
+    heater off; a warning only for a safety rule or an idle parent),
+    aeration (off - the O2 emergency still forces it on), water change (a
+    due dose skipped / a running one stopped), UV. Parents' working: the
+    flow (>= `safety.noFlowLph`), the devices as last written, the light /
+    CO2 / dosing from the last 10 s snapshot. Published as
+    `metrics.gates` (the Control cards show "Outside its schedule").
+  - co2.ts: the `co2` service (filtration by the flow; the light switched
+    off locks it - its "working" isn't judged: the CO2 window follows the
+    light's day and starts before it).
+  - dosing.ts: `nutrition` - a due dose waits for an idle parent within
+    the catch-up window, then is skipped; a running one stops.
+  - **The light's ON/OFF is the light process's `lightOn`**
+    (`withServiceDefaults(services, lightConfig)`); the Light card and the
+    Maintenance restore switch it.
+- **WEM levels** (Settings -> Messages) applied: `messages.ts`
+  `withLevels(processKind, type, msgs, signaling.levels)` before the
+  debounce in control / CO2 / dosing / water quality (a kind's level, null
+  = not raised; gauge zones and one-off codes keep theirs; codes are
+  matched among the process's own services - "valve_leak" of control vs
+  CO2). The buzzers: `driveNodeSignaling(..., quiet)` plays the groups'
+  real active levels (core active-state `errorLevels` / `warningLevels`)
+  less the **quiet hours** (`audibleLevels` - warnings silent, errors
+  from `errorsFromLevel`); the light panel's buzzer too (its aquarium's
+  quiet hours via the node's parent, cached a minute).
+- **Maintenance**: during a period (`inMaintenance`) the processes raise
+  only the critical kinds (`critical`: overflow, O2 emergency / low for
+  CO2, pH low, overheating - `duringMaintenance`); when the countdown
+  ends the control process calls POST `/aquarium-maintenance/:node/ended`
+  (acts only on a really ended period, no session) - the same
+  `restoreNormal` the dashboard's Stop / Restore calls (POST
+  `/aquarium-maintenance/:node/restore`, signed in): services ON/OFF,
+  aeration / CO2 modes, the light's `lightOn`, the period closed; logged
+  (source "process" / "api").
+- **Stale readings**: `readValues(apiClient, ids, ages)` gives each
+  reading's time (core /devices/values `at`); `dropStale` removes the
+  readings older than their value's "stale after" (`staleMsOfRole` - the
+  gauge settings by device role) - the fallbacks take over (heater off,
+  aeration by schedule, CO2 by schedule) - warning `stale_<role>` (kind
+  staleReading). control and CO2.
+- **Off target**: control's 10 s gauge pass - a held value outside
+  target +/- hysteresis (`targets.ts` `targetBand`: a band controller's
+  points, a point's hysteresis or the gauge tolerance, the CO2 process's
+  current pH band for a relative target) longer than `offTarget.afterMin`
+  -> warning `off_target_<gauge>_<value>` at the value's warning level.
+- **Safe state after a restart**: control - a water-change dose that was
+  running is closed and counted by the meter (never continued blind);
+  dosing - a running dose is counted as given, the day's queue dropped;
+  CO2 - its valve lease closes it by itself; a flow calibration is
+  dropped (as before).
+- **Pump max from the curve**: the current path's calibrated flow at
+  100 % is the loop's gain and the Flow gauge's scale (`metrics.pumpMaxLph`;
+  the datasheet value before a calibration). **Clogging step**: the
+  clogging changing by `safety.clogStepPercent` (15 %, System -> Advanced)
+  within 3 minutes is a changed water path - warning `clog_step` for an
+  hour, not clogging.
+- **CO2 refill**: the pressure up by `storage.refillBar` (1 bar, System ->
+  Advanced) within half an hour = a refill (event "CO2 refilled",
+  `metrics.refillAt`, the Maintenance popup); the days left use the trend
+  after it (the rate before it until two days of data).
+- Fertilizers: calibrations and refills restart the level ledger and
+  calibration pumping never counts as dosed (already so). The fertilizer
+  pump's power - `power.dosing` in the energy statistics.
+- Fixed: the fertilizers' "before the light" timing - the dashboard wrote
+  `auto`, the process reads `beforeLight` (now `beforeLight` everywhere).
+
+## Internal filters as services (step 6.12, 2026-10-15)
+
+- The Aquarium Control node type has 5 relay lines `internal-filter-1..5`
+  (node.yaml); the k-th "Internal with pump" row of Service -> Profile ->
+  Filters is switched by `internal-filter-<k>`. Virtual for now:
+  `migrations/035_seed_internal_filter_relays.sql` + the EdgeX device lists
+  (`extra-res/devices/aquarium-control*-devices.yaml`; the EdgeX device
+  service loads them at its start). Real hardware - the same roles on the
+  node, no code change.
+- Services `internalFilter1..4` (`services.ts` `INTERNAL_FILTER_IDS`,
+  `internalFilterRole`): ON/OFF, parents, an own schedule (default all
+  day), like the filtration. control.ts drives each relay - on while its
+  row exists, its service is allowed (`gateOf`) and the low level doesn't
+  stop it (`lowLevel.internalFilters`, a System matrix cell per filter,
+  one switch); a relay without a row is held off. `metrics.internalFilters
+  [{id, name, on, reason}]`; a parent's "working" = its relay as written.
+- UI: Control cards (named by the row, `servicesView` shows a filter only
+  with its row), Devices cards (switch off = physically off), Settings ->
+  Schedules, System -> Parents, ScheduleModal (`ownSchedule`). On the
+  scene since 2026-10-15 (below).
+
+## Simulation: the profile's filters; Maintenance comparison (2026-10-15)
+
+- The simulation takes the filters from Service -> Profile -> Filters:
+  the bio-filter's media (and the optional filter's while in line) x
+  its efficiency (`SimParams.filterEfficiency` low 0.6 / middle 1 /
+  high 1.4; an empty volume - `filterDefaultL`) on the circulation loop;
+  the internal filters whose relays are on - `Inputs.internalBiofilterL`.
+  model.ts: the loop's bio-filter works with the flow through it (full
+  from a third of the pump's maximum) - a stopped pump stops its
+  nitrification; the internal filters add theirs while running.
+- Maintenance card: "Not normal" compares only what the saved normal
+  state holds (a service added later - a new internal filter - doesn't
+  count).
+
+## Filters as a pack, internal filters on the scene, Service UI (2026-10-15)
+
+- Filters: 1-4 rows. The external optional filters may be several - one
+  pack, switched in / out together (`optionalFilter.present` / `inLine`
+  are the pack's): the flow has two curves only (bio-filter alone, with
+  the pack). `optionalFiltersOf`, `optionalPackName` (the names joined)
+  in controlConfig.ts; Calibration, Devices, the control panel and the
+  simulation (the pack's volumes x efficiencies) use them. The 5th
+  internal filter relay is gone (`migrations/036`, node.yaml, EdgeX lists).
+- Scene: `InternalFilter` (panelEquipment.jsx, after
+  images/internal-filter.jpg mirrored; the dosing pumps' rotor over its
+  head, green and spinning while running) in a block between the heater
+  and the O2 gauge (`LAYOUT.internalFilters`): one centered, two side by
+  side, 3-4 narrowed to the block. Elements `internalFilter1..4`
+  (liveModel from `metrics.internalFilters`); an absent one is NOT drawn
+  - the scene's one exception to the placeholders rule.
+- The light first in every list (`SERVICE_IDS`, `SERVICES`; Devices,
+  Messages, Parents' columns); Control: Maintenance, then Light.
+- Control cards: one layout - icon + status, name, a main block of one
+  height (a large OK / a smaller message; Maintenance - its note and the
+  period row), the divider on one line, the switches under it.
+- Sub-tabs: the core `src/components/SubTabs` (nexus-edge AGENTS.md; the
+  standard btn-group look) -
+  Settings (Parameters, Schedules, Messages), System (Safety, Parents,
+  Advanced), the light panel's tabs; line icons in subTabIcons.jsx and
+  aquarium-light-control/ui/tabIcons.jsx. DashboardModal hosts the slot -
+  the sub-tabs stay under the popup's tabs, only the content scrolls.
+- Settings -> Parameters order: Manual tests, Light, the supplies (one
+  card: fertilizer bottles, fresh-water filter, CO2 cylinder -
+  tabs/settings/supplies.jsx; the Supplies pane is gone), the measured
+  values. A supply's drawing is the scene's own without live values,
+  measured to the fields' block height (top of the title - bottom of the
+  last field); the lying cylinder fits the column width. Gauges 220 px.
+- The CO2 "Cylinder" value's scale is the equipment's (`ValueDef.scale`
+  in gauges.ts: `co2MinBar`..`co2FullBar` of Profile -> CO2) - a saved
+  min / max is ignored, Settings offers only its zones
+  (`scaleFixed` on the elements). The snapshot's `equipment` is merged
+  over `DEFAULT_EQUIPMENT`.
+- Icons: the maintenance wrench redrawn symmetric; the daily-light sun's
+  path sky blue (light / dark theme shades).
+
+## Processes: events and compact panels (2026-10-15)
+
+- The routine reports of control / CO2 / dosing (water changes, doses,
+  refills, calibrations done, replacements, maintenance ended) are events
+  (`apiClient.logEvents`, nexus-edge "Process events"): in the aquarium's
+  History -> Logs, not active in Processes. Active messages left: the
+  restart interruptions and the dosing drift notice (`check_warn_*`,
+  dosing.ts `notices`). `migrations/037` resolved the old active ones.
+- Processes panels show the live state only, the settings and the
+  maintenance stay in the Service popup: the light - its control frame
+  and the fast test (`AquariumLightControlProcessPanel`, ControlTab
+  `controls`: all / fastTest / none); dosing - the channels' table without
+  the calibration wizards (Service -> Calibration runs them); control,
+  CO2, water quality - read-only state as before.
+- `migrations/035` seeds 4 internal filter relays (migrate-extra re-applies
+  every file - 036 alone would delete a re-seeded 5th each time).
+
+## Processes panels' frame; the daily-light drawing (2026-10-15)
+
+- Every aquarium process panel sits in `PanelFrame` (aquarium/ui/fields:
+  `pt-1 pb-3 px-2`, the core panels' own padding - the Processes row's
+  cell has none), so the content keeps off the row's edges and the next
+  row.
+- The Service sub-tabs are regular-size buttons (`SubTabs size="md"`).
+- Settings -> Parameters -> Light: `DailyLightDrawing` (serviceIcons.jsx,
+  after images/sun-icon.avif redrawn as vector) - a sun with pointed rays
+  and, in place of the original's warning badge, a simplified clock face
+  in sky blue (a shade per theme), cut out by a ring of the card's color;
+  as tall as the row's fields (`SupplyRow`, like the supplies).

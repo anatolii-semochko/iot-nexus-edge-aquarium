@@ -10,6 +10,8 @@
  * reminders and the probe-vs-test check are base-process services too.
  */
 
+import { duringMaintenance, inMaintenance, withLevels } from "./messages.ts";
+import { withControlDefaults } from "./controlConfig.ts";
 import { driveNodeSignaling, createTopologyCache, readValues, aquariumHoldMs, createMessageDebouncer } from "./context.ts";
 import { GAUGE_DEFS, gaugeSettings, zoneOf } from "./gauges.ts";
 import { withWqDefaults } from "./wqConfig.ts";
@@ -89,10 +91,15 @@ export function registerAquariumWaterQuality(register: any, ctx: any): void {
     );
 
     // what is raised (and shown on LEDs) - after its hold time (createMessageDebouncer)
-    const shownErrors = debounce(process.id, "error", errors, now, aquariumHoldMs);
-    const shownWarnings = debounce(process.id, "warning", warnings, now, aquariumHoldMs);
+    // levels from Service -> Settings -> Messages (null - not raised)
+    const aquarium = withControlDefaults(topology.controlProcess?.config ?? {});
+    const signaling = aquarium.signaling;
+    // a maintenance period: only the critical messages
+    const muted = inMaintenance(aquarium.maintenance, now);
+    const shownErrors = debounce(process.id, "error", withLevels("aquarium-water-quality", "error", muted ? duringMaintenance("aquarium-water-quality", errors) : errors, signaling.levels), now, aquariumHoldMs);
+    const shownWarnings = debounce(process.id, "warning", withLevels("aquarium-water-quality", "warning", muted ? duringMaintenance("aquarium-water-quality", warnings) : warnings, signaling.levels), now, aquariumHoldMs);
     const worst = shownErrors.length > 0 ? "error" : shownWarnings.length > 0 ? "warning" : ledState;
-    await driveNodeSignaling(ctx, process.id, process.config, node, worst, leds);
+    await driveNodeSignaling(ctx, process.id, process.config, node, worst, leds, signaling.quietHours);
     await apiClient.setMetrics(process.id, {
       ...values,
       tds: values.ec != null ? Math.round(values.ec * cfg.tdsFactor) : null,

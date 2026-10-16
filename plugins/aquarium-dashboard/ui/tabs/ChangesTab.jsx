@@ -1,0 +1,88 @@
+import React, { useEffect, useState } from 'react'
+import { CAlert, CButton, CSpinner, CTable, CTableBody, CTableDataCell, CTableHead, CTableHeaderCell, CTableRow } from '@coreui/react'
+import { api } from 'src/api/client'
+import { formatSmartDateTime } from 'src/utils/format'
+import AuthorAvatar from '../../../aquarium/ui/AuthorAvatar'
+
+// History -> Changes (AGENTS_TO_DO.md 2026-10-13): who changed which
+// setting of this aquarium and when - the core command log's config
+// changes (`/logs/commands`, action "config") of the aquarium's own
+// processes (`processIds`). A one-shot command (`actionRequest` - a
+// calibration started, a cartridge replaced) shows as that action.
+// Server-side pages.
+
+const PAGE_SIZE = 25
+
+// The command's changed sections (or the action it carried).
+const whatOf = (value) => {
+  if (!value || typeof value !== 'object') return ''
+  const { actionRequest, ...sections } = value
+  const parts = Object.keys(sections)
+  if (actionRequest?.action) parts.unshift(`action: ${actionRequest.action}`)
+  return parts.join(', ')
+}
+
+const ChangesTab = ({ live }) => {
+  const [page, setPage] = useState(1)
+  const [data, setData] = useState(null)
+  const [error, setError] = useState(null)
+  const processIds = live.processes.map((p) => p.id)
+  const key = processIds.join(',')
+  useEffect(() => {
+    let cancelled = false
+    api
+      .listCommandLogs({ processIds: key.split(',').map(Number), action: 'config', page, pageSize: PAGE_SIZE })
+      .then((d) => !cancelled && setData(d))
+      .catch((err) => !cancelled && setError(err.message))
+    return () => {
+      cancelled = true
+    }
+  }, [key, page])
+
+  if (error) return <CAlert color="danger">{error}</CAlert>
+  if (!data) return <CSpinner size="sm" />
+  const pages = Math.max(1, Math.ceil(data.total / PAGE_SIZE))
+  return (
+    <div className="d-flex flex-column gap-2">
+      <CTable small hover responsive className="align-middle mb-0">
+        <CTableHead>
+          <CTableRow>
+            <CTableHeaderCell>When</CTableHeaderCell>
+            <CTableHeaderCell>Who</CTableHeaderCell>
+            <CTableHeaderCell>Process</CTableHeaderCell>
+            <CTableHeaderCell>What</CTableHeaderCell>
+          </CTableRow>
+        </CTableHead>
+        <CTableBody>
+          {data.items.map((row) => (
+            <CTableRow key={row.id} title={JSON.stringify(row.value)}>
+              <CTableDataCell className="small text-nowrap">{formatSmartDateTime(row.created_at)}</CTableDataCell>
+              <CTableDataCell>
+                <span className="d-inline-flex align-items-center gap-2 small">
+                  <AuthorAvatar user={row.actor_user ? { roles: [], ...row.actor_user } : null} emptyTitle={row.source} />
+                  {row.actor_user?.display_name ?? row.actor_user?.username ?? row.source}
+                </span>
+              </CTableDataCell>
+              <CTableDataCell className="small">{row.process_name}</CTableDataCell>
+              <CTableDataCell className="small text-break">{whatOf(row.value)}</CTableDataCell>
+            </CTableRow>
+          ))}
+        </CTableBody>
+      </CTable>
+      {data.items.length === 0 && <div className="small text-body-secondary">No changes yet.</div>}
+      <div className="d-flex align-items-center justify-content-end gap-2">
+        <span className="small text-body-secondary">
+          Page {page} of {pages} ({data.total})
+        </span>
+        <CButton size="sm" color="secondary" variant="outline" disabled={page <= 1} onClick={() => setPage(page - 1)}>
+          Newer
+        </CButton>
+        <CButton size="sm" color="secondary" variant="outline" disabled={page >= pages} onClick={() => setPage(page + 1)}>
+          Older
+        </CButton>
+      </div>
+    </div>
+  )
+}
+
+export default ChangesTab

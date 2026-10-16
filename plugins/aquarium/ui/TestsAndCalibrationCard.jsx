@@ -19,6 +19,7 @@ import { request } from 'src/api/client'
 import { formatSmartDateTime } from 'src/utils/format'
 import AuthorAvatar, { authorOf } from './AuthorAvatar'
 import ProbeCalibrationWizard, { PROCEDURES } from './ProbeCalibrationWizard'
+import { formatNumber } from './fields'
 
 /**
  * Aquarium-wide manual tests and probe calibrations (AGENTS_TO_DO.md
@@ -49,7 +50,8 @@ const PROBE_LABELS = { ph: 'pH', ec: 'EC', no3: 'NO3', nh4: 'NH4', do: 'DO' }
 
 // Manual drop tests: add a result, what is due, the latest records.
 // `rows` - how many of the latest records to list (all 20 by default).
-export const ManualTests = ({ aquariumNodeId, services, rows }) => {
+// `readOnly` - the records only (History): no entry, no delete.
+export const ManualTests = ({ aquariumNodeId, services, rows, readOnly = false }) => {
   const [parameter, setParameter] = useState('KH')
   const [value, setValue] = useState('')
   const [history, setHistory] = useState([])
@@ -89,20 +91,29 @@ export const ManualTests = ({ aquariumNodeId, services, rows }) => {
   return (
     <div>
       {error && <CAlert color="danger">{error}</CAlert>}
-      <CInputGroup size="sm" className="mb-2">
-        <CFormSelect value={parameter} onChange={(e) => setParameter(e.target.value)} style={{ maxWidth: '7rem' }}>
-          {TEST_PARAMETERS.map(([p]) => (
-            <option key={p} value={p}>
-              {p}
-              {due.has(p) ? ' (due)' : ''}
-            </option>
-          ))}
-        </CFormSelect>
-        <CFormInput type="number" step="any" min={0} value={value} placeholder={UNIT[parameter]} onChange={(e) => setValue(e.target.value)} />
-        <CButton color="primary" disabled={busy || value === ''} onClick={addTest}>
-          Add test
-        </CButton>
-      </CInputGroup>
+      {!readOnly && (
+        <CInputGroup size="sm" className="mb-2">
+          <CFormSelect value={parameter} onChange={(e) => setParameter(e.target.value)} style={{ maxWidth: '7rem' }}>
+            {TEST_PARAMETERS.map(([p]) => (
+              <option key={p} value={p}>
+                {p}
+                {due.has(p) ? ' (due)' : ''}
+              </option>
+            ))}
+          </CFormSelect>
+          <CFormInput
+            type="number"
+            step="any"
+            min={0}
+            value={value}
+            placeholder={UNIT[parameter]}
+            onChange={(e) => setValue(e.target.value)}
+          />
+          <CButton color="primary" disabled={busy || value === ''} onClick={addTest}>
+            Add test
+          </CButton>
+        </CInputGroup>
+      )}
       <div className="small mb-1">
         {TEST_PARAMETERS.map(([p]) => (
           <CBadge key={p} color={due.has(p) ? 'warning' : 'success'} className="me-1">
@@ -120,7 +131,7 @@ export const ManualTests = ({ aquariumNodeId, services, rows }) => {
             <CTableHeaderCell>When</CTableHeaderCell>
             <CTableHeaderCell>Test</CTableHeaderCell>
             <CTableHeaderCell className="text-end">Value</CTableHeaderCell>
-            <CTableHeaderCell />
+            {!readOnly && <CTableHeaderCell />}
           </CTableRow>
         </CTableHead>
         <CTableBody>
@@ -134,11 +145,13 @@ export const ManualTests = ({ aquariumNodeId, services, rows }) => {
               <CTableDataCell className="text-end">
                 {t.value} <span className="text-body-secondary small">{UNIT[t.parameter]}</span>
               </CTableDataCell>
-              <CTableDataCell className="text-end">
-                <CButton size="sm" color="link" className="p-0" disabled={busy} onClick={() => remove(t.id)}>
-                  delete
-                </CButton>
-              </CTableDataCell>
+              {!readOnly && (
+                <CTableDataCell className="text-end">
+                  <CButton size="sm" color="link" className="p-0" disabled={busy} onClick={() => remove(t.id)}>
+                    delete
+                  </CButton>
+                </CTableDataCell>
+              )}
             </CTableRow>
           ))}
         </CTableBody>
@@ -150,7 +163,7 @@ export const ManualTests = ({ aquariumNodeId, services, rows }) => {
 // What each calibration is and how it goes - the Calibration table's
 // description column (the wizard, ProbeCalibrationWizard, walks through
 // the same steps).
-const CALIBRATION_INFO = {
+export const CALIBRATION_INFO = {
   ph: 'Glass pH electrode. Two points: rinse with distilled water, pH 7.00 buffer (sets the offset), rinse, pH 4.01 buffer (sets the slope), waiting for a stable reading in each. CO2 stays closed meanwhile - the pH loop has no reading.',
   ec: 'Conductivity cell. One point: rinse, 1413 µS/cm standard solution at about 25 °C, wait for a stable reading - sets the cell constant. Keep the cell free of air bubbles.',
   no3: 'Nitrate ion-selective electrode. Two points: 10 mg/L then 100 mg/L standard, rinsing between them and waiting for a stable reading - offset and slope. Condition the probe in the low standard first.',
@@ -160,16 +173,15 @@ const CALIBRATION_INFO = {
 
 // Probe status for the table: what the base process reports.
 const STATUS = {
-  absent: { label: 'Not installed', color: 'light', text: 'secondary' },
   never: { label: 'Never calibrated', color: 'danger' },
   due: { label: 'Due', color: 'warning' },
   ok: { label: 'Calibrated', color: 'success' },
 }
 
-// Every calibratable probe: who calibrated it last, what the calibration
-// is and how it goes, when, its status, and the wizard. Probes not
-// installed in this aquarium are listed greyed out (the module or device
-// they need is missing).
+// The probes this aquarium has (`services.probes` - the base process's
+// topology, switched-off devices left out): who calibrated each last,
+// what the calibration is and how it goes, when, its status, and the
+// wizard. No probe - nothing to show (the dashboard then hides the tab).
 export const ProbeCalibration = ({ aquariumNodeId, services, onSaved }) => {
   const [wizard, setWizard] = useState(null) // probe being calibrated
   const [latest, setLatest] = useState([])
@@ -182,8 +194,9 @@ export const ProbeCalibration = ({ aquariumNodeId, services, onSaved }) => {
   }, [aquariumNodeId, reload])
   const installed = new Set(services?.probes ?? [])
   const calDue = new Set(services?.calibrationDue ?? [])
-  const statusOf = (probe, last) =>
-    !installed.has(probe) ? STATUS.absent : !last ? STATUS.never : calDue.has(PROBE_LABELS[probe]) ? STATUS.due : STATUS.ok
+  const statusOf = (probe, last) => (!last ? STATUS.never : calDue.has(PROBE_LABELS[probe]) ? STATUS.due : STATUS.ok)
+  const probes = Object.keys(PROCEDURES).filter((probe) => installed.has(probe))
+  if (probes.length === 0) return null
   return (
     <div>
       {error && <CAlert color="danger">{error}</CAlert>}
@@ -201,28 +214,24 @@ export const ProbeCalibration = ({ aquariumNodeId, services, onSaved }) => {
           </CTableRow>
         </CTableHead>
         <CTableBody>
-          {Object.keys(PROCEDURES).map((probe) => {
+          {probes.map((probe) => {
             const last = latest.find((c) => c.probe === probe)
             const status = statusOf(probe, last)
-            const absent = status === STATUS.absent
             return (
-              <CTableRow key={probe} className={absent ? 'text-body-secondary' : undefined}>
+              <CTableRow key={probe}>
                 <CTableDataCell>{last ? <AuthorAvatar user={authorOf(last)} /> : null}</CTableDataCell>
                 <CTableDataCell className="fw-semibold">{PROCEDURES[probe].label}</CTableDataCell>
                 <CTableDataCell className="small">{CALIBRATION_INFO[probe]}</CTableDataCell>
                 <CTableDataCell className="small text-nowrap">{last ? formatSmartDateTime(last.calibrated_at) : 'Never'}</CTableDataCell>
                 <CTableDataCell>
-                  <CBadge color={status.color} textColor={status.text}>
-                    {status.label}
-                  </CBadge>
+                  <CBadge color={status.color}>{status.label}</CBadge>
                 </CTableDataCell>
                 <CTableDataCell className="text-end">
                   <CButton
                     size="sm"
                     color="primary"
                     variant="outline"
-                    disabled={absent}
-                    title={absent ? 'This probe is not installed in the aquarium' : `Calibrate the ${PROCEDURES[probe].label} probe step by step`}
+                    title={`Calibrate the ${PROCEDURES[probe].label} probe step by step`}
                     onClick={() => setWizard(probe)}
                   >
                     Calibrate
@@ -245,6 +254,57 @@ export const ProbeCalibration = ({ aquariumNodeId, services, onSaved }) => {
         />
       )}
     </div>
+  )
+}
+
+// Every probe calibration, newest first (History -> Calibration): who,
+// when, which probe, the points and the resulting correction. Records only
+// - calibrating is Service -> Calibration (or a MAINTENANCE label).
+export const CalibrationHistory = ({ aquariumNodeId }) => {
+  const [rows, setRows] = useState(null)
+  const [error, setError] = useState(null)
+  useEffect(() => {
+    request(`/aquarium-calibrations?aquariumNodeId=${aquariumNodeId}&limit=200`)
+      .then(setRows)
+      .catch((err) => setError(err.message))
+  }, [aquariumNodeId])
+  if (error) return <CAlert color="danger">{error}</CAlert>
+  if (!rows) return null
+  if (rows.length === 0) return <div className="small text-body-secondary">No calibrations yet.</div>
+  const pointsOf = (data) =>
+    (data?.points ?? []).map((p) => `${formatNumber(Number(p.reading), 2)} -> ${formatNumber(Number(p.reference), 2)}`).join(', ')
+  const fitOf = (data) =>
+    [
+      data?.slope != null && `slope ${formatNumber(Number(data.slope), 3)}`,
+      data?.offset != null && `offset ${formatNumber(Number(data.offset), 3)}`,
+    ]
+      .filter(Boolean)
+      .join(', ')
+  return (
+    <CTable small className="align-middle mb-0">
+      <CTableHead>
+        <CTableRow>
+          <CTableHeaderCell style={{ width: '3rem' }}>By</CTableHeaderCell>
+          <CTableHeaderCell>When</CTableHeaderCell>
+          <CTableHeaderCell>Probe</CTableHeaderCell>
+          <CTableHeaderCell>Points (reading {'->'} reference)</CTableHeaderCell>
+          <CTableHeaderCell>Correction</CTableHeaderCell>
+        </CTableRow>
+      </CTableHead>
+      <CTableBody>
+        {rows.map((c) => (
+          <CTableRow key={c.id}>
+            <CTableDataCell>
+              <AuthorAvatar user={authorOf(c)} />
+            </CTableDataCell>
+            <CTableDataCell className="small text-nowrap">{formatSmartDateTime(c.calibrated_at)}</CTableDataCell>
+            <CTableDataCell className="fw-semibold">{PROCEDURES[c.probe]?.label ?? c.probe}</CTableDataCell>
+            <CTableDataCell className="small">{pointsOf(c.data)}</CTableDataCell>
+            <CTableDataCell className="small">{fitOf(c.data)}</CTableDataCell>
+          </CTableRow>
+        ))}
+      </CTableBody>
+    </CTable>
   )
 }
 

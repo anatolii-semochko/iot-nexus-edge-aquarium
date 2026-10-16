@@ -41,7 +41,8 @@ export const useAquariumLive = (selectedId) => {
     const aquariums = (nodes ?? []).filter((n) => n.type === 'aquarium-control').sort((a, b) => a.id - b.id)
     const aquarium = aquariums.find((a) => a.id === selectedId) ?? aquariums[0] ?? null
     if (!aquarium) return { loading: nodes === null, error, aquariums, aquarium: null, refresh: () => setReload((r) => r + 1) }
-    const withLive = processes.map((p) => ({ ...p, metrics: live[p.id]?.metrics ?? p.metrics }))
+    // active warnings / errors ({type, code, text}) - from the live push only
+    const withLive = processes.map((p) => ({ ...p, metrics: live[p.id]?.metrics ?? p.metrics, messages: live[p.id]?.messages ?? [] }))
     const members = (nodes ?? []).filter((n) => n.id === aquarium.id || n.parent_id === aquarium.id)
     const memberIds = new Set(members.map((n) => n.id))
     const byKind = (kind) => withLive.find((p) => p.kind === kind && memberIds.has(p.node_id)) ?? null

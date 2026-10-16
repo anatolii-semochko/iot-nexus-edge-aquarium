@@ -1,24 +1,28 @@
 import React, { useEffect, useState } from 'react'
 import { CAlert, CCard, CCardBody, CFormSwitch, CSpinner } from '@coreui/react'
 import { api, request } from 'src/api/client'
+import { filtersOf, internalFiltersOf, optionalFiltersOf, optionalPackName } from '../../../aquarium/controlConfig.ts'
 import { DEVICE_ICONS } from '../deviceIcons'
+import GroupTitle from '../GroupTitle'
 import { STATE_COLORS } from '../panelTheme'
 
-// Config -> Devices (AGENTS_TO_DO.md 2026-10-11): every device an
-// aquarium can have, as cards that wrap into rows with the width. A
+// Service -> Devices (AGENTS_TO_DO.md 2026-10-11): the devices of the
+// aquarium's modules, as cards that wrap into rows with the width. A
 // device registered by one of the aquarium's nodes can be switched off
 // and on: switched off, its roles (unique per aquarium) go into the
 // control process's `disabledRoles` and every aquarium process treats it
 // as not installed (plugins/aquarium/context.ts) - within the topology
 // cache's 30 s; the scene draws it as not installed and drops its
-// readings at once (gauges.ts `valueInstalled`, liveModel.js). A device whose module (node) isn't attached shows greyed out,
-// like the scene's placeholders.
+// readings at once (gauges.ts `valueInstalled`, liveModel.js). Only the
+// modules (nodes) attached to this aquarium are listed; a device its
+// module's node doesn't have shows greyed out, like the scene's
+// placeholders.
 //
 // Each card is one piece of equipment - its device roles as the node
 // types declare them (plugins/nodes/*/node.yaml `devices`; a pump and
 // its current sensor are one card). Two cards aren't node devices: the
-// extra filter (the control settings' `optionalFilter` - named per
-// aquarium, e.g. "Sand Filter") and the main light (an attached,
+// optional filters - one pack, one card (the control settings'
+// `optionalFilter`, named by its filters, e.g. "Sand Filter") and the main light (an attached,
 // autonomous Light Control node, managed on its own page).
 
 const CONTROL = 'aquarium-control'
@@ -47,6 +51,8 @@ const NODE_DEVICES = [
   ['level', CONTROL, ['level-high', 'level-low'], 'Water level switches', 'level'],
   ['refill', CONTROL, ['fresh-water-valve', 'fresh-water-counter'], 'Fresh water refill', 'tap'],
   ['supply', CONTROL, ['fresh-water-pressure'], 'Supply pressure sensor', 'gauge'],
+  // the internal filters' pumps - the k-th internal filter row (Profile) on its relay
+  ...[1, 2, 3, 4, 5].map((n) => [`internalFilter${n}`, CONTROL, [`internal-filter-${n}`], `Internal filter ${n}`, 'filter']),
   ['ph', CO2, ['ph', 'ph-temperature'], 'pH probe', 'ph'],
   ['cylinder', CO2, ['cylinder-pressure'], 'CO2 cylinder pressure', 'cylinder'],
   ['bubbles', CO2, ['bubble-counter'], 'Bubble counter', 'bubbles'],
@@ -71,7 +77,7 @@ const DeviceCard = ({ icon, name, module, status, note, switchable, on, busy, on
   const Icon = DEVICE_ICONS[icon]
   const s = STATUS[status]
   return (
-    <CCard className="border-0 shadow-sm h-100" title={`${name} - ${s.label}${note ? ` (${note})` : ''}`}>
+    <CCard className="shadow-sm h-100" title={`${name} - ${s.label}${note ? ` (${note})` : ''}`}>
       <CCardBody className="d-flex flex-column align-items-center text-center gap-2 p-3">
         <div style={{ width: '3.5rem', height: '3.5rem', color: s.color }}>
           <Icon />
@@ -92,7 +98,7 @@ const DeviceCard = ({ icon, name, module, status, note, switchable, on, busy, on
 // A module's group under its heading.
 const Section = ({ title, children }) => (
   <div className="mb-4">
-    <h3 className="text-body-secondary text-uppercase fw-semibold mb-2">{title}</h3>
+    <GroupTitle className="mb-3">{title}</GroupTitle>
     <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(10.5rem, 1fr))', gap: '0.75rem' }}>{children}</div>
   </div>
 )
@@ -121,6 +127,10 @@ const DevicesTab = ({ live }) => {
   const config = control?.config ?? {}
   const disabled = new Set(config.disabledRoles ?? [])
   const dosingNames = live.dosing?.config?.channels ?? []
+  // the internal filter rows - a card only for an existing row, named by it
+  const internalRows = internalFiltersOf(filtersOf(config))
+  const internalIndex = (entry) => (entry.key.startsWith('internalFilter') ? Number(entry.key.slice('internalFilter'.length)) - 1 : null)
+  const shownEntry = (entry) => internalIndex(entry) === null || internalIndex(entry) < internalRows.length
 
   const saveConfig = async (changes) => {
     setBusy(true)
@@ -140,8 +150,10 @@ const DevicesTab = ({ live }) => {
     const roles = node ? (node.devices ?? []).map((d) => d.capabilities?.role).filter((r) => entry.roles.includes(r)) : []
     const installed = roles.length > 0
     const on = installed && !roles.some((r) => disabled.has(r))
-    const channel = entry.key.startsWith('dosingPump') || entry.key.startsWith('bottle') ? dosingNames[Number(entry.key.slice(-1)) - 1]?.name : null
-    const name = channel ? `${entry.name} (${channel})` : entry.name
+    const channel =
+      entry.key.startsWith('dosingPump') || entry.key.startsWith('bottle') ? dosingNames[Number(entry.key.slice(-1)) - 1]?.name : null
+    const k = internalIndex(entry)
+    const name = channel ? `${entry.name} (${channel})` : k !== null ? internalRows[k].name || entry.name : entry.name
     const toggle = () => {
       const next = new Set(disabled)
       roles.forEach((r) => (on ? next.add(r) : next.delete(r)))
@@ -154,7 +166,7 @@ const DevicesTab = ({ live }) => {
         name={name}
         module={entry.module}
         status={!installed ? 'absent' : on ? 'active' : 'off'}
-        note={!installed ? (node ? 'Not on its node' : `Needs ${MODULE_NAMES[entry.module]}`) : null}
+        note={!installed ? 'Not installed' : null}
         switchable={installed && Boolean(control)}
         on={on}
         busy={busy}
@@ -168,48 +180,48 @@ const DevicesTab = ({ live }) => {
     )
   }
 
-  const filterCfg = config.optionalFilter ?? { present: true, name: '', inLine: false }
-  const filterName = filterCfg.name || 'Optional filter'
+  // the optional filters - their rows in Service -> Profile -> Filters, the pack's on/off here
+  const optional = optionalFiltersOf(filtersOf(config)).length > 0
+  const filterCfg = { present: true, inLine: false, ...(config.optionalFilter ?? {}) }
+  const filterName = optionalPackName(filtersOf(config))
   const lightNode = nodes.find((n) => n.type === LIGHT)
 
   return (
     <div>
       <div className="small text-body-secondary mb-3">
-        The equipment of this aquarium. Switch a device off while it is being serviced or is out of order - the aquarium stops using
-        it and shows it greyed out. Greyed-out cards without a switch are equipment this aquarium doesn&apos;t have yet.
+        The equipment of this aquarium. Switch a device off while it is being serviced or is out of order - the aquarium stops using it and
+        shows it greyed out.
       </div>
-      {[CONTROL, CO2, WQ, DOSING].map((module) => (
-        <Section key={module} title={MODULE_NAMES[module]}>
-          {NODE_DEVICES.filter((d) => d.module === module).map(cardOf)}
-          {module === CONTROL && (
-            <DeviceCard
-              icon="filter"
-              name={filterName}
-              module={CONTROL}
-              status={filterCfg.present ? 'active' : 'off'}
-              switchable={Boolean(control)}
-              on={filterCfg.present}
-              busy={busy}
-              onToggle={() => saveConfig({ optionalFilter: { ...filterCfg, present: !filterCfg.present } })}
-              switchTitle={
-                filterCfg.present
-                  ? `${filterName} - mark as not installed (the flow loop and the model leave it out)`
-                  : `${filterName} - mark as installed`
-              }
-            />
-          )}
-        </Section>
-      ))}
-      <Section title={MODULE_NAMES[LIGHT]}>
-        <DeviceCard
-          icon="light"
-          name="Main light"
-          module={LIGHT}
-          status={lightNode ? 'active' : 'absent'}
-          note={lightNode ? 'Managed on its own page' : 'Not attached'}
-          switchable={false}
-        />
-      </Section>
+      {/* only the modules this aquarium has (the base is always there) */}
+      {[CONTROL, CO2, WQ, DOSING]
+        .filter((module) => nodes.some((n) => n.type === module))
+        .map((module) => (
+          <Section key={module} title={MODULE_NAMES[module]}>
+            {/* the main light - the first card of the aquarium's own group
+                (AGENTS_TO_DO.md 2026-10-15: no one-card group of its own) */}
+            {module === CONTROL && lightNode && (
+              <DeviceCard icon="light" name="Main light" module={LIGHT} status="active" note="Managed on its own page" switchable={false} />
+            )}
+            {NODE_DEVICES.filter((d) => d.module === module && shownEntry(d)).map(cardOf)}
+            {module === CONTROL && optional && (
+              <DeviceCard
+                icon="filter"
+                name={filterName}
+                module={CONTROL}
+                status={filterCfg.present ? 'active' : 'off'}
+                switchable={Boolean(control)}
+                on={filterCfg.present}
+                busy={busy}
+                onToggle={() => saveConfig({ optionalFilter: { ...filterCfg, present: !filterCfg.present } })}
+                switchTitle={
+                  filterCfg.present
+                    ? `${filterName} - mark as not installed (the flow loop and the model leave it out)`
+                    : `${filterName} - mark as installed`
+                }
+              />
+            )}
+          </Section>
+        ))}
     </div>
   )
 }

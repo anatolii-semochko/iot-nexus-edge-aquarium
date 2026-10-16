@@ -17,14 +17,16 @@ export const DEFAULT_DOSING_CONFIG = {
     { name: "Fe", dailyMl: 3, enabled: true },
     { name: "Micro", dailyMl: 5, enabled: true },
   ],
-  timing: { mode: "schedule", time: "09:00", beforeLightMin: 30 },
+  // catchUpMin - a dose missed (the system was down) is caught up within this, else skipped
+  timing: { mode: "schedule", time: "09:00", beforeLightMin: 30, catchUpMin: 120 },
   pauseSeconds: 60,
   // daily check (once a day, before the day's dose): the bottle's level
   // drop since the last refill vs. what was dispensed - warning once /
   // error every day (Q5). Not before `minDispensedMl` (the level sensor's
   // few-ml noise would dominate small volumes).
   check: { warnPercent: 5, errorPercent: 10, minDispensedMl: 100 },
-  reserve: { warnPercent: 15 },
+  // what is left in a bottle: a warning (refill) / an error (empty soon)
+  reserve: { warnPercent: 15, errorPercent: 5 },
   // pump supply current while dosing (Q22) - outside = dry run / jammed
   current: { minMa: 140, maxMa: 240 },
   levelCalibration: { portionMl: 50 },

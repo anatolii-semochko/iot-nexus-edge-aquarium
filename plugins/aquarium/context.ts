@@ -6,7 +6,7 @@
  * - its modules = nodes whose parent_id is that node;
  * - each device = `capabilities.role` within its node (roles are unique
  *   per aquarium) - except the roles switched off in the control
- *   process's `disabledRoles` (the dashboard's Config -> Devices,
+ *   process's `disabledRoles` (the dashboard's Service -> Devices,
  *   2026-10-11): absent for every process;
  * - the light = an attached aquarium-light-control node; its channel
  *   devices come from its own process's `mainChannels` config.
@@ -15,7 +15,8 @@
  * TOPOLOGY_TTL_MS so a 1 Hz tick doesn't refetch nodes every second.
  */
 
-import { snapshotFrom } from "./gauges.ts";
+import { snapshotFrom, staleMsOfRole } from "./gauges.ts";
+import { audibleLevels, type QuietHours } from "./messages.ts";
 
 export interface TopologyDevice {
   id: number;
@@ -58,7 +59,7 @@ export function createTopologyCache(apiClient: any) {
   async function load(aquariumNodeId: number): Promise<Topology> {
     const [nodes, processes] = await Promise.all([apiClient.listNodes(), apiClient.listProcesses()]);
     const members = nodes.filter((n: any) => n.id === aquariumNodeId || n.parent_id === aquariumNodeId);
-    // Devices switched off on the dashboard (Config -> Devices): left out
+    // Devices switched off on the dashboard (Service -> Devices): left out
     // here, so every process treats them as not installed.
     const controlConfig = processes.find((p: any) => p.kind === NODE_TYPES.control && p.node_id === aquariumNodeId)?.config ?? {};
     const disabled = new Set<string>(controlConfig.disabledRoles ?? []);
@@ -218,8 +219,9 @@ export function installedRoles(topology: Topology): string[] {
  * to) - on top of its own process's state:
  * - status LEDs (led-ok/warning/alarm): the worst of the own state and
  *   the selected groups' state;
- * - buzzer (role `buzzer`): sounds for the selected groups by the core's
- *   alarm policy (Message Levels: mode, beeps, repeat); silent without
+ * - buzzer (role `buzzer`): sounds for the selected groups' active
+ *   levels by the core's alarm policy (Message Levels: mode, beeps,
+ *   repeat), less what the aquarium's quiet hours silence; silent without
  *   groups.
  * `alarm` = the core's alarm helpers handed to process plugins
  * (determineAlarmPlan, driveSoundOutput, silenceSoundOutput).
@@ -232,33 +234,28 @@ export async function driveNodeSignaling(
   node: TopologyNode | undefined,
   ownState: "ok" | "warning" | "error",
   ledMemory: Map<number, boolean>,
+  // the aquarium's quiet hours (control config `signaling.quietHours`)
+  quiet?: QuietHours,
 ): Promise<void> {
   if (!node) return;
   const { apiClient, determineAlarmPlan, driveSoundOutput, silenceSoundOutput } = ctx;
   const groupIds = Array.isArray(config?.messageGroupIds) ? config!.messageGroupIds : [];
-  let groupError = false;
-  let groupWarning = false;
-  if (groupIds.length > 0) {
-    const groups = await apiClient.getMessageGroupsActiveState();
-    for (const id of groupIds) {
-      const g = groups.find((x: { id: number }) => x.id === id);
-      if (g?.hasActiveError) groupError = true;
-      if (g?.hasActiveWarning) groupWarning = true;
-    }
-  }
+  const groups = groupIds.length > 0 ? await apiClient.getMessageGroupsActiveState() : [];
+  const groupError = groupIds.some((id) => groups.find((x: { id: number }) => x.id === id)?.hasActiveError);
+  const groupWarning = groupIds.some((id) => groups.find((x: { id: number }) => x.id === id)?.hasActiveWarning);
   const state = ownState === "error" || groupError ? "error" : ownState === "warning" || groupWarning ? "warning" : "ok";
+  // the LEDs show the state whatever the hour
   await driveStatusLeds(apiClient, node, state, ledMemory);
 
   const buzzer = node.devices.get("buzzer");
   if (!buzzer) return;
-  if (groupIds.length === 0 || (!groupError && !groupWarning)) {
+  const now = new Date();
+  const levels = audibleLevels(groups, groupIds, quiet, now.getHours() * 60 + now.getMinutes());
+  if (levels.error.length === 0 && levels.warning.length === 0) {
     silenceSoundOutput(processId, buzzer.id);
     return;
   }
-  const plan = determineAlarmPlan(
-    { error: groupError ? [1] : [], warning: groupWarning ? [1] : [] },
-    await apiClient.getMessageLevels(),
-  );
+  const plan = determineAlarmPlan(levels, await apiClient.getMessageLevels());
   await driveSoundOutput(processId, buzzer.id, plan);
 }
 
@@ -312,7 +309,12 @@ export function aquariumHoldMs(code: string): number {
  * against an older core without the batch route.
  */
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
-export async function readValues(apiClient: any, ids: (number | undefined)[]): Promise<Map<number, unknown>> {
+export async function readValues(
+  apiClient: any,
+  ids: (number | undefined)[],
+  // filled with each reading's time, ms (null - a commanded value / not known)
+  ages?: Map<number, number | null>,
+): Promise<Map<number, unknown>> {
   const unique = [...new Set(ids.filter((id): id is number => typeof id === "number"))];
   const out = new Map<number, unknown>();
   if (unique.length === 0) return out;
@@ -320,7 +322,10 @@ export async function readValues(apiClient: any, ids: (number | undefined)[]): P
     const { values } = await apiClient.getDeviceValues(unique);
     for (const id of unique) {
       const v = values?.[id];
-      if (v && v.source !== "error") out.set(id, v.value);
+      if (v && v.source !== "error") {
+        out.set(id, v.value);
+        ages?.set(id, typeof v.at === "number" ? v.at : null);
+      }
     }
     return out;
   }
@@ -334,4 +339,30 @@ export async function readValues(apiClient: any, ids: (number | undefined)[]): P
     }),
   );
   return out;
+}
+
+/**
+ * Readings older than their value's stale limit (Service -> Settings, a
+ * row's "stale after"; gauges.ts staleMsOfRole) count as a failed sensor:
+ * removed from `values` - the processes' fallbacks take over (heater off,
+ * aeration by schedule, CO2 by schedule ...). Returns the stale roles with
+ * their age, for a warning.
+ */
+export function dropStale(
+  values: Map<number, unknown>,
+  ages: Map<number, number | null>,
+  sensors: { role: string; id: number | undefined }[],
+  gaugeConfig: Record<string, any> | undefined,
+  now: number,
+): { role: string; minutes: number }[] {
+  const stale: { role: string; minutes: number }[] = [];
+  for (const { role, id } of sensors) {
+    if (id === undefined || !values.has(id)) continue;
+    const at = ages.get(id);
+    const limit = staleMsOfRole(gaugeConfig, role);
+    if (at == null || limit == null || now - at <= limit) continue;
+    values.delete(id);
+    stale.push({ role, minutes: Math.round((now - at) / 60_000) });
+  }
+  return stale;
 }

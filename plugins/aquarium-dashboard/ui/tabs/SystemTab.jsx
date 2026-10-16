@@ -1,0 +1,289 @@
+import React, { useEffect, useState } from 'react'
+import {
+  CAlert,
+  CButton,
+  CFormInput,
+  CFormSwitch,
+  CInputGroup,
+  CInputGroupText,
+  CTable,
+  CTableBody,
+  CTableDataCell,
+  CTableHead,
+  CTableHeaderCell,
+  CTableRow,
+} from '@coreui/react'
+import { api } from 'src/api/client'
+import { roleMissing } from '../../../aquarium/gauges.ts'
+import { DEFAULT_CO2_CONFIG, withCo2Defaults } from '../../../aquarium/co2Config.ts'
+import { DEFAULT_CONTROL_CONFIG, withControlDefaults } from '../../../aquarium/controlConfig.ts'
+import { DEFAULT_DOSING_CONFIG, withDosingDefaults } from '../../../aquarium/dosingConfig.ts'
+import { patchFor, readPath, SAFETY_ADVANCED, SAFETY_RULES } from '../../../aquarium/safety.ts'
+import SubTabs, { activeSubTab } from 'src/components/SubTabs'
+import { LockIcon } from '../serviceIcons'
+import { servicesView } from '../serviceModel'
+import { AdvancedTabIcon, ParentsTabIcon, SafetyTabIcon } from '../subTabIcons'
+import { Field, FormCard, numOrNull, SaveRow, Unit } from './formParts'
+import ParentsPane from './ParentsPane'
+import { useConfigEdits } from './useConfigEdits'
+
+// Service -> System (AGENTS_TO_DO.md 2026-10-12): the safety rules as a
+// matrix - rows: measured conditions (with their threshold), columns: the
+// aquarium's services, a cell: what the condition does to the service
+// (Stop / Force on / Error). Switchable cells and thresholds are the
+// processes' own settings (safety.ts binds each one), so this edits the
+// real behaviour; locked cells are built in. Sub-tabs (2026-10-14/15):
+// Safety - the matrix; Parents - which services each one needs (saved at
+// once, ParentsPane; was in Settings); Advanced - tuning values that were
+// constants. Only conditions measured by registered devices, only the
+// services the aquarium has. One Save for Safety and Advanced. The
+// rules' message levels - Settings -> Messages.
+
+const ACTION_LABELS = { stop: 'Stop', force: 'Force on', error: 'Error' }
+const ACTION_COLORS = { stop: 'var(--cui-danger)', force: 'var(--cui-success)', error: 'var(--cui-danger)' }
+
+const DEFAULTS = { control: DEFAULT_CONTROL_CONFIG, co2: DEFAULT_CO2_CONFIG, dosing: DEFAULT_DOSING_CONFIG }
+
+const configsOf = (live) => ({
+  control: withControlDefaults(live.control?.config ?? {}),
+  co2: withCo2Defaults(live.co2?.config ?? {}),
+  dosing: withDosingDefaults(live.dosing?.config ?? {}),
+})
+
+// A built-in cell: its action with a lock.
+const FixedCell = ({ action }) => (
+  <span
+    className="d-inline-flex align-items-center gap-1 small fw-semibold"
+    style={{ color: ACTION_COLORS[action] }}
+    title="Built in - always on"
+  >
+    <span style={{ width: '0.9rem', height: '0.9rem' }}>
+      <LockIcon />
+    </span>
+    {ACTION_LABELS[action]}
+  </span>
+)
+
+// A threshold field (module level - one declared inside the tab would
+// remount on every render and lose the focus while typing).
+const ThresholdInput = ({ value, onChange, unit, step, min, label, disabled }) => (
+  <CInputGroup size="sm" className="flex-nowrap" style={{ width: '11.5rem' }}>
+    {label && <CInputGroupText>{label}</CInputGroupText>}
+    <CFormInput
+      type="number"
+      step={step ?? 'any'}
+      min={min}
+      value={value ?? ''}
+      onChange={(e) => onChange(numOrNull(e.target.value))}
+      disabled={disabled}
+      aria-label={label}
+    />
+    <CInputGroupText>{unit}</CInputGroupText>
+  </CInputGroup>
+)
+
+// `live` - useAquariumLive's result (a real aquarium only).
+const SystemTab = ({ live }) => {
+  const [draft, setDraft] = useState(() => configsOf(live))
+  const [touched, setTouched] = useState({}) // owner -> Set of top-level sections
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState(null)
+  const [saved, setSaved] = useState(false)
+  const [tab, setTab] = useState('safety')
+  const edits = useConfigEdits(live)
+  // loaded once per aquarium - live reloads must not overwrite edits
+  // eslint-disable-next-line react-hooks/set-state-in-effect
+  useEffect(() => setDraft(configsOf(live)), [live.aquarium.id]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  if (!live.control) return <CAlert color="info">This aquarium has no control process.</CAlert>
+  const snap = live.snap
+  const registered = (role) => !roleMissing(snap, role) || (snap.disabledRoles ?? []).includes(role)
+  const processOf = { control: live.control, co2: live.co2, dosing: live.dosing }
+  // the services a safety rule acts on (not e.g. the light)
+  const services = servicesView(live).filter(
+    (s) => (s.installed || s.deviceOff) && SAFETY_RULES.some((r) => r.cells.some((c) => c.service === s.id)),
+  )
+  const rules = SAFETY_RULES.filter((r) => registered(r.role) && r.cells.some((c) => services.some((s) => s.id === c.service)))
+  const advanced = SAFETY_ADVANCED.filter(
+    (a) => (!a.role || registered(a.role)) && (!a.module || snap[a.module]) && processOf[a.bind.owner],
+  )
+
+  const set = (bind, value) => {
+    setSaved(false)
+    setDraft({ ...draft, [bind.owner]: { ...draft[bind.owner], ...patchFor(draft[bind.owner], bind.path, value) } })
+    setTouched({ ...touched, [bind.owner]: new Set([...(touched[bind.owner] ?? []), bind.path[0]]) })
+  }
+  // every rule and tuning value shown back to its default - saved with Save
+  const setDefaults = () => {
+    const binds = [...rules.flatMap((r) => [r.threshold?.bind, ...r.cells.map((c) => c.bind)]), ...advanced.map((a) => a.bind)].filter(
+      (b) => b && processOf[b.owner],
+    )
+    const next = { ...draft }
+    const sections = { ...touched }
+    binds.forEach((b) => {
+      next[b.owner] = { ...next[b.owner], ...patchFor(next[b.owner], b.path, readPath(DEFAULTS[b.owner], b.path)) }
+      sections[b.owner] = new Set([...(sections[b.owner] ?? []), b.path[0]])
+    })
+    setSaved(false)
+    setDraft(next)
+    setTouched(sections)
+  }
+  const value = (bind) => readPath(draft[bind.owner], bind.path)
+
+  const save = async () => {
+    setBusy(true)
+    setError(null)
+    try {
+      // every threshold / tuning value needs a number - the processes compare with it
+      const numbers = [...rules.map((r) => r.threshold?.bind), ...advanced.map((a) => a.bind)].filter(Boolean)
+      if (numbers.some((b) => processOf[b.owner] && !Number.isFinite(value(b))))
+        throw new Error('Every threshold and tuning value needs a number')
+      for (const [owner, sections] of Object.entries(touched)) {
+        await api.setProcessConfig(
+          processOf[owner].id,
+          Object.fromEntries([...sections].map((section) => [section, draft[owner][section]])),
+        )
+      }
+      setTouched({})
+      setSaved(true)
+      live.refresh()
+    } catch (err) {
+      setError(err.message)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const tabs = [
+    { key: 'safety', label: 'Safety', icon: <SafetyTabIcon /> },
+    { key: 'parents', label: 'Parents', icon: <ParentsTabIcon /> },
+    ...(advanced.length > 0 ? [{ key: 'advanced', label: 'Advanced', icon: <AdvancedTabIcon /> }] : []),
+  ]
+  const active = activeSubTab(tabs, tab)
+  // the parents' view shows its edits at once (before the reload)
+  const parentsLive = { ...live, control: { ...live.control, config: edits.config('control') } }
+
+  return (
+    <div className="d-flex flex-column gap-3">
+      <SubTabs tabs={tabs} tab={active} onChange={setTab} size="md" />
+      {error && <CAlert color="danger">{error}</CAlert>}
+      {edits.error && <CAlert color="danger">{edits.error}</CAlert>}
+      {active === 'parents' && <ParentsPane services={servicesView(parentsLive)} edits={edits} />}
+      {active === 'safety' && (
+        <FormCard
+          title="Safety rules"
+          note="What a measured condition does to each service, whatever its schedule or AUTO. Switch a rule off only for an equipment that doesn't need it (e.g. an immersion heater and no flow)."
+        >
+          <CTable responsive borderless className="align-middle mb-0">
+            <CTableHead>
+              <CTableRow>
+                <CTableHeaderCell className="small">Condition</CTableHeaderCell>
+                <CTableHeaderCell className="small" style={{ width: '12rem' }}>
+                  Threshold
+                </CTableHeaderCell>
+                {services.map((s) => (
+                  <CTableHeaderCell key={s.id} className="small text-center" style={{ width: '6.5rem' }}>
+                    {s.name}
+                  </CTableHeaderCell>
+                ))}
+              </CTableRow>
+            </CTableHead>
+            <CTableBody>
+              {rules.map((r) => (
+                <CTableRow key={r.id} className="border-top">
+                  <CTableDataCell title={r.hint}>
+                    <div className="fw-semibold">{r.name}</div>
+                    <div className="small text-body-secondary lh-sm">{r.hint}</div>
+                  </CTableDataCell>
+                  <CTableDataCell>
+                    {r.threshold ? (
+                      <ThresholdInput
+                        {...r.threshold}
+                        value={value(r.threshold.bind)}
+                        onChange={(n) => set(r.threshold.bind, n)}
+                        disabled={!processOf[r.threshold.bind.owner]}
+                      />
+                    ) : (
+                      <span className="small text-body-secondary">-</span>
+                    )}
+                  </CTableDataCell>
+                  {services.map((s) => {
+                    const cell = r.cells.find((c) => c.service === s.id)
+                    return (
+                      <CTableDataCell key={s.id} className="text-center">
+                        {!cell ? (
+                          <span className="text-body-tertiary">-</span>
+                        ) : cell.fixed ? (
+                          <FixedCell action={cell.action} />
+                        ) : (
+                          <div className="d-inline-flex align-items-center gap-1">
+                            <CFormSwitch
+                              checked={Boolean(value(cell.bind))}
+                              disabled={!processOf[cell.bind.owner]}
+                              onChange={(e) => set(cell.bind, e.target.checked)}
+                              title={`${r.name}: ${ACTION_LABELS[cell.action]} ${s.name}`}
+                              aria-label={`${r.name}: ${ACTION_LABELS[cell.action]} ${s.name}`}
+                            />
+                            <span
+                              className="small fw-semibold"
+                              style={{ color: value(cell.bind) ? ACTION_COLORS[cell.action] : 'var(--cui-secondary-color)' }}
+                            >
+                              {ACTION_LABELS[cell.action]}
+                            </span>
+                          </div>
+                        )}
+                      </CTableDataCell>
+                    )
+                  })}
+                </CTableRow>
+              ))}
+            </CTableBody>
+          </CTable>
+        </FormCard>
+      )}
+
+      {active === 'advanced' && (
+        <FormCard title="Advanced" note="Tuning values of the protections - change only when the defaults don't fit the equipment.">
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(22rem, 1fr))', gap: '1rem 1.5rem' }}>
+            {advanced.map((a) => (
+              <Field key={a.id} label={a.label} hint={a.hint}>
+                <Unit unit={a.unit}>
+                  <CFormInput
+                    type="number"
+                    step={a.step ?? 'any'}
+                    min={0}
+                    value={value(a.bind) ?? ''}
+                    onChange={(e) => set(a.bind, numOrNull(e.target.value))}
+                    aria-label={a.label}
+                  />
+                </Unit>
+              </Field>
+            ))}
+          </div>
+        </FormCard>
+      )}
+
+      {active !== 'parents' && (
+        <SaveRow
+          busy={busy}
+          onSave={save}
+          saved={saved}
+          title="Save the safety rules"
+          actions={
+            <CButton
+              color="secondary"
+              variant="outline"
+              disabled={busy}
+              onClick={setDefaults}
+              title="Every rule and value back to its default - then Save"
+            >
+              Set Default
+            </CButton>
+          }
+        />
+      )}
+    </div>
+  )
+}
+
+export default SystemTab

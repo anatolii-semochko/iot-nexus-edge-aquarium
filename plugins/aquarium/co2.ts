@@ -23,15 +23,20 @@
  * - the node's status LEDs show this process's worst state.
  */
 
-import { createLightPeriodCache, createTopologyCache, driveNodeSignaling, deviceByRole, NODE_TYPES, readValues, aquariumHoldMs, createMessageDebouncer } from "./context.ts";
+import { duringMaintenance, inMaintenance, withLevels } from "./messages.ts";
+import { createLightPeriodCache, createTopologyCache, driveNodeSignaling, deviceByRole, dropStale, NODE_TYPES, readValues, aquariumHoldMs, createMessageDebouncer } from "./context.ts";
 import { inWindows } from "./control.ts";
 import { DEFAULT_EQUIPMENT } from "./model.ts";
 import { phForCo2, withCo2Defaults } from "./co2Config.ts";
+import { withControlDefaults } from "./controlConfig.ts";
+import { valueLimits } from "./gauges.ts";
+import { gateOf, withServiceDefaults } from "./services.ts";
 
 const SAVE_INTERVAL_MS = 60_000;
 const BASELINE_MINUTES = 10;
+// a refill = the pressure up by `storage.refillBar` within this
+const REFILL_WINDOW_MS = 30 * 60_000;
 const HISTORY_DAYS = 60;
-const BASELINE_MAX_AGE_DAYS = 3;
 
 const baselineAgeDays = (date: string, today: string) => (Date.parse(today) - Date.parse(date)) / 86_400_000;
 
@@ -46,6 +51,11 @@ interface Co2State {
   valveClosedSince: number | null;
   leaseValue: number;
   leaseWrittenAt: number;
+  // the last refill (the pressure jumped up), its date (local) and the
+  // consumption before it - the days left until enough days after it
+  refillAt: number | null;
+  refillDate: string | null;
+  ratePerDay: number | null;
 }
 
 const freshState = (): Co2State => ({
@@ -57,6 +67,9 @@ const freshState = (): Co2State => ({
   valveClosedSince: null,
   leaseValue: 0,
   leaseWrittenAt: 0,
+  refillAt: null,
+  refillDate: null,
+  ratePerDay: null,
 });
 
 const localDate = (now: number) => {
@@ -80,6 +93,8 @@ export function registerAquariumCo2Control(register: any, ctx: any): void {
   const lightPeriod = createLightPeriodCache(apiClient);
   const entries = new Map<number, { state: Co2State; savedAt: number }>();
   const bubbleSamples = new Map<number, { t: number; count: number }[]>();
+  // the cylinder pressure of the last REFILL_WINDOW_MS, per process
+  const barTrail = new Map<number, { t: number; v: number }[]>();
   const leds = new Map<number, boolean>();
 
   register("aquarium-co2-control", async (process: any) => {
@@ -121,6 +136,7 @@ export function registerAquariumCo2Control(register: any, ctx: any): void {
     const eq = { ...DEFAULT_EQUIPMENT, ...(control.equipment ?? {}) };
     const errors: Msg[] = [];
     const warnings: Msg[] = [];
+    const messages: Msg[] = [];
 
     // every reading of this tick in ONE batch read
     const READS: [string, string][] = [
@@ -132,7 +148,12 @@ export function registerAquariumCo2Control(register: any, ctx: any): void {
       ["level-low", NODE_TYPES.control],
     ];
     const ids = READS.map(([role, type]) => deviceByRole(topology, role, type)?.id);
-    const values = await readValues(apiClient, ids);
+    const ages = new Map<number, number | null>();
+    const values = await readValues(apiClient, ids, ages);
+    // a reading older than its "stale after" (Settings) is a failed sensor
+    for (const { role, minutes } of dropStale(values, ages, READS.map(([role], i) => ({ role, id: ids[i] })), control.gauges, now)) {
+      warnings.push({ code: `stale_${role}`, level: 1, text: `${role}: no fresh reading for ${minutes} min - treated as failed` });
+    }
     const [phRaw, barRaw, countRaw, o2Raw, flowRaw, levelLowRaw] = ids.map((id) => (id === undefined ? undefined : values.get(id)));
     // a calibration wizard has the pH probe in a buffer: no reading, no control on it
     const calibratingPh = process.config?.calibratingProbe?.probe === "ph" && process.config.calibratingProbe.until > now;
@@ -210,7 +231,7 @@ export function registerAquariumCo2Control(register: any, ctx: any): void {
     }
     let target: { open: number; close: number } | null = null;
     if (mode === "ph") target = { open: cfg.ph.openAbove, close: cfg.ph.closeBelow };
-    else if (mode === "phDrop" && st.baseline && baselineAgeDays(st.baseline.date, today) <= BASELINE_MAX_AGE_DAYS) {
+    else if (mode === "phDrop" && st.baseline && baselineAgeDays(st.baseline.date, today) <= cfg.phDrop.baselineMaxAgeDays) {
       // today's baseline, or a recent one when today's was missed (e.g. the
       // system was down before the window opened)
       if (st.baseline.date !== today) {
@@ -243,7 +264,7 @@ export function registerAquariumCo2Control(register: any, ctx: any): void {
     const blocks: [boolean, Msg][] = [
       [ph !== null && ph < cfg.safety.phMin, { code: "ph_min", level: 1, text: `pH ${ph?.toFixed(2)} below the minimum ${cfg.safety.phMin} - CO2 closed` }],
       [o2 !== null && o2 < cfg.safety.o2Min, { code: "o2_min", level: 1, text: `O2 ${o2?.toFixed(0)} % below ${cfg.safety.o2Min} % - CO2 closed` }],
-      [cfg.safety.stopOnNoFlow && (flow === null || flow < 100), { code: "no_flow", level: 1, text: "No circulation flow - CO2 closed" }],
+      [cfg.safety.stopOnNoFlow && (flow === null || flow < withControlDefaults(control).safety.noFlowLph), { code: "no_flow", level: 1, text: "No circulation flow - CO2 closed" }],
       [cfg.safety.stopOnLowLevel && lowLevel, { code: "low_level", level: 1, text: "Low water level - CO2 closed" }],
     ];
     for (const [hit, msg] of blocks) {
@@ -253,14 +274,28 @@ export function registerAquariumCo2Control(register: any, ctx: any): void {
         (msg.code === "ph_min" || msg.code === "o2_min" ? errors : warnings).push(msg);
       }
     }
+    // the CO2 service (Service -> Control / Settings, services.ts): switched
+    // on, no ancestor off, its parents working - the filtration by the flow;
+    // the light switched off locks it, its "working" isn't judged here (the
+    // CO2 window already follows the light's day, starting before it)
+    const noFlowLph = withControlDefaults(control).safety.noFlowLph;
+    const gate = gateOf(withServiceDefaults(control.services, topology.lightProcess?.config), "co2", (p) =>
+      p === "filtration" ? (flow !== null ? flow >= noFlowLph : undefined) : undefined,
+    );
+    if (!gate.allowed && windowOpen) {
+      open = false;
+      reason = gate.reason ?? "service off";
+    }
     const storagePercent =
       bar !== null ? Math.max(0, Math.min(100, ((bar - eq.co2MinBar) / (eq.co2FullBar - eq.co2MinBar)) * 100)) : null;
+    // the warning / error - the Cylinder gauge's zones (Service -> Settings)
+    const storageLimits = valueLimits(control.gauges, "co2Days", "pressure");
     if (storagePercent !== null && storagePercent <= 0) {
       if (windowOpen) errors.push({ code: "storage_empty", level: 1, text: "CO2 storage empty" });
-    } else if (storagePercent !== null && storagePercent < cfg.storage.errorPercent) {
-      errors.push({ code: "storage_low", level: 1, text: `CO2 storage ${storagePercent.toFixed(1)} % - replace/refill` });
-    } else if (storagePercent !== null && storagePercent < cfg.storage.warnPercent) {
-      warnings.push({ code: "storage_low", level: 1, text: `CO2 storage ${storagePercent.toFixed(1)} %` });
+    } else if (bar !== null && storageLimits?.errLow != null && bar <= storageLimits.errLow) {
+      errors.push({ code: "storage_low", level: 1, text: `CO2 storage ${bar.toFixed(1)} bar - replace/refill` });
+    } else if (bar !== null && storageLimits?.warnLow != null && bar <= storageLimits.warnLow) {
+      warnings.push({ code: "storage_low", level: 1, text: `CO2 storage ${bar.toFixed(1)} bar` });
     }
     if (bar === null) errors.push({ code: "pressure_sensor", level: 1, text: "CO2 storage pressure sensor failed" });
 
@@ -289,10 +324,14 @@ export function registerAquariumCo2Control(register: any, ctx: any): void {
 
     // --- bubbles vs. the valve
     const b = cfg.bubbles;
+    // the band - the Bubbles gauge's zones (Service -> Settings)
+    const band = valueLimits(control.gauges, "co2Days", "bubbles");
+    const outside = (low: number | null | undefined, high: number | null | undefined) => (bpm as number) < (low ?? -Infinity) || (bpm as number) > (high ?? Infinity);
+    const range = (low: number | null | undefined, high: number | null | undefined) => `${low ?? "-"}-${high ?? "-"}`;
     if (bpm !== null) {
-      if (open && st.valveOpenSince !== null && now - st.valveOpenSince > b.settleSeconds * 1000) {
-        if (bpm < b.errMin || bpm > b.errMax) errors.push({ code: "bubbles", level: 1, text: `Bubbles ${bpm.toFixed(0)}/min outside ${b.errMin}-${b.errMax} - adjust the CO2 regulator` });
-        else if (bpm < b.warnMin || bpm > b.warnMax) warnings.push({ code: "bubbles", level: 1, text: `Bubbles ${bpm.toFixed(0)}/min outside ${b.warnMin}-${b.warnMax} - adjust the CO2 regulator` });
+      if (open && st.valveOpenSince !== null && now - st.valveOpenSince > b.settleSeconds * 1000 && band) {
+        if (outside(band.errLow, band.errHigh)) errors.push({ code: "bubbles", level: 1, text: `Bubbles ${bpm.toFixed(0)}/min outside ${range(band.errLow, band.errHigh)} - adjust the CO2 regulator` });
+        else if (outside(band.warnLow, band.warnHigh)) warnings.push({ code: "bubbles", level: 1, text: `Bubbles ${bpm.toFixed(0)}/min outside ${range(band.warnLow, band.warnHigh)} - adjust the CO2 regulator` });
       }
       // bubbles fade out slowly after closing (inertia): judge only after
       // twice the settle time, and allow a few stragglers
@@ -302,18 +341,42 @@ export function registerAquariumCo2Control(register: any, ctx: any): void {
     }
 
     // --- days left from the pressure trend
-    const trend = st.daily.filter((d) => d.bar !== null).slice(-(cfg.storage.trendDays + 1));
-    let daysLeft: number | null = null;
-    if (trend.length >= 2 && bar !== null) {
-      const perDay = ((trend[0].bar as number) - (trend[trend.length - 1].bar as number)) / (trend.length - 1);
-      if (perDay > 0.001) daysLeft = Math.max(0, Math.floor((bar - eq.co2MinBar) / perDay));
+    // a refill (partial or full): the pressure up by `storage.refillBar`
+    // within REFILL_WINDOW_MS - recorded, the trend starts again after it
+    if (bar !== null) {
+      const trail = (barTrail.get(process.id) ?? []).filter((p) => now - p.t <= REFILL_WINDOW_MS);
+      trail.push({ t: now, v: bar });
+      const lowest = Math.min(...trail.map((p) => p.v));
+      if (bar - lowest >= cfg.storage.refillBar) {
+        st.refillAt = now;
+        st.refillDate = today;
+        messages.push({ code: `refill_${now}`, level: 1, text: `CO2 refilled: ${lowest.toFixed(1)} -> ${bar.toFixed(1)} bar` });
+        barTrail.set(process.id, [{ t: now, v: bar }]);
+      } else {
+        barTrail.set(process.id, trail);
+      }
     }
+    // days left: the pressure's fall over the last `trendDays` days since
+    // the refill; right after a refill - the rate before it
+    const sinceRefill = st.daily.filter((d) => d.bar !== null && (st.refillDate === null || d.date > st.refillDate));
+    const trend = sinceRefill.slice(-(cfg.storage.trendDays + 1));
+    let daysLeft: number | null = null;
+    if (trend.length >= 2) {
+      const perDay = ((trend[0].bar as number) - (trend[trend.length - 1].bar as number)) / (trend.length - 1);
+      if (perDay > 0.001) st.ratePerDay = perDay;
+    }
+    if (bar !== null && st.ratePerDay !== null && st.ratePerDay > 0.001) daysLeft = Math.max(0, Math.floor((bar - eq.co2MinBar) / st.ratePerDay));
 
     // what is raised (and shown on LEDs) - after its hold time (createMessageDebouncer)
-    const shownErrors = debounce(process.id, "error", errors, now, aquariumHoldMs);
-    const shownWarnings = debounce(process.id, "warning", warnings, now, aquariumHoldMs);
+    // levels from Service -> Settings -> Messages (null - not raised)
+    const aquarium = withControlDefaults(control);
+    const signaling = aquarium.signaling;
+    // a maintenance period: only the critical messages
+    const muted = inMaintenance(aquarium.maintenance, now);
+    const shownErrors = debounce(process.id, "error", withLevels("aquarium-co2-control", "error", muted ? duringMaintenance("aquarium-co2-control", errors) : errors, signaling.levels), now, aquariumHoldMs);
+    const shownWarnings = debounce(process.id, "warning", withLevels("aquarium-co2-control", "warning", muted ? duringMaintenance("aquarium-co2-control", warnings) : warnings, signaling.levels), now, aquariumHoldMs);
     const worst = shownErrors.length > 0 ? "error" : shownWarnings.length > 0 ? "warning" : "ok";
-    await driveNodeSignaling(ctx, process.id, process.config, node, worst, leds);
+    await driveNodeSignaling(ctx, process.id, process.config, node, worst, leds, signaling.quietHours);
     await apiClient.setMetrics(process.id, {
       mode: cfg.mode,
       effectiveMode: mode,
@@ -333,14 +396,20 @@ export function registerAquariumCo2Control(register: any, ctx: any): void {
       storageBar: bar,
       storagePercent: storagePercent === null ? null : round(storagePercent, 1),
       daysLeft,
+      // the last refill (the pressure jumped up), ms
+      refillAt: st.refillAt,
       daily: st.daily.slice(-14),
     } as any);
     await apiClient.setCritical(process.id, shownErrors.length > 0);
     await apiClient.setWarning(process.id, shownWarnings.length > 0);
     await apiClient.syncMessages(process.id, "error", shownErrors);
     await apiClient.syncMessages(process.id, "warning", shownWarnings);
+    // the routine reports (doses, refills, calibrations done...) - events
+    // for the log only, not active messages: the process's row keeps to
+    // what needs attention (AGENTS_TO_DO.md 2026-10-15)
+    if (messages.length > 0) await apiClient.logEvents(process.id, messages);
 
-    if (now - entry.savedAt >= SAVE_INTERVAL_MS) {
+    if (now - entry.savedAt >= SAVE_INTERVAL_MS || messages.length > 0) {
       entry.savedAt = now;
       await apiClient
         .request(`/aquarium-processes/${process.id}/state`, { method: "PUT", body: JSON.stringify({ state: st, t: now }) })

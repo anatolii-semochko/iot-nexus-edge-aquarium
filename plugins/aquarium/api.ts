@@ -76,6 +76,67 @@ export default async function (app: FastifyInstance, { pool, requireAuth, logCom
     },
   );
 
+  // --- maintenance: back to the normal state (Service -> Control) -------------
+  // The services' normal state saved on the Maintenance card
+  // (control config `maintenance.normal`: ON/OFF per service, the aeration
+  // and CO2 modes) written back, the period closed - one place for the
+  // dashboard's Stop / Restore and for the control process when the
+  // countdown ends. The light's ON/OFF is the light process's `lightOn`.
+  async function restoreNormal(aquariumNodeId: number, actorUserId: number | null, source: string) {
+    const processes = (
+      await pool.query(
+        `SELECT p.id, p.kind, p.config FROM processes p JOIN nodes n ON n.id = p.node_id
+         WHERE (n.id = $1 OR n.parent_id = $1) AND p.kind IN ('aquarium-control', 'aquarium-co2-control', 'aquarium-light-control')`,
+        [aquariumNodeId],
+      )
+    ).rows;
+    const control = processes.find((p) => p.kind === "aquarium-control");
+    const normal = control?.config?.maintenance?.normal;
+    if (!control || !normal) return false;
+    const services = { ...(control.config.services ?? {}) };
+    for (const [id, enabled] of Object.entries(normal.services ?? {})) {
+      if (id !== "light") services[id] = { ...(services[id] ?? {}), enabled };
+    }
+    const patches: [number, Record<string, unknown>][] = [
+      [
+        control.id,
+        {
+          services,
+          aeration: { ...(control.config.aeration ?? {}), ...(normal.aerationMode ? { mode: normal.aerationMode } : {}) },
+          maintenance: { ...control.config.maintenance, startedAt: null, endsAt: null },
+        },
+      ],
+    ];
+    const co2 = processes.find((p) => p.kind === "aquarium-co2-control");
+    if (co2 && normal.co2Mode) patches.push([co2.id, { mode: normal.co2Mode }]);
+    const light = processes.find((p) => p.kind === "aquarium-light-control");
+    if (light && normal.services?.light !== undefined) patches.push([light.id, { lightOn: normal.services.light }]);
+    for (const [id, patch] of patches) {
+      await pool.query("UPDATE processes SET config = config || $2::jsonb, updated_at = now() WHERE id = $1", [id, JSON.stringify(patch)]);
+      await logCommand({ processId: id, action: "config", value: patch, source, actorUserId: actorUserId as number });
+    }
+    return true;
+  }
+
+  // the dashboard's Stop (in a period) / Restore (out of it)
+  app.post<{ Params: { nodeId: string } }>("/aquarium-maintenance/:nodeId/restore", { preHandler: requireAuth }, async (request, reply) => {
+    const ok = await restoreNormal(Number(request.params.nodeId), sessionUserId(request), "api");
+    if (!ok) return reply.code(409).send({ error: "no saved normal state" });
+    return { ok: true };
+  });
+
+  // the control process when the countdown has ended - acts only on a
+  // period that really ended (so it needs no session)
+  app.post<{ Params: { nodeId: string } }>("/aquarium-maintenance/:nodeId/ended", async (request, reply) => {
+    const control = (
+      await pool.query("SELECT config FROM processes WHERE node_id = $1 AND kind = 'aquarium-control'", [request.params.nodeId])
+    ).rows[0];
+    const endsAt = Date.parse(control?.config?.maintenance?.endsAt ?? "");
+    if (!Number.isFinite(endsAt) || endsAt > Date.now()) return reply.code(409).send({ error: "no ended maintenance period" });
+    await restoreNormal(Number(request.params.nodeId), null, "process");
+    return { ok: true };
+  });
+
   // --- manual tests (migrations/026) ---------------------------------
   const PARAMETERS = ["KH", "GH", "pH", "NO3", "NO2", "NH4", "PO4", "Fe"];
   const PROBES = ["ph", "ec", "no3", "nh4", "do"];
@@ -137,6 +198,17 @@ export default async function (app: FastifyInstance, { pool, requireAuth, logCom
   });
 
   // --- probe calibrations (migrations/026) ------------------------------
+  // every calibration, newest first - History -> Calibration
+  app.get<{ Querystring: { aquariumNodeId: string; limit?: string } }>("/aquarium-calibrations", async (request) => {
+    const limit = Math.min(500, Math.max(1, Number(request.query.limit) || 100));
+    const result = await pool.query(
+      `SELECT c.*, ${AUTHOR_COLUMNS} FROM aquarium_calibrations c LEFT JOIN users u ON u.id = c.author_user_id
+       WHERE c.aquarium_node_id = $1 ORDER BY c.calibrated_at DESC LIMIT $2`,
+      [request.query.aquariumNodeId, limit],
+    );
+    return result.rows;
+  });
+
   app.get<{ Querystring: { aquariumNodeId: string } }>("/aquarium-calibrations/latest", async (request) => {
     const result = await pool.query(
       `SELECT DISTINCT ON (c.probe) c.*, ${AUTHOR_COLUMNS} FROM aquarium_calibrations c LEFT JOIN users u ON u.id = c.author_user_id
@@ -252,7 +324,7 @@ export default async function (app: FastifyInstance, { pool, requireAuth, logCom
     },
   );
 
-  // --- gauge settings (the dashboard's gears and Config -> Parameters) ---
+  // --- gauge settings (the dashboard's gears and Service -> Settings) ---
   // One value's settings (`gauges["<gauge>.<value>"]` in the aquarium's
   // base process config, where the process takes them from): written
   // alone, atomically, stamped with who changed it and when - the Config
@@ -445,6 +517,117 @@ export default async function (app: FastifyInstance, { pool, requireAuth, logCom
     const row = (await pool.query("DELETE FROM aquarium_photos WHERE id = $1 RETURNING aquarium_node_id, media_id", [request.params.id])).rows[0];
     if (!row) return reply.code(404).send({ error: "photo not found" });
     await media.store.remove(photoScope(row.aquarium_node_id), row.media_id);
+    return { ok: true };
+  });
+
+  // --- backups (Service -> Backup, migrations/033) -------------------------
+  // A snapshot of one aquarium's configuration: the configs of its
+  // processes (BACKUP_KINDS - the simulation is a development tool, left
+  // out), its profile, the device roles it had (to warn when applied to an
+  // aquarium without them). Calibrations and history are data, not
+  // configuration - not in it. Applied by the dashboard through the core
+  // config route (each process's config, logged and pushed as any edit).
+  const BACKUP_FORMAT = "nexus-aquarium-backup";
+  const BACKUP_VERSION = 1;
+  const BACKUP_KINDS = ["aquarium-control", "aquarium-co2-control", "aquarium-nutrient-dosing", "aquarium-water-quality", "aquarium-light-control"];
+  // One-shot commands and running states are not configuration: left out
+  // of a backup (or they would run again when it is applied), and a
+  // running maintenance period is not restored.
+  const TRANSIENT_KEYS = ["actionRequest", "testRequest", "calibratingProbe"];
+  const configOnly = (kind: string, config: Record<string, any>) => {
+    const out = Object.fromEntries(Object.entries(config ?? {}).filter(([k]) => !TRANSIENT_KEYS.includes(k)));
+    if (kind === "aquarium-control" && out.maintenance) out.maintenance = { ...out.maintenance, startedAt: null, endsAt: null };
+    return out;
+  };
+  const cleanContent = (content: any) => ({
+    ...content,
+    processes: Object.fromEntries(Object.entries(content.processes ?? {}).map(([kind, config]) => [kind, configOnly(kind, config as Record<string, any>)])),
+  });
+  const BACKUP_LIST = `SELECT b.id, b.aquarium_node_id, b.name, b.created_at, b.created_by, octet_length(b.content::text) AS bytes,
+      b.content->'aquarium'->>'name' AS aquarium_name, ${AUTHOR_COLUMNS}
+    FROM aquarium_backups b LEFT JOIN users u ON u.id = b.created_by`;
+
+  const backupProblem = (content: any): string | null => {
+    if (!content || typeof content !== "object") return "not a backup";
+    if (content.format !== BACKUP_FORMAT) return "not an aquarium backup";
+    if (content.version !== BACKUP_VERSION) return `backup version ${content.version} - this system reads ${BACKUP_VERSION}`;
+    if (!content.processes || typeof content.processes !== "object") return "the backup has no process configs";
+    if (Object.keys(content.processes).some((k) => !BACKUP_KINDS.includes(k))) return "the backup has an unknown process kind";
+    return null;
+  };
+  const aquariumExists = async (nodeId: unknown) =>
+    Boolean((await pool.query("SELECT 1 FROM nodes WHERE id = $1 AND type = 'aquarium-control'", [nodeId])).rows[0]);
+  const insertBackup = async (nodeId: unknown, name: string, content: unknown, userId: number) => {
+    const { id } = (
+      await pool.query("INSERT INTO aquarium_backups (aquarium_node_id, name, content, created_by) VALUES ($1, $2, $3, $4) RETURNING id", [
+        nodeId,
+        name,
+        JSON.stringify(content),
+        userId,
+      ])
+    ).rows[0];
+    return (await pool.query(`${BACKUP_LIST} WHERE b.id = $1`, [id])).rows[0];
+  };
+
+  app.get<{ Querystring: { aquariumNodeId?: string } }>("/aquarium-backups", async (request, reply) => {
+    if (!request.query.aquariumNodeId) return reply.code(400).send({ error: "aquariumNodeId is required" });
+    return (await pool.query(`${BACKUP_LIST} WHERE b.aquarium_node_id = $1 ORDER BY b.created_at DESC`, [request.query.aquariumNodeId])).rows;
+  });
+
+  // a new backup of the aquarium as it is now
+  app.post<{ Body: { aquariumNodeId?: number; name?: string } }>("/aquarium-backups", { preHandler: requireAuth }, async (request, reply) => {
+    const nodeId = request.body?.aquariumNodeId;
+    const name = String(request.body?.name ?? "").trim();
+    if (!name) return reply.code(400).send({ error: "a name is required" });
+    if (!(await aquariumExists(nodeId))) return reply.code(404).send({ error: "aquarium not found" });
+    const nodes = (await pool.query("SELECT id, name FROM nodes WHERE id = $1 OR parent_id = $1", [nodeId])).rows;
+    const ids = nodes.map((n) => n.id);
+    const processes = (await pool.query("SELECT kind, config FROM processes WHERE node_id = ANY($1) AND kind = ANY($2) ORDER BY id", [ids, BACKUP_KINDS])).rows;
+    const roles = (await pool.query("SELECT DISTINCT capabilities->>'role' AS role FROM devices WHERE node_id = ANY($1) AND capabilities ? 'role' ORDER BY 1", [ids])).rows;
+    const profile = (
+      await pool.query(
+        "SELECT description, address, latitude, longitude, contact_name, contact_phone, contact_email FROM aquarium_profiles WHERE aquarium_node_id = $1",
+        [nodeId],
+      )
+    ).rows[0];
+    const content = {
+      format: BACKUP_FORMAT,
+      version: BACKUP_VERSION,
+      createdAt: new Date().toISOString(),
+      aquarium: { name: nodes.find((n) => n.id === Number(nodeId))?.name ?? "" },
+      // one process per kind in an aquarium
+      processes: Object.fromEntries(processes.map((p) => [p.kind, configOnly(p.kind, p.config)])),
+      profile: profile ?? null,
+      roles: roles.map((r) => r.role),
+    };
+    return insertBackup(nodeId, name, content, sessionUserId(request));
+  });
+
+  // a backup file from elsewhere (downloaded before, another aquarium)
+  app.post<{ Body: { aquariumNodeId?: number; name?: string; content?: unknown } }>(
+    "/aquarium-backups/upload",
+    { preHandler: requireAuth },
+    async (request, reply) => {
+      const nodeId = request.body?.aquariumNodeId;
+      const name = String(request.body?.name ?? "").trim();
+      if (!name) return reply.code(400).send({ error: "a name is required" });
+      const problem = backupProblem(request.body?.content);
+      if (problem) return reply.code(400).send({ error: problem });
+      if (!(await aquariumExists(nodeId))) return reply.code(404).send({ error: "aquarium not found" });
+      return insertBackup(nodeId, name, cleanContent(request.body?.content), sessionUserId(request));
+    },
+  );
+
+  // one backup with its content (to download or apply)
+  app.get<{ Params: { id: string } }>("/aquarium-backups/:id", async (request, reply) => {
+    const row = (await pool.query("SELECT id, aquarium_node_id, name, created_at, content FROM aquarium_backups WHERE id = $1", [request.params.id])).rows[0];
+    if (!row) return reply.code(404).send({ error: "backup not found" });
+    return row;
+  });
+
+  app.delete<{ Params: { id: string } }>("/aquarium-backups/:id", { preHandler: requireAuth }, async (request, reply) => {
+    const row = (await pool.query("DELETE FROM aquarium_backups WHERE id = $1 RETURNING id", [request.params.id])).rows[0];
+    if (!row) return reply.code(404).send({ error: "backup not found" });
     return { ok: true };
   });
 }

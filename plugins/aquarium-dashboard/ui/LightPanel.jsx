@@ -7,7 +7,7 @@ import { AquariumLightControlTab } from '../../aquarium-light-control/ui/Aquariu
 // the Main Light tab before): the Aquarium Light Control process's own
 // control frame - mode, Wh/D, max power, clock, live power and the day
 // chart - the very same component as the process's Control tab
-// (`frameOnly`: without its template / fast-test row), so both places
+// (`controls="none"`: without its template / fast-test row), so both places
 // always agree. Shown / hidden by the Light icon of the control panel.
 
 const LIGHT_KIND = 'aquarium-light-control'
@@ -29,7 +29,7 @@ const LightPanel = ({ live }) => {
   if (error) return <CAlert color="danger">{error}</CAlert>
   if (shown === undefined) return <CSpinner size="sm" />
   if (!shown) return <CAlert color="info">No light is attached to this aquarium (Nodes - the light node's settings - Attached to).</CAlert>
-  return <AquariumLightControlTab process={shown} frameOnly />
+  return <AquariumLightControlTab process={shown} controls="none" />
 }
 
 export default LightPanel

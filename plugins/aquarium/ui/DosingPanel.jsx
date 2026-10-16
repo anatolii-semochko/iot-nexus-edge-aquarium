@@ -3,10 +3,8 @@ import {
   CAlert,
   CBadge,
   CButton,
-  CCol,
   CFormCheck,
   CProgress,
-  CRow,
   CTable,
   CTableBody,
   CTableDataCell,
@@ -17,13 +15,14 @@ import {
 import { api, request } from 'src/api/client'
 import { useProcessLiveState } from 'src/api/useLiveProcess'
 import { withDosingDefaults } from '../dosingConfig.ts'
-import { NumberField, sendAction } from './fields'
+import { PanelFrame, NumberField, sendAction } from './fields'
 
 /**
  * Expandable-row panel of "aquarium-nutrient-dosing" (AGENTS_TO_DO.md
  * 2026-10-09): channels (bottle ml / %, days left, pump rate, current),
- * today's run, the last two weeks, and the two batch calibration wizards
- * (answer 20):
+ * today's run, the last days. The two batch calibration wizards (answer
+ * 20; exported - the aquarium's Service -> Calibration runs them, the
+ * panel doesn't repeat them since 2026-10-15):
  * - bottle levels: empty the bottles -> Start (point 0) -> pour a portion
  *   -> Next (point portion, 2 portions, ...) -> Finish;
  * - pumps: fill the bottles to 100 % -> Start -> pulses until empty.
@@ -58,7 +57,11 @@ const ChannelPicker = ({ channels, selected, onChange, disabled }) => (
   </div>
 )
 
-const DosingPanel = ({ process }) => {
+/**
+ * The state of the two calibration wizards of one dosing process - shared
+ * by this panel and the dashboard's Service -> Calibration popups.
+ */
+export const useDosingCalibration = (process) => {
   const live = useProcessLiveState(process.id)
   const m = live.metrics ?? process.metrics ?? {}
   const cfg = withDosingDefaults(process.config ?? {})
@@ -66,6 +69,9 @@ const DosingPanel = ({ process }) => {
   const [sim, setSim] = useState(null) // { processId } when this node is simulated
   const [selected, setSelected] = useState([0, 1, 2, 3, 4])
   const [portion, setPortion] = useState(cfg.levelCalibration.portionMl)
+  // the pump calibration's pulse / pause, s - set for each run (2026-10-13)
+  const [pulse, setPulse] = useState(cfg.pumpCalibration.pulseSeconds)
+  const [pause, setPause] = useState(cfg.pumpCalibration.pauseSeconds)
   const [busy, setBusy] = useState(null)
   const [error, setError] = useState(null)
 
@@ -104,9 +110,180 @@ const DosingPanel = ({ process }) => {
   const pumpCal = m.pumpCal
   const calibrating = Boolean(levelCal || pumpCal)
   const simNote = sim ? ' (simulated: done in the model)' : ''
+  return {
+    process,
+    m,
+    cfg,
+    channels,
+    sim,
+    selected,
+    setSelected,
+    portion,
+    pulse,
+    setPulse,
+    pause,
+    setPause,
+    setPortion,
+    busy,
+    error,
+    step,
+    physical,
+    levelCal,
+    pumpCal,
+    calibrating,
+    simNote,
+  }
+}
+
+/** Bottle level calibration: empty -> start -> pour portions -> finish. `cal` - useDosingCalibration(). */
+export const BottleLevelCalibration = ({ cal, title = true }) => {
+  const { process, channels, sim, selected, setSelected, portion, setPortion, busy, step, physical, levelCal, calibrating, simNote } = cal
+  return (
+    <>
+      {title && <div className="fw-semibold mb-2">Bottle level calibration</div>}
+      <ChannelPicker channels={channels} selected={levelCal ? levelCal.channels : selected} onChange={setSelected} disabled={calibrating} />
+      {!levelCal ? (
+        <>
+          <NumberField label="Portion" unit="ml" min={1} value={portion} onChange={setPortion} />
+          <div className="small mb-2">1. Empty the selected bottles{simNote}. 2. Start - the empty point is stored.</div>
+          <CButton
+            size="sm"
+            color="primary"
+            disabled={Boolean(busy) || calibrating || selected.length === 0}
+            onClick={step('level-start', async () => {
+              await physical('emptyBottle')
+              await sendAction(process.id, 'levelCalStart', { channels: selected, portionMl: portion })
+            })}
+          >
+            {busy === 'level-start' ? 'Waiting for the sensors...' : 'Bottles are empty - start'}
+          </CButton>
+        </>
+      ) : (
+        <>
+          <div className="small mb-2">
+            Points stored: {levelCal.points.join(' / ')} ({levelCal.portionMl} ml each). Pour {levelCal.portionMl} ml into each selected
+            bottle
+            {simNote}, then Next. Finish when the bottles are full.
+          </div>
+          <div className="d-flex gap-1">
+            <CButton
+              size="sm"
+              color="primary"
+              disabled={Boolean(busy)}
+              onClick={step('level-step', async () => {
+                if (sim) {
+                  await sendAction(sim.processId, 'addToBottle', { channels: levelCal.channels, ml: levelCal.portionMl, water: true })
+                  await sleep(SENSOR_SETTLE_MS)
+                }
+                await sendAction(process.id, 'levelCalStep')
+              })}
+            >
+              {busy === 'level-step' ? 'Waiting for the sensors...' : `Poured ${levelCal.portionMl} ml - next`}
+            </CButton>
+            <CButton
+              size="sm"
+              color="success"
+              disabled={Boolean(busy)}
+              onClick={step('level-finish', () => sendAction(process.id, 'levelCalFinish'))}
+            >
+              Finish
+            </CButton>
+            <CButton
+              size="sm"
+              color="secondary"
+              variant="outline"
+              disabled={Boolean(busy)}
+              onClick={step('level-cancel', () => sendAction(process.id, 'levelCalCancel'))}
+            >
+              Cancel
+            </CButton>
+          </div>
+        </>
+      )}
+    </>
+  )
+}
+
+/** Pump calibration: full bottles -> pulses until empty. `cal` - useDosingCalibration(). */
+export const PumpCalibration = ({ cal, title = true }) => {
+  const {
+    process,
+    channels,
+    selected,
+    setSelected,
+    busy,
+    step,
+    physical,
+    pumpCal,
+    calibrating,
+    simNote,
+    pulse,
+    setPulse,
+    pause,
+    setPause,
+  } = cal
+  return (
+    <>
+      {title && <div className="fw-semibold mb-2">Pump calibration</div>}
+      <ChannelPicker channels={channels} selected={pumpCal ? pumpCal.channels : selected} onChange={setSelected} disabled={calibrating} />
+      {!pumpCal ? (
+        <>
+          <div className="d-flex gap-2">
+            <NumberField label="Pulse" unit="s" min={1} value={pulse} onChange={setPulse} />
+            <NumberField label="Pause" unit="s" min={0} value={pause} onChange={setPause} />
+          </div>
+          <div className="small mb-2">
+            Pulses of {pulse} s with {pause} s pauses until the level sensor shows each bottle empty. Calibrate the level sensors first.
+            Fill the selected bottles to 100 % with water (it goes into the aquarium)
+            {simNote}.
+          </div>
+          {channels.some((c, i) => selected.includes(i) && !c.levelCalibrated) && (
+            <CAlert color="warning" className="py-1 small">
+              Some selected bottles have no level calibration - recommended first.
+            </CAlert>
+          )}
+          <CButton
+            size="sm"
+            color="primary"
+            disabled={Boolean(busy) || calibrating || selected.length === 0}
+            onClick={step('pump-start', async () => {
+              await physical('refillBottle', { water: true })
+              await sendAction(process.id, 'pumpCalStart', { channels: selected, pulseSeconds: pulse, pauseSeconds: pause })
+            })}
+          >
+            {busy === 'pump-start' ? 'Waiting for the sensors...' : 'Bottles are full - start'}
+          </CButton>
+        </>
+      ) : (
+        <>
+          {pumpCal.channels.map((c, k) => (
+            <div key={c} className="small mb-1">
+              {channels[c]?.name}: {pumpCal.done[k] ? 'done' : `${pumpCal.pumpSeconds[k]} s pumped`}
+              <CProgress value={pumpCal.done[k] ? 100 : Math.min(95, 100 - (channels[c]?.percent ?? 0))} height={4} />
+            </div>
+          ))}
+          <CButton
+            size="sm"
+            color="secondary"
+            variant="outline"
+            className="mt-2"
+            disabled={Boolean(busy)}
+            onClick={step('pump-cancel', () => sendAction(process.id, 'pumpCalCancel'))}
+          >
+            Cancel
+          </CButton>
+        </>
+      )}
+    </>
+  )
+}
+
+const DosingPanel = ({ process }) => {
+  const cal = useDosingCalibration(process)
+  const { m, channels, error } = cal
 
   return (
-    <div>
+    <PanelFrame>
       {error && <CAlert color="danger">{error}</CAlert>}
       <CTable small hover className="align-middle">
         <CTableHead>
@@ -126,14 +303,22 @@ const DosingPanel = ({ process }) => {
               <CTableDataCell className="fw-semibold">{c.name}</CTableDataCell>
               <CTableDataCell className="text-end">{c.enabled === false ? 'off' : c.dailyMl}</CTableDataCell>
               <CTableDataCell className="text-end">
-                {c.ml === null || c.ml === undefined ? <span className="text-body-secondary">raw {c.raw ?? '-'}</span> : `${c.ml} ml (${c.percent} %)`}
+                {c.ml === null || c.ml === undefined ? (
+                  <span className="text-body-secondary">raw {c.raw ?? '-'}</span>
+                ) : (
+                  `${c.ml} ml (${c.percent} %)`
+                )}
               </CTableDataCell>
               <CTableDataCell className="text-end">{c.daysLeft ?? '-'}</CTableDataCell>
               <CTableDataCell className="text-end">{fmt(c.mlPerSec, 3)}</CTableDataCell>
               <CTableDataCell className="text-end">{fmt(c.current)}</CTableDataCell>
               <CTableDataCell>
                 {m.running?.channel === i && <CBadge color="info">dosing {fmt(m.running.ml, 1)} ml</CBadge>}
-                {!c.levelCalibrated && <CBadge color="warning" className="me-1">level uncal.</CBadge>}
+                {!c.levelCalibrated && (
+                  <CBadge color="warning" className="me-1">
+                    level uncal.
+                  </CBadge>
+                )}
                 {!c.mlPerSec && <CBadge color="warning">pump uncal.</CBadge>}
               </CTableDataCell>
             </CTableRow>
@@ -149,88 +334,10 @@ const DosingPanel = ({ process }) => {
             .map((d) => `${d.date.slice(5)} ${d.ml.reduce((a, b) => a + b, 0).toFixed(0)}`)
             .join(', ')}`}
       </div>
-
-      <CRow className="g-2">
-        <CCol lg={6}>
-          <div className="border rounded p-2 h-100">
-            <div className="fw-semibold mb-2">Bottle level calibration</div>
-            <ChannelPicker channels={channels} selected={levelCal ? levelCal.channels : selected} onChange={setSelected} disabled={calibrating} />
-            {!levelCal ? (
-              <>
-                <NumberField label="Portion" unit="ml" min={1} value={portion} onChange={setPortion} />
-                <div className="small mb-2">1. Empty the selected bottles{simNote}. 2. Start - the empty point is stored.</div>
-                <CButton size="sm" color="primary" disabled={Boolean(busy) || calibrating || selected.length === 0} onClick={step('level-start', async () => {
-                  await physical('emptyBottle')
-                  await sendAction(process.id, 'levelCalStart', { channels: selected, portionMl: portion })
-                })}>
-                  {busy === 'level-start' ? 'Waiting for the sensors...' : 'Bottles are empty - start'}
-                </CButton>
-              </>
-            ) : (
-              <>
-                <div className="small mb-2">
-                  Points stored: {levelCal.points.join(' / ')} ({levelCal.portionMl} ml each). Pour {levelCal.portionMl} ml into each selected bottle
-                  {simNote}, then Next. Finish when the bottles are full.
-                </div>
-                <div className="d-flex gap-1">
-                  <CButton size="sm" color="primary" disabled={Boolean(busy)} onClick={step('level-step', async () => {
-                    if (sim) {
-                      await sendAction(sim.processId, 'addToBottle', { channels: levelCal.channels, ml: levelCal.portionMl, water: true })
-                      await sleep(SENSOR_SETTLE_MS)
-                    }
-                    await sendAction(process.id, 'levelCalStep')
-                  })}>
-                    {busy === 'level-step' ? 'Waiting for the sensors...' : `Poured ${levelCal.portionMl} ml - next`}
-                  </CButton>
-                  <CButton size="sm" color="success" disabled={Boolean(busy)} onClick={step('level-finish', () => sendAction(process.id, 'levelCalFinish'))}>
-                    Finish
-                  </CButton>
-                  <CButton size="sm" color="secondary" variant="outline" disabled={Boolean(busy)} onClick={step('level-cancel', () => sendAction(process.id, 'levelCalCancel'))}>
-                    Cancel
-                  </CButton>
-                </div>
-              </>
-            )}
-          </div>
-        </CCol>
-        <CCol lg={6}>
-          <div className="border rounded p-2 h-100">
-            <div className="fw-semibold mb-2">Pump calibration</div>
-            <ChannelPicker channels={channels} selected={pumpCal ? pumpCal.channels : selected} onChange={setSelected} disabled={calibrating} />
-            {!pumpCal ? (
-              <>
-                <div className="small mb-2">
-                  Pulses of {cfg.pumpCalibration.pulseSeconds} s with {cfg.pumpCalibration.pauseSeconds} s pauses until the level sensor shows
-                  each bottle empty. Calibrate the level sensors first. Fill the selected bottles to 100 % with water (it goes into the
-                  aquarium){simNote}.
-                </div>
-                {channels.some((c, i) => selected.includes(i) && !c.levelCalibrated) && (
-                  <CAlert color="warning" className="py-1 small">Some selected bottles have no level calibration - recommended first.</CAlert>
-                )}
-                <CButton size="sm" color="primary" disabled={Boolean(busy) || calibrating || selected.length === 0} onClick={step('pump-start', async () => {
-                  await physical('refillBottle', { water: true })
-                  await sendAction(process.id, 'pumpCalStart', { channels: selected })
-                })}>
-                  {busy === 'pump-start' ? 'Waiting for the sensors...' : 'Bottles are full - start'}
-                </CButton>
-              </>
-            ) : (
-              <>
-                {pumpCal.channels.map((c, k) => (
-                  <div key={c} className="small mb-1">
-                    {channels[c]?.name}: {pumpCal.done[k] ? 'done' : `${pumpCal.pumpSeconds[k]} s pumped`}
-                    <CProgress value={pumpCal.done[k] ? 100 : Math.min(95, 100 - (channels[c]?.percent ?? 0))} height={4} />
-                  </div>
-                ))}
-                <CButton size="sm" color="secondary" variant="outline" className="mt-2" disabled={Boolean(busy)} onClick={step('pump-cancel', () => sendAction(process.id, 'pumpCalCancel'))}>
-                  Cancel
-                </CButton>
-              </>
-            )}
-          </div>
-        </CCol>
-      </CRow>
-    </div>
+      <div className="small text-body-secondary">
+        The calibrations of the bottle levels and the pumps - in the aquarium&apos;s Service {'->'} Calibration.
+      </div>
+    </PanelFrame>
   )
 }
 

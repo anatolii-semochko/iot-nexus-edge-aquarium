@@ -2,6 +2,7 @@ import React, { useState } from 'react'
 import { CAlert, CBadge, CButton, CCol, CFormSwitch, CRow } from '@coreui/react'
 import { api, request } from 'src/api/client'
 import { useProcessLiveState } from 'src/api/useLiveProcess'
+import { PanelFrame } from './fields'
 
 // Expandable-row panel of the "aquarium-simulation" process kind
 // (AGENTS_TO_DO.md 2026-10-09 S2, moved off the dashboard to the
@@ -111,7 +112,7 @@ const SimulationPanel = ({ process: sim, onConfigChange }) => {
   const activeFaults = FAULTS.filter(([k]) => faults[k]).length + CHANNEL_FAULTS.reduce((n, [k]) => n + (faults[k] ?? []).filter(Boolean).length, 0)
 
   return (
-    <div>
+    <PanelFrame>
       {error && <CAlert color="danger">{error}</CAlert>}
       {note && <CAlert color="success">{note}</CAlert>}
       <div className="d-flex align-items-center gap-2 mb-2">
@@ -187,7 +188,7 @@ const SimulationPanel = ({ process: sim, onConfigChange }) => {
           </div>
         </CCol>
       </CRow>
-    </div>
+    </PanelFrame>
   )
 }
 
