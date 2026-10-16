@@ -8,7 +8,7 @@ import React from 'react'
 
 const STROKE = 2.2
 
-const Svg = ({ children }) => (
+export const Svg = ({ children }) => (
   <svg
     viewBox="0 0 32 32"
     width="100%"

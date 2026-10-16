@@ -1,0 +1,217 @@
+import React, { useEffect, useState } from 'react'
+import { CAlert, CCard, CCardBody, CFormSwitch, CSpinner } from '@coreui/react'
+import { api, request } from 'src/api/client'
+import { DEVICE_ICONS } from '../deviceIcons'
+import { STATE_COLORS } from '../panelTheme'
+
+// Config -> Devices (AGENTS_TO_DO.md 2026-10-11): every device an
+// aquarium can have, as cards that wrap into rows with the width. A
+// device registered by one of the aquarium's nodes can be switched off
+// and on: switched off, its roles (unique per aquarium) go into the
+// control process's `disabledRoles` and every aquarium process treats it
+// as not installed (plugins/aquarium/context.ts) - within the topology
+// cache's 30 s; the scene draws it as not installed and drops its
+// readings at once (gauges.ts `valueInstalled`, liveModel.js). A device whose module (node) isn't attached shows greyed out,
+// like the scene's placeholders.
+//
+// Each card is one piece of equipment - its device roles as the node
+// types declare them (plugins/nodes/*/node.yaml `devices`; a pump and
+// its current sensor are one card). Two cards aren't node devices: the
+// extra filter (the control settings' `optionalFilter` - named per
+// aquarium, e.g. "Sand Filter") and the main light (an attached,
+// autonomous Light Control node, managed on its own page).
+
+const CONTROL = 'aquarium-control'
+const CO2 = 'aquarium-co2-control'
+const WQ = 'aquarium-water-quality'
+const DOSING = 'aquarium-nutrient-dosing'
+const LIGHT = 'aquarium-light-control'
+
+export const MODULE_NAMES = {
+  [CONTROL]: 'Aquarium Control',
+  [CO2]: 'CO2 Control',
+  [WQ]: 'Water Quality',
+  [DOSING]: 'Nutrient Dosing',
+  [LIGHT]: 'Light Control',
+}
+
+// [key, module, roles, name, icon]
+const NODE_DEVICES = [
+  ['waterTemp', CONTROL, ['water-temperature'], 'Water temperature probe', 'thermometer'],
+  ['roomTemp', CONTROL, ['room-temperature'], 'Room temperature probe', 'roomThermometer'],
+  ['heater', CONTROL, ['heater'], 'Heater', 'heater'],
+  ['pump', CONTROL, ['circulation-pump'], 'Circulation pump', 'pump'],
+  ['flow', CONTROL, ['circulation-flow'], 'Flow meter', 'flowMeter'],
+  ['airPump', CONTROL, ['aeration'], 'Air pump (O2)', 'airPump'],
+  ['uv', CONTROL, ['uv'], 'UV sterilizer', 'uv'],
+  ['level', CONTROL, ['level-high', 'level-low'], 'Water level switches', 'level'],
+  ['refill', CONTROL, ['fresh-water-valve', 'fresh-water-counter'], 'Fresh water refill', 'tap'],
+  ['supply', CONTROL, ['fresh-water-pressure'], 'Supply pressure sensor', 'gauge'],
+  ['ph', CO2, ['ph', 'ph-temperature'], 'pH probe', 'ph'],
+  ['cylinder', CO2, ['cylinder-pressure'], 'CO2 cylinder pressure', 'cylinder'],
+  ['bubbles', CO2, ['bubble-counter'], 'Bubble counter', 'bubbles'],
+  ['co2Valve', CO2, ['co2-valve'], 'CO2 valve', 'valve'],
+  ['do', WQ, ['do-saturation', 'do-concentration'], 'Oxygen probe (DO)', 'o2'],
+  ['ec', WQ, ['conductivity'], 'Conductivity probe (EC)', 'ec'],
+  ['no3', WQ, ['nitrate'], 'Nitrate probe (NO3)', 'no3'],
+  ['nh4', WQ, ['ammonium'], 'Ammonium probe (NH4)', 'nh4'],
+  ...[1, 2, 3, 4, 5].flatMap((n) => [
+    [`dosingPump${n}`, DOSING, [`pump-${n}`, `pump-${n}-current`], `Dosing pump ${n}`, 'dosingPump'],
+    [`bottle${n}`, DOSING, [`bottle-${n}-level`], `Bottle level ${n}`, 'bottle'],
+  ]),
+].map(([key, module, roles, name, icon]) => ({ key, module, roles, name, icon }))
+
+const STATUS = {
+  active: { label: 'Active', color: STATE_COLORS.active },
+  off: { label: 'Switched off', color: STATE_COLORS.inactive },
+  absent: { label: 'Not installed', color: STATE_COLORS.absent },
+}
+
+const DeviceCard = ({ icon, name, module, status, note, switchable, on, busy, onToggle, switchTitle }) => {
+  const Icon = DEVICE_ICONS[icon]
+  const s = STATUS[status]
+  return (
+    <CCard className="border-0 shadow-sm h-100" title={`${name} - ${s.label}${note ? ` (${note})` : ''}`}>
+      <CCardBody className="d-flex flex-column align-items-center text-center gap-2 p-3">
+        <div style={{ width: '3.5rem', height: '3.5rem', color: s.color }}>
+          <Icon />
+        </div>
+        <div className={`fw-semibold lh-sm${status === 'absent' ? ' text-body-secondary' : ''}`}>{name}</div>
+        <div className="small text-body-secondary lh-sm">{MODULE_NAMES[module]}</div>
+        <div className="mt-auto d-flex align-items-center gap-2">
+          {switchable && <CFormSwitch checked={on} disabled={busy} onChange={onToggle} title={switchTitle} aria-label={switchTitle} />}
+          <span className="small fw-semibold" style={{ color: status === 'absent' ? 'var(--cui-secondary-color)' : s.color }}>
+            {note && status === 'absent' ? note : s.label}
+          </span>
+        </div>
+      </CCardBody>
+    </CCard>
+  )
+}
+
+// A module's group under its heading.
+const Section = ({ title, children }) => (
+  <div className="mb-4">
+    <h3 className="text-body-secondary text-uppercase fw-semibold mb-2">{title}</h3>
+    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(10.5rem, 1fr))', gap: '0.75rem' }}>{children}</div>
+  </div>
+)
+
+// `live` - useAquariumLive's result (a real aquarium only).
+const DevicesTab = ({ live }) => {
+  const [nodes, setNodes] = useState(null) // the aquarium's nodes with their devices
+  const [error, setError] = useState(null)
+  const [busy, setBusy] = useState(false)
+  const memberIds = (live.members ?? []).map((n) => n.id).join(',')
+
+  useEffect(() => {
+    let cancelled = false
+    Promise.all((live.members ?? []).map((n) => request(`/nodes/${n.id}`)))
+      .then((list) => !cancelled && setNodes(list))
+      .catch((err) => !cancelled && setError(err.message))
+    return () => {
+      cancelled = true
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [memberIds])
+
+  if (error) return <CAlert color="danger">{error}</CAlert>
+  if (!nodes) return <CSpinner size="sm" />
+  const control = live.control
+  const config = control?.config ?? {}
+  const disabled = new Set(config.disabledRoles ?? [])
+  const dosingNames = live.dosing?.config?.channels ?? []
+
+  const saveConfig = async (changes) => {
+    setBusy(true)
+    setError(null)
+    try {
+      await api.setProcessConfig(control.id, changes)
+      live.refresh()
+    } catch (err) {
+      setError(err.message)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const cardOf = (entry) => {
+    const node = nodes.find((n) => n.type === entry.module)
+    const roles = node ? (node.devices ?? []).map((d) => d.capabilities?.role).filter((r) => entry.roles.includes(r)) : []
+    const installed = roles.length > 0
+    const on = installed && !roles.some((r) => disabled.has(r))
+    const channel = entry.key.startsWith('dosingPump') || entry.key.startsWith('bottle') ? dosingNames[Number(entry.key.slice(-1)) - 1]?.name : null
+    const name = channel ? `${entry.name} (${channel})` : entry.name
+    const toggle = () => {
+      const next = new Set(disabled)
+      roles.forEach((r) => (on ? next.add(r) : next.delete(r)))
+      saveConfig({ disabledRoles: [...next] })
+    }
+    return (
+      <DeviceCard
+        key={entry.key}
+        icon={entry.icon}
+        name={name}
+        module={entry.module}
+        status={!installed ? 'absent' : on ? 'active' : 'off'}
+        note={!installed ? (node ? 'Not on its node' : `Needs ${MODULE_NAMES[entry.module]}`) : null}
+        switchable={installed && Boolean(control)}
+        on={on}
+        busy={busy}
+        onToggle={toggle}
+        switchTitle={
+          on
+            ? `Switch ${name} off - every aquarium process treats it as not installed`
+            : `Switch ${name} on - the aquarium's processes use it again`
+        }
+      />
+    )
+  }
+
+  const filterCfg = config.optionalFilter ?? { present: true, name: '', inLine: false }
+  const filterName = filterCfg.name || 'Optional filter'
+  const lightNode = nodes.find((n) => n.type === LIGHT)
+
+  return (
+    <div>
+      <div className="small text-body-secondary mb-3">
+        The equipment of this aquarium. Switch a device off while it is being serviced or is out of order - the aquarium stops using
+        it and shows it greyed out. Greyed-out cards without a switch are equipment this aquarium doesn&apos;t have yet.
+      </div>
+      {[CONTROL, CO2, WQ, DOSING].map((module) => (
+        <Section key={module} title={MODULE_NAMES[module]}>
+          {NODE_DEVICES.filter((d) => d.module === module).map(cardOf)}
+          {module === CONTROL && (
+            <DeviceCard
+              icon="filter"
+              name={filterName}
+              module={CONTROL}
+              status={filterCfg.present ? 'active' : 'off'}
+              switchable={Boolean(control)}
+              on={filterCfg.present}
+              busy={busy}
+              onToggle={() => saveConfig({ optionalFilter: { ...filterCfg, present: !filterCfg.present } })}
+              switchTitle={
+                filterCfg.present
+                  ? `${filterName} - mark as not installed (the flow loop and the model leave it out)`
+                  : `${filterName} - mark as installed`
+              }
+            />
+          )}
+        </Section>
+      ))}
+      <Section title={MODULE_NAMES[LIGHT]}>
+        <DeviceCard
+          icon="light"
+          name="Main light"
+          module={LIGHT}
+          status={lightNode ? 'active' : 'absent'}
+          note={lightNode ? 'Managed on its own page' : 'Not attached'}
+          switchable={false}
+        />
+      </Section>
+    </div>
+  )
+}
+
+export default DevicesTab

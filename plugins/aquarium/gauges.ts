@@ -35,6 +35,11 @@ export interface AquariumSnapshot {
   light: any | null;
   equipment: { volumeL: number; pumpMaxLph: number };
   waterChangeDailyPercent: number;
+  // device roles switched off (the control config's `disabledRoles`)
+  disabledRoles: string[];
+  // device roles the aquarium has and uses (the control process's
+  // topology); null while not known yet - then only modules count
+  installedRoles: string[] | null;
 }
 
 export interface ValueDef {
@@ -43,6 +48,9 @@ export interface ValueDef {
   unit: string;
   decimals: number;
   module: Module;
+  // the device roles the value comes from (node.yaml roles) - a value of
+  // a device switched off (Config -> Devices) is not installed either
+  roles?: string[];
   read: (s: AquariumSnapshot) => number | null | undefined;
   limits?: (s: AquariumSnapshot) => Limits;
   onoff?: boolean; // an on/off activity (drawn as a strip, no zones)
@@ -78,16 +86,16 @@ export const GAUGE_DEFS: GaugeDef[] = [
     id: "temp", name: "Temperature", label: "Temp", scene: true, graphPeriod: "2d",
     modes: { analog: ["main"], graph: ["main", "heating"] },
     values: [
-      { key: "main", unit: "°C", decimals: 1, module: "control", read: (s) => s.control?.waterTemp, limits: fixed(L(18, 34, 22, 24, 28, 30)), wem: WEM_ON },
-      { key: "heating", title: "Heater", unit: "", decimals: 0, module: "control", onoff: true, device: "heater", read: (s) => on(s.control?.heaterOn) },
+      { key: "main", unit: "°C", decimals: 1, module: "control", roles: ["water-temperature"], read: (s) => s.control?.waterTemp, limits: fixed(L(18, 34, 22, 24, 28, 30)), wem: WEM_ON },
+      { key: "heating", title: "Heater", unit: "", decimals: 0, module: "control", roles: ["heater"], onoff: true, device: "heater", read: (s) => on(s.control?.heaterOn) },
     ],
   },
   {
     id: "ec", name: "Conductivity", label: "EC", scene: true, graphPeriod: "1w",
     modes: { analog: ["main"], digital: ["main", "tds"], graph: ["main"] },
     values: [
-      { key: "main", unit: "µS/cm", decimals: 0, module: "waterQuality", read: (s) => s.waterQuality?.ec, limits: fixed(L(0, 1500, null, 150, 800, 1200)), wem: WEM_ON },
-      { key: "tds", title: "TDS", unit: "ppm", decimals: 0, module: "waterQuality", read: (s) => s.waterQuality?.tds, limits: fixed(L(0, 1000, null, null, null, null)), wem: WEM_OFF },
+      { key: "main", unit: "µS/cm", decimals: 0, module: "waterQuality", roles: ["conductivity"], read: (s) => s.waterQuality?.ec, limits: fixed(L(0, 1500, null, 150, 800, 1200)), wem: WEM_ON },
+      { key: "tds", title: "TDS", unit: "ppm", decimals: 0, module: "waterQuality", roles: ["conductivity"], read: (s) => s.waterQuality?.tds, limits: fixed(L(0, 1000, null, null, null, null)), wem: WEM_OFF },
     ],
   },
   {
@@ -95,16 +103,16 @@ export const GAUGE_DEFS: GaugeDef[] = [
     modes: { analog: ["main"], graph: ["main", "aeration"] },
     values: [
       // the agreed O2 zones (red < 50 < yellow < 70 < green < 110 < yellow < 130 < red)
-      { key: "main", unit: "%", decimals: 0, module: "waterQuality", read: (s) => s.waterQuality?.o2, limits: fixed(L(30, 150, 50, 70, 110, 130)), wem: WEM_ON },
-      { key: "aeration", title: "Compressor", unit: "", decimals: 0, module: "control", onoff: true, device: "airPump", read: (s) => on(s.control?.aerationOn) },
+      { key: "main", unit: "%", decimals: 0, module: "waterQuality", roles: ["do-saturation"], read: (s) => s.waterQuality?.o2, limits: fixed(L(30, 150, 50, 70, 110, 130)), wem: WEM_ON },
+      { key: "aeration", title: "Compressor", unit: "", decimals: 0, module: "control", roles: ["aeration"], onoff: true, device: "airPump", read: (s) => on(s.control?.aerationOn) },
     ],
   },
   {
     id: "ph", name: "pH", label: "pH", scene: true, graphPeriod: "2d",
     modes: { analog: ["main"], graph: ["main", "supply"] },
     values: [
-      { key: "main", unit: "", decimals: 2, module: "co2", read: (s) => s.co2?.ph, limits: fixed(L(5.5, 8.5, 6.2, 6.4, 7.8, 8.2)), wem: WEM_ON },
-      { key: "supply", title: "CO2", unit: "", decimals: 0, module: "co2", onoff: true, device: "co2", read: (s) => on(s.co2?.valveOpen) },
+      { key: "main", unit: "", decimals: 2, module: "co2", roles: ["ph"], read: (s) => s.co2?.ph, limits: fixed(L(5.5, 8.5, 6.2, 6.4, 7.8, 8.2)), wem: WEM_ON },
+      { key: "supply", title: "CO2", unit: "", decimals: 0, module: "co2", roles: ["co2-valve"], onoff: true, device: "co2", read: (s) => on(s.co2?.valveOpen) },
     ],
   },
   {
@@ -112,31 +120,31 @@ export const GAUGE_DEFS: GaugeDef[] = [
     modes: { analog: ["main", "power"], digital: ["main", "power"], graph: ["main", "power"] },
     values: [
       {
-        key: "main", unit: "l/h", decimals: 0, module: "control", read: (s) => s.control?.flowLph, wem: WEM_ON,
+        key: "main", unit: "l/h", decimals: 0, module: "control", roles: ["circulation-flow"], read: (s) => s.control?.flowLph, wem: WEM_ON,
         limits: (s) => {
           const target = s.control?.targetFlowLph ?? 1500;
           return L(0, s.equipment.pumpMaxLph, Math.round(target * 0.5), Math.round(target * 0.8), null, null);
         },
       },
-      { key: "power", title: "Power", unit: "%", decimals: 0, module: "control", read: (s) => s.control?.pumpPower, limits: fixed(L(0, 100, null, null, 90, 99)), wem: WEM_OFF },
+      { key: "power", title: "Power", unit: "%", decimals: 0, module: "control", roles: ["circulation-pump"], read: (s) => s.control?.pumpPower, limits: fixed(L(0, 100, null, null, 90, 99)), wem: WEM_OFF },
     ],
   },
   {
     id: "clogging", name: "Bio-filter clogging", label: "Clogging", scene: true, graphPeriod: "1y",
     modes: { analog: ["main"], graph: ["main"] },
-    values: [{ key: "main", unit: "%", decimals: 0, module: "control", read: (s) => s.control?.clogPercent, limits: fixed(L(0, 100, null, null, 60, 80)), wem: WEM_ON }],
+    values: [{ key: "main", unit: "%", decimals: 0, module: "control", roles: ["circulation-flow"], read: (s) => s.control?.clogPercent, limits: fixed(L(0, 100, null, null, 60, 80)), wem: WEM_ON }],
   },
   {
     id: "co2Days", name: "CO2 left", label: "CO2", title: "Left", scene: true, graphPeriod: "2d",
     // analog: the cylinder pressure alone, + bubbles while CO2 is supplied
     modes: { analog: ["pressure", "bubbles"], digital: ["pressure", "main", "bubbles"], graph: ["pressure", "supply", "bubbles"] },
     values: [
-      { key: "main", unit: "days", decimals: 0, module: "co2", read: (s) => s.co2?.daysLeft, limits: fixed(L(0, 120, 10, 25, null, null)), wem: WEM_OFF },
-      { key: "pressure", title: "Cylinder", unit: "bar", decimals: 1, module: "co2", read: (s) => s.co2?.storageBar, limits: fixed(L(0, 35, 3, 6, null, null)), wem: WEM_OFF },
-      { key: "supply", title: "Supply", unit: "", decimals: 0, module: "co2", onoff: true, device: "co2", read: (s) => on(s.co2?.valveOpen) },
+      { key: "main", unit: "days", decimals: 0, module: "co2", roles: ["cylinder-pressure"], read: (s) => s.co2?.daysLeft, limits: fixed(L(0, 120, 10, 25, null, null)), wem: WEM_OFF },
+      { key: "pressure", title: "Cylinder", unit: "bar", decimals: 1, module: "co2", roles: ["cylinder-pressure"], read: (s) => s.co2?.storageBar, limits: fixed(L(0, 35, 3, 6, null, null)), wem: WEM_OFF },
+      { key: "supply", title: "Supply", unit: "", decimals: 0, module: "co2", roles: ["co2-valve"], onoff: true, device: "co2", read: (s) => on(s.co2?.valveOpen) },
       // default band = the CO2 process's default bubble band (co2Config.ts)
       {
-        key: "bubbles", title: "Bubbles", unit: "/min", decimals: 0, module: "co2", read: (s) => s.co2?.bubblesPerMin, wem: WEM_OFF, shownWhen: "supply",
+        key: "bubbles", title: "Bubbles", unit: "/min", decimals: 0, module: "co2", roles: ["bubble-counter"], read: (s) => s.co2?.bubblesPerMin, wem: WEM_OFF, shownWhen: "supply",
         limits: fixed(L(0, 150, BUBBLES.errMin, BUBBLES.warnMin, BUBBLES.warnMax, BUBBLES.errMax)),
       },
     ],
@@ -147,24 +155,24 @@ export const GAUGE_DEFS: GaugeDef[] = [
   {
     id: "supply", name: "Supply pressure", label: "Supply", scene: true, graphPeriod: "2d",
     modes: { analog: ["main"], graph: ["main"] },
-    values: [{ key: "main", unit: "bar", decimals: 1, module: "control", read: (s) => s.control?.supplyBar, limits: fixed(L(0, 6, 1, 1.5, 4.5, 5.5)), wem: WEM_OFF }],
+    values: [{ key: "main", unit: "bar", decimals: 1, module: "control", roles: ["fresh-water-pressure"], read: (s) => s.control?.supplyBar, limits: fixed(L(0, 6, 1, 1.5, 4.5, 5.5)), wem: WEM_OFF }],
   },
   // Water quality row of the scene (2026-10-10).
   {
     id: "no3", name: "Nitrate", label: "NO3", scene: true, graphPeriod: "1w",
     modes: { analog: ["main"], graph: ["main"] },
-    values: [{ key: "main", unit: "mg/L", decimals: 1, module: "waterQuality", read: (s) => s.waterQuality?.no3, limits: fixed(L(0, 80, null, 5, 40, 60)), wem: WEM_ON }],
+    values: [{ key: "main", unit: "mg/L", decimals: 1, module: "waterQuality", roles: ["nitrate"], read: (s) => s.waterQuality?.no3, limits: fixed(L(0, 80, null, 5, 40, 60)), wem: WEM_ON }],
   },
   {
     id: "nh4", name: "Ammonium", label: "NH4", scene: true, graphPeriod: "1w",
     modes: { analog: ["main"], graph: ["main"] },
-    values: [{ key: "main", unit: "mg/L", decimals: 3, module: "waterQuality", read: (s) => s.waterQuality?.nh4, limits: fixed(L(0, 1, null, null, 0.1, 0.5)), wem: WEM_ON }],
+    values: [{ key: "main", unit: "mg/L", decimals: 3, module: "waterQuality", roles: ["ammonium"], read: (s) => s.waterQuality?.nh4, limits: fixed(L(0, 1, null, null, 0.1, 0.5)), wem: WEM_ON }],
   },
   // Not on the scene - History, Configuration, Service.
   {
     id: "roomTemp", name: "Room temperature", label: "Room", scene: false, graphPeriod: "2d",
     modes: { analog: ["main"], graph: ["main"] },
-    values: [{ key: "main", unit: "°C", decimals: 1, module: "control", read: (s) => s.control?.roomTemp, limits: fixed(L(10, 35, null, 16, 28, null)), wem: WEM_OFF }],
+    values: [{ key: "main", unit: "°C", decimals: 1, module: "control", roles: ["room-temperature"], read: (s) => s.control?.roomTemp, limits: fixed(L(10, 35, null, 16, 28, null)), wem: WEM_OFF }],
   },
 ];
 
@@ -189,6 +197,16 @@ export function moduleInstalled(s: AquariumSnapshot, m: Module): boolean {
   return s[m] !== null && s[m] !== undefined;
 }
 
+/** A device role is missing: switched off, or not on any of the aquarium's nodes. */
+export function roleMissing(s: AquariumSnapshot, role: string): boolean {
+  return s.disabledRoles.includes(role) || (s.installedRoles !== null && !s.installedRoles.includes(role));
+}
+
+/** A value is there when its module is and none of its devices is missing. */
+export function valueInstalled(s: AquariumSnapshot, v: Pick<ValueDef, "module" | "roles">): boolean {
+  return moduleInstalled(s, v.module) && !(v.roles ?? []).some((r) => roleMissing(s, r));
+}
+
 export function zoneOf(value: number, l: Limits): "ok" | "warning" | "error" {
   if ((l.errLow != null && value < l.errLow) || (l.errHigh != null && value > l.errHigh)) return "error";
   if ((l.warnLow != null && value < l.warnLow) || (l.warnHigh != null && value > l.warnHigh)) return "warning";
@@ -200,7 +218,7 @@ export function sampleValues(s: AquariumSnapshot): Record<string, number> {
   const out: Record<string, number> = {};
   for (const g of GAUGE_DEFS) {
     for (const v of g.values) {
-      if (!moduleInstalled(s, v.module)) continue;
+      if (!valueInstalled(s, v)) continue;
       const x = v.read(s);
       if (typeof x === "number" && Number.isFinite(x)) out[`${g.id}.${v.key}`] = x;
     }
@@ -244,6 +262,8 @@ export function snapshotFrom(
     light: moduleMetrics("light"),
     equipment: { volumeL: 450, pumpMaxLph: 2400, ...(cfg.equipment ?? {}) },
     waterChangeDailyPercent: cfg.waterChange?.dailyPercent ?? 10,
+    disabledRoles: cfg.disabledRoles ?? [],
+    installedRoles: Array.isArray(control?.metrics?.installedRoles) ? control.metrics.installedRoles : null,
   };
 }
 

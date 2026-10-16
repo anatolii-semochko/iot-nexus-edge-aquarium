@@ -4,7 +4,10 @@
  * (nexus-edge AGENTS.md section 87):
  * - the aquarium = its Aquarium Control node (the process's own node_id);
  * - its modules = nodes whose parent_id is that node;
- * - each device = `capabilities.role` within its node;
+ * - each device = `capabilities.role` within its node (roles are unique
+ *   per aquarium) - except the roles switched off in the control
+ *   process's `disabledRoles` (the dashboard's Config -> Devices,
+ *   2026-10-11): absent for every process;
  * - the light = an attached aquarium-light-control node; its channel
  *   devices come from its own process's `mainChannels` config.
  *
@@ -55,6 +58,10 @@ export function createTopologyCache(apiClient: any) {
   async function load(aquariumNodeId: number): Promise<Topology> {
     const [nodes, processes] = await Promise.all([apiClient.listNodes(), apiClient.listProcesses()]);
     const members = nodes.filter((n: any) => n.id === aquariumNodeId || n.parent_id === aquariumNodeId);
+    // Devices switched off on the dashboard (Config -> Devices): left out
+    // here, so every process treats them as not installed.
+    const controlConfig = processes.find((p: any) => p.kind === NODE_TYPES.control && p.node_id === aquariumNodeId)?.config ?? {};
+    const disabled = new Set<string>(controlConfig.disabledRoles ?? []);
     members.sort((a: any, b: any) => (a.id === aquariumNodeId ? -1 : b.id === aquariumNodeId ? 1 : a.id - b.id));
     const withDevices: TopologyNode[] = await Promise.all(
       members.map(async (n: any) => {
@@ -62,7 +69,7 @@ export function createTopologyCache(apiClient: any) {
         const devices = new Map<string, TopologyDevice>();
         for (const d of full.devices ?? []) {
           const role = d.capabilities?.role;
-          if (role) devices.set(role, { id: d.id, role, nodeId: n.id, readOnly: Boolean(d.capabilities?.readOnly) });
+          if (role && !disabled.has(role)) devices.set(role, { id: d.id, role, nodeId: n.id, readOnly: Boolean(d.capabilities?.readOnly) });
         }
         return { id: n.id, type: n.type, name: n.name, simulated: Boolean(n.simulated), devices };
       }),
@@ -196,7 +203,12 @@ export async function driveStatusLeds(
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export function buildSnapshot(topology: Topology, processes: any[], controlMetrics: any) {
   const nodes = topology.nodes.map((n) => ({ id: n.id, type: n.type, parent_id: n.id === topology.aquariumNodeId ? null : topology.aquariumNodeId }));
-  return snapshotFrom(topology.aquariumNodeId, nodes, processes, controlMetrics);
+  return { ...snapshotFrom(topology.aquariumNodeId, nodes, processes, controlMetrics), installedRoles: installedRoles(topology) };
+}
+
+/** The device roles the aquarium has and uses (switched-off ones are already out of the topology). */
+export function installedRoles(topology: Topology): string[] {
+  return [...new Set(topology.nodes.flatMap((n) => [...n.devices.keys()]))];
 }
 
 /**

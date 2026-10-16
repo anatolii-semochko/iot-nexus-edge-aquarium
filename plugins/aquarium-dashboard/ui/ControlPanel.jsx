@@ -153,11 +153,11 @@ const ControlPanel = ({ elements, live, name, onSelectAquarium, lightShown, ligh
     // badges keep the light theme's colors
     <div data-coreui-theme="light" className="d-flex flex-column" style={{ position: 'absolute', inset: 0, color: 'var(--cui-body-color)', borderLeft: '1px solid var(--cui-border-color)', background: CABINET.panel }}>
       <style>{ICON_TOGGLE_CSS}</style>
-      {/* both parts reserve the scrollbar's width, so the icons end right
-          above the badges */}
+      {/* the icons run to the panel's right padding (AQUARIUM V6.png) -
+          the title row reserves no scrollbar width, only the list does */}
       <div
         className="d-flex align-items-center justify-content-between gap-2 px-3 border-bottom flex-shrink-0"
-        style={{ height: ROW_HEIGHT, overflowY: 'hidden', scrollbarGutter: 'stable', '--aq-icon-size': ICON_SIZE }}
+        style={{ height: ROW_HEIGHT, '--aq-icon-size': ICON_SIZE }}
       >
         <Nameplate name={name} aquariums={live?.aquariums} currentId={live?.aquarium?.id} onSelect={onSelectAquarium} />
         <div className="d-flex align-items-center flex-shrink-0" style={{ gap: 'clamp(0.5rem, 1.5cqw, 1.4rem)' }}>

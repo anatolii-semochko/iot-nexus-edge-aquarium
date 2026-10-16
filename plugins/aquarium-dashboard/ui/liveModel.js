@@ -1,4 +1,4 @@
-import { GAUGE_DEFS, gaugeSettings, moduleInstalled } from '../../aquarium/gauges.ts'
+import { GAUGE_DEFS, gaugeSettings, roleMissing, valueInstalled } from '../../aquarium/gauges.ts'
 
 // The info panel's elements from the aquarium's live state
 // (AGENTS_TO_DO.md 2026-10-09) - the same shape as demoElements.js, so the
@@ -15,7 +15,7 @@ const onState = (installed, on) => (!installed ? 'absent' : on ? 'active' : 'ina
 
 /** One gauge element (scene or not) - its values with their settings. */
 export const gaugeElement = (g, snap, gaugeConfig) => {
-  const installed = (v) => moduleInstalled(snap, v.module)
+  const installed = (v) => valueInstalled(snap, v)
   const toValue = (v) => {
     const set = gaugeSettings(gaugeConfig, g, v, snap)
     const raw = installed(v) ? v.read(snap) : null
@@ -84,15 +84,18 @@ export const liveElements = (snap, gaugeConfig, { light, dosing, weather }) => {
   }
 
   const clog = c?.clogPercent
+  // a device switched off (Config -> Devices) or not on the aquarium's
+  // nodes is drawn as not installed
+  const off = (role) => roleMissing(snap, role)
   const devices = [
-    { id: 'tap', name: 'Fresh water refill', state: onState(has.control, Boolean(c?.dose)) },
+    { id: 'tap', name: 'Fresh water refill', state: onState(has.control && !off('fresh-water-valve'), Boolean(c?.dose)) },
     { id: 'filter', name: 'Water filter', state: has.control ? ((c.cartridges ?? []).some((x) => x.leftL !== null && x.leftL <= 0) ? 'error' : 'active') : 'absent' },
-    { id: 'heater', name: 'Heater', state: onState(has.control, c?.heaterOn) },
-    { id: 'pump', name: 'Circulation pump', state: has.control ? (c.flowLph === null ? 'error' : c.flowLph > 0 ? 'active' : 'inactive') : 'absent' },
+    { id: 'heater', name: 'Heater', state: onState(has.control && !off('heater'), c?.heaterOn) },
+    { id: 'pump', name: 'Circulation pump', state: has.control && !off('circulation-pump') ? (c.flowLph === null ? 'error' : c.flowLph > 0 ? 'active' : 'inactive') : 'absent' },
     { id: 'strainer', name: 'Bio-filter', state: has.control ? (typeof clog === 'number' && clog > 80 ? 'error' : 'active') : 'absent' },
-    { id: 'airPump', name: 'Air pump (O2)', state: onState(has.control, c?.aerationOn) },
-    { id: 'co2', name: 'CO2 supply', state: onState(has.co2, snap.co2?.valveOpen) },
-    { id: 'uv', name: 'UV sterilizer', state: onState(has.control, c?.uvOn) },
+    { id: 'airPump', name: 'Air pump (O2)', state: onState(has.control && !off('aeration'), c?.aerationOn) },
+    { id: 'co2', name: 'CO2 supply', state: onState(has.co2 && !off('co2-valve'), snap.co2?.valveOpen) },
+    { id: 'uv', name: 'UV sterilizer', state: onState(has.control && !off('uv'), c?.uvOn) },
   ].map((d) => ({ ...d, kind: 'device' }))
 
   const channels = snap.dosing?.channels ?? []
@@ -100,25 +103,27 @@ export const liveElements = (snap, gaugeConfig, { light, dosing, weather }) => {
   const fertilizer = [1, 2, 3, 4, 5].flatMap((n, i) => {
     const ch = channels[i]
     const enabled = has.dosing && ch?.enabled !== false
+    const pumpOn = enabled && !off(`pump-${n}`)
+    const bottleOn = enabled && !off(`bottle-${n}-level`)
     const name = ch?.name ?? dosing?.config?.channels?.[i]?.name ?? `Ch ${n}`
     return [
       {
         id: `pump${n}`,
         kind: 'device',
         name: `Dosing pump ${n} (${name})`,
-        state: !enabled ? 'absent' : snap.dosing.running?.channel === i ? 'active' : 'inactive',
+        state: !pumpOn ? 'absent' : snap.dosing.running?.channel === i ? 'active' : 'inactive',
       },
       {
         id: `bottle${n}`,
         kind: 'bottle',
         name: `Fertilizer bottle ${n}`,
         unit: '%',
-        state: !enabled ? 'absent' : ch?.percent === null || ch?.percent === undefined ? 'inactive' : 'active',
-        value: ch?.percent ?? null,
+        state: !bottleOn ? 'absent' : ch?.percent === null || ch?.percent === undefined ? 'inactive' : 'active',
+        value: bottleOn ? (ch?.percent ?? null) : null,
         fertilizer: name,
         volumeL: bottleMl / 1000,
         capColor: CHANNEL_COLORS[i],
-        daysLeft: ch?.daysLeft ?? null,
+        daysLeft: bottleOn ? (ch?.daysLeft ?? null) : null,
         limits: { min: 0, max: 100, errLow: 10, warnLow: 25, warnHigh: null, errHigh: null },
       },
     ]
@@ -149,6 +154,7 @@ export const liveElements = (snap, gaugeConfig, { light, dosing, weather }) => {
     lamp,
     ...devices,
     ...fertilizer,
-    { id: 'water', kind: 'water', name: 'Water level', state: has.control ? 'active' : 'absent', level: c?.level ?? 'normal' },
+    // level switches off: no overflow / low level to show
+    { id: 'water', kind: 'water', name: 'Water level', state: has.control ? 'active' : 'absent', level: off('level-high') && off('level-low') ? 'normal' : (c?.level ?? 'normal') },
   ]
 }

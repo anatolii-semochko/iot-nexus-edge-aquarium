@@ -4,6 +4,7 @@ import { ManualTests, ProbeCalibration } from '../../aquarium/ui/TestsAndCalibra
 import DashboardModal from './DashboardModal'
 import PhotoGallery from './PhotoGallery'
 import AquariumProfileTab from './tabs/AquariumProfileTab'
+import DevicesTab from './tabs/DevicesTab'
 import ConfigurationTab from './tabs/ConfigurationTab'
 import HistoryTab from './tabs/HistoryTab'
 import LogsTab from './tabs/LogsTab'
@@ -11,8 +12,8 @@ import StatisticTab from './tabs/StatisticTab'
 
 // The dashboard's popups (AGENTS_TO_DO.md 2026-10-11, AQUARIUM V5), opened
 // from the cabinet: History (parameter charts, logs, statistics), Tasks
-// (manual tests, probe calibration), Config (the aquarium's profile,
-// gauge settings) - the
+// (manual tests, probe calibration), Config (the aquarium's profile, its
+// devices, gauge settings) - the
 // control panel's icons - and the photo gallery (the photo block). The
 // open tab of each is remembered (`prefs.<popup>Tab`).
 
@@ -23,6 +24,7 @@ export const HISTORY_TABS = [
 ]
 export const CONFIG_TABS = [
   { key: 'aquarium', label: 'Aquarium' },
+  { key: 'devices', label: 'Devices' },
   { key: 'parameters', label: 'Parameters' },
 ]
 export const TASKS_TABS = [
@@ -82,6 +84,8 @@ const DashboardPopups = ({ popup, onClose, name, prefs, setPrefs, live, elements
       {(tab) =>
         tab === 'aquarium' ? (
           live ? <AquariumProfileTab live={live} /> : <NoAquarium />
+        ) : tab === 'devices' ? (
+          live ? <DevicesTab live={live} /> : <NoAquarium />
         ) : (
           <ConfigurationTab elements={settingsElements} onValueChange={onValueChange} />
         )

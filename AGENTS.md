@@ -6836,3 +6836,58 @@ After the user's `images/AQUARIUM V5.png` (replaces the V4 layout above):
 - Every author avatar's tooltip is the user's role and name (core
   `userTitle`, nexus-edge AGENTS.md section 89); the author rows the
   routes return carry `author_roles`.
+
+## Config -> Devices: every device, switched on / off (2026-10-11)
+
+- The Config popup's tabs: Aquarium, **Devices**, Parameters.
+  `tabs/DevicesTab.jsx` lists every device an aquarium can have as
+  borderless cards that wrap with the width, grouped by module. A card
+  = one piece of equipment and its device roles (as `plugins/nodes/*/
+  node.yaml` declare them; a dosing pump and its current sensor are one
+  card), one group per module under a light grey line. Status by color, as on the scene: green active, dark grey
+  switched off, light grey not installed ("Needs <module>" when the
+  module node isn't attached).
+- **Switching off** a registered device puts its ids into the control
+  process's `disabledRoles` (roles are unique per aquarium); `plugins/aquarium/context.ts` leaves
+  them out of the topology, so every aquarium process (control, CO2,
+  water quality, dosing, simulation) treats them as not installed -
+  within the topology cache's 30 s. A missing base sensor then raises
+  the same messages as a broken one (e.g. no water temperature - the
+  heater can't run): intended.
+- **On the scene** a switched-off device is drawn as not installed (its
+  scene device, a dosing pump / bottle) and its readings are dropped at
+  once: each gauge value lists the device roles it comes from
+  (`gauges.ts` `ValueDef.roles`), and `valueInstalled` (module attached
+  and none of its roles off) decides for the dashboard (liveModel.js),
+  the history samples and the gauges' WEM checks alike - the snapshot
+  carries `disabledRoles` from the control config.
+- Two cards are not node devices: the extra filter (`optionalFilter` -
+  its name per aquarium, "Sand Filter" here; the switch is its
+  `present`) and the main light (an attached Light Control node -
+  managed on its own page, no switch).
+- Icons: `deviceIcons.jsx` - the control panel icons' line style
+  (`controlIcons.jsx` `Svg`), each drawn after its scene device; probes
+  carry their quantity as a label.
+- **Missing devices too** (2026-10-11): the control process publishes
+  `installedRoles` (its topology's roles - switched-off ones are already
+  out of it); `gauges.ts` `roleMissing` (switched off, or not on any of
+  the aquarium's nodes once that list is known) is what `valueInstalled`
+  and the scene (liveModel.js) check - so an aquarium without a device
+  (e.g. no UV) shows it greyed out like a missing module.
+
+## Second aquarium: Simple Tank (2026-10-11)
+
+`migrations/032_seed_simple_aquarium.sql` + `extra-res/devices/
+aquarium-control-02-devices.yaml` (generated from the Planted Tank's
+aquarium-control rows - keep in sync): a second Aquarium Control node
+(seed key `aquarium-control-02`, virtual, simulated) - no Nutrient
+Dosing, Water Quality or CO2 Control node and no UV sterilizer device -
+with its own "Simple Tank Control" (120 L, 80 x 35 cm surface, 40 cm
+deep, 100 W heater, 800 l/h pump at a 500 l/h target, no extra filter,
+some plants and 12 small fish) and "Simple Tank Simulation". No light
+attached. The fleet's first real second instance: the dashboard's
+nameplate becomes the aquarium chooser. Applying it: `migrate-extra`,
+then restart `device-service` (EdgeX picks the new device list up at
+start) and only then the orchestrator - started earlier, the simulation
+logs one round of "no device with name ..." until EdgeX has them.
+

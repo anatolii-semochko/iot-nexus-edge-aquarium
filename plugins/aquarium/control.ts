@@ -39,8 +39,8 @@
  * /aquarium-processes/:id/state.
  */
 
-import { buildSnapshot, createTopologyCache, deviceByRole, driveNodeSignaling, NODE_TYPES, readValues, type Topology, aquariumHoldMs, createMessageDebouncer } from "./context.ts";
-import { GAUGE_DEFS, gaugeSettings, moduleInstalled, sampleExtras, sampleValues, zoneOf } from "./gauges.ts";
+import { buildSnapshot, createTopologyCache, deviceByRole, driveNodeSignaling, NODE_TYPES, readValues, type Topology, aquariumHoldMs, createMessageDebouncer, installedRoles } from "./context.ts";
+import { GAUGE_DEFS, gaugeSettings, sampleExtras, sampleValues, valueInstalled, zoneOf } from "./gauges.ts";
 import { DEFAULT_EQUIPMENT } from "./model.ts";
 import { withControlDefaults } from "./controlConfig.ts";
 
@@ -503,6 +503,9 @@ export function registerAquariumControl(register: any, ctx: any): void {
       dose: st.dose ? { slot: st.dose.slot, doseL: st.dose.doseL } : null,
       dosePerSlotL: Math.round(dosePerSlot * 10) / 10,
       optionalFilterInLine: inLine,
+      // the aquarium's device roles in use - the dashboard greys out what
+      // isn't there (gauges.ts snapshotFrom / valueInstalled)
+      installedRoles: installedRoles(topology),
     };
     await apiClient.setMetrics(process.id, metrics as any);
 
@@ -611,7 +614,7 @@ export function registerAquariumControl(register: any, ctx: any): void {
       const errZ: Msg[] = [];
       for (const g of GAUGE_DEFS) {
         for (const v of g.values) {
-          if (v.onoff || !moduleInstalled(snap, v.module)) continue;
+          if (v.onoff || !valueInstalled(snap, v)) continue;
           const x = v.read(snap);
           if (typeof x !== "number" || !Number.isFinite(x)) continue;
           const set = gaugeSettings(gaugeConfig, g, v, snap);

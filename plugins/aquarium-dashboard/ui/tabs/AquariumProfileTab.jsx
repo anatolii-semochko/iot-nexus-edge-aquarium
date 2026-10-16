@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react'
-import { CAlert, CButton, CCol, CFormInput, CFormLabel, CFormTextarea, CInputGroup, CInputGroupText, CRow, CSpinner } from '@coreui/react'
+import { CAlert, CButton, CCard, CCardBody, CCol, CFormInput, CFormLabel, CFormTextarea, CInputGroup, CInputGroupText, CRow, CSpinner } from '@coreui/react'
 import { api, request } from 'src/api/client'
 import { formatSmartDateTime } from 'src/utils/format'
 import AuthorAvatar, { authorOf } from '../../../aquarium/ui/AuthorAvatar'
@@ -34,15 +34,29 @@ const toForm = (profile, name, config) => ({
 const numOrNull = (text) => (text === '' || text === null ? null : Number(text))
 
 const Field = ({ label, children, hint }) => (
-  <div className="mb-3">
+  <div>
     <CFormLabel className="small fw-semibold mb-1">{label}</CFormLabel>
     {children}
     {hint && <div className="form-text">{hint}</div>}
   </div>
 )
 
+// A group of the form - a borderless card like the Devices tab's; its
+// fields stacked with one even gap.
+const FormCard = ({ title, note, children }) => (
+  <CCard className="border-0 shadow-sm">
+    <CCardBody className="p-3 d-flex flex-column gap-3">
+      <div>
+        <h3 className="mb-0">{title}</h3>
+        {note && <div className="form-text mt-1">{note}</div>}
+      </div>
+      {children}
+    </CCardBody>
+  </CCard>
+)
+
 const Unit = ({ unit, children }) => (
-  <CInputGroup size="sm">
+  <CInputGroup>
     {children}
     <CInputGroupText>{unit}</CInputGroupText>
   </CInputGroup>
@@ -119,97 +133,101 @@ const AquariumProfileTab = ({ live }) => {
   }
 
   return (
-    <div style={{ maxWidth: '60rem' }}>
+    <div>
       {error && <CAlert color="danger">{error}</CAlert>}
-      <CRow className="g-4">
-        <CCol lg={6}>
-          <Field label="Name">
-            <CFormInput value={form.name} onChange={set('name')} title="The aquarium's name - also its node's name" />
-          </Field>
-          <Field label="Purpose and strategy" hint={DESCRIPTION_HINT}>
-            <CFormTextarea rows={6} value={form.description} onChange={set('description')} placeholder="e.g. A stable Dutch planted tank, slow growth, low maintenance" />
-          </Field>
-          <h6 className="mt-4">Tank</h6>
-          <div className="form-text mb-2">The Aquarium Control settings' Equipment - the simulation, water change and evaporation use them.</div>
-          <CRow className="g-2">
-            <CCol sm={6}>
-              <Field label="Water volume">
-                <Unit unit="L">
-                  <CFormInput type="number" min={1} value={form.volumeL} onChange={set('volumeL')} />
-                </Unit>
-              </Field>
-            </CCol>
-            <CCol sm={6}>
-              <Field label="Water depth to the substrate">
-                <Unit unit="cm">
-                  <CFormInput type="number" min={1} value={form.waterDepthCm} onChange={set('waterDepthCm')} />
-                </Unit>
-              </Field>
-            </CCol>
-          </CRow>
-          <Field label="Evaporation surface (length x width)" hint={surfaceHint(form)}>
-            <CInputGroup size="sm">
-              <CFormInput type="number" min={1} value={form.surfaceLengthCm} onChange={set('surfaceLengthCm')} aria-label="Surface length" />
-              <CInputGroupText>x</CInputGroupText>
-              <CFormInput type="number" min={1} value={form.surfaceWidthCm} onChange={set('surfaceWidthCm')} aria-label="Surface width" />
-              <CInputGroupText>cm</CInputGroupText>
-            </CInputGroup>
-          </Field>
-          <h6 className="mt-4">Fish and plants</h6>
-          <div className="form-text mb-2">The Aquarium Control settings' Biology - for statistics, analysis and the simulation. Empty fields use the simulation defaults (shown greyed).</div>
-          <Field label="Plants" hint="0 = none, 100 = densest planted tank - estimate by eye">
-            <Unit unit="%">
-              <CFormInput type="number" min={0} max={100} value={form.plantsPercent} placeholder={String(DEFAULT_BIOLOGY.plantsPercent)} onChange={set('plantsPercent')} />
-            </Unit>
-          </Field>
-          <Field label="Fish: small / medium / large" hint={FISH.map(([, label, size]) => `${label.toLowerCase()} ${size}`).join(', ')}>
-            <CInputGroup size="sm">
-              {FISH.map(([f, label, size]) => (
-                <React.Fragment key={f}>
-                  <CInputGroupText title={size}>{label}</CInputGroupText>
-                  <CFormInput type="number" min={0} value={form[f]} placeholder={String(DEFAULT_BIOLOGY[f])} onChange={set(f)} title={`${label} fish, ${size}`} />
-                </React.Fragment>
-              ))}
-              <CInputGroupText>pcs</CInputGroupText>
-            </CInputGroup>
-          </Field>
+      <CRow className="g-3">
+        <CCol lg={6} className="d-flex flex-column gap-3">
+          <FormCard title="Aquarium">
+            <Field label="Name">
+              <CFormInput value={form.name} onChange={set('name')} title="The aquarium's name - also its node's name" />
+            </Field>
+            <Field label="Purpose and strategy" hint={DESCRIPTION_HINT}>
+              <CFormTextarea rows={5} value={form.description} onChange={set('description')} placeholder="e.g. A stable Dutch planted tank, slow growth, low maintenance" />
+            </Field>
+          </FormCard>
+          <FormCard title="Tank" note="Used for the water changes, evaporation and the simulation.">
+            <CRow className="g-3">
+              <CCol sm={6}>
+                <Field label="Water volume">
+                  <Unit unit="L">
+                    <CFormInput type="number" min={1} value={form.volumeL} onChange={set('volumeL')} />
+                  </Unit>
+                </Field>
+              </CCol>
+              <CCol sm={6}>
+                <Field label="Water depth to the substrate">
+                  <Unit unit="cm">
+                    <CFormInput type="number" min={1} value={form.waterDepthCm} onChange={set('waterDepthCm')} />
+                  </Unit>
+                </Field>
+              </CCol>
+            </CRow>
+            <Field label="Evaporation surface (length x width)" hint={surfaceHint(form)}>
+              <CInputGroup>
+                <CFormInput type="number" min={1} value={form.surfaceLengthCm} onChange={set('surfaceLengthCm')} aria-label="Surface length" />
+                <CInputGroupText>x</CInputGroupText>
+                <CFormInput type="number" min={1} value={form.surfaceWidthCm} onChange={set('surfaceWidthCm')} aria-label="Surface width" />
+                <CInputGroupText>cm</CInputGroupText>
+              </CInputGroup>
+            </Field>
+          </FormCard>
+          <FormCard title="Fish and plants" note="Used for the statistics, analysis and the simulation. Empty fields use typical values (shown grey).">
+            <Field label="Plants" hint="0 = none, 100 = densest planted tank - estimate by eye">
+              <Unit unit="%">
+                <CFormInput type="number" min={0} max={100} value={form.plantsPercent} placeholder={String(DEFAULT_BIOLOGY.plantsPercent)} onChange={set('plantsPercent')} />
+              </Unit>
+            </Field>
+            <Field label="Fish: small / medium / large" hint={FISH.map(([, label, size]) => `${label.toLowerCase()} ${size}`).join(', ')}>
+              <CInputGroup>
+                {FISH.map(([f, label, size]) => (
+                  <React.Fragment key={f}>
+                    <CInputGroupText title={size}>{label}</CInputGroupText>
+                    <CFormInput type="number" min={0} value={form[f]} placeholder={String(DEFAULT_BIOLOGY[f])} onChange={set(f)} title={`${label} fish, ${size}`} />
+                  </React.Fragment>
+                ))}
+                <CInputGroupText>pcs</CInputGroupText>
+              </CInputGroup>
+            </Field>
+          </FormCard>
         </CCol>
-        <CCol lg={6}>
-          <h6>Location</h6>
-          <Field label="Address">
-            <CFormInput value={form.address} onChange={set('address')} placeholder="Street, city, room" />
-          </Field>
-          <CRow className="g-2">
-            <CCol sm={6}>
-              <Field label="Latitude">
-                <CFormInput type="number" step="any" min={-90} max={90} value={form.latitude} onChange={set('latitude')} placeholder="50.4501" />
-              </Field>
-            </CCol>
-            <CCol sm={6}>
-              <Field label="Longitude">
-                <CFormInput type="number" step="any" min={-180} max={180} value={form.longitude} onChange={set('longitude')} placeholder="30.5234" />
-              </Field>
-            </CCol>
-          </CRow>
-          <h6 className="mt-4">Responsible person</h6>
-          <Field label="Name">
-            <CFormInput value={form.contact_name} onChange={set('contact_name')} />
-          </Field>
-          <CRow className="g-2">
-            <CCol sm={6}>
-              <Field label="Phone">
-                <CFormInput type="tel" value={form.contact_phone} onChange={set('contact_phone')} placeholder="+380 ..." />
-              </Field>
-            </CCol>
-            <CCol sm={6}>
-              <Field label="Email">
-                <CFormInput type="email" value={form.contact_email} onChange={set('contact_email')} />
-              </Field>
-            </CCol>
-          </CRow>
+        <CCol lg={6} className="d-flex flex-column gap-3">
+          <FormCard title="Location">
+            <Field label="Address">
+              <CFormInput value={form.address} onChange={set('address')} placeholder="Street, city, room" />
+            </Field>
+            <CRow className="g-3">
+              <CCol sm={6}>
+                <Field label="Latitude">
+                  <CFormInput type="number" step="any" min={-90} max={90} value={form.latitude} onChange={set('latitude')} placeholder="50.4501" />
+                </Field>
+              </CCol>
+              <CCol sm={6}>
+                <Field label="Longitude">
+                  <CFormInput type="number" step="any" min={-180} max={180} value={form.longitude} onChange={set('longitude')} placeholder="30.5234" />
+                </Field>
+              </CCol>
+            </CRow>
+          </FormCard>
+          <FormCard title="Responsible person">
+            <Field label="Name">
+              <CFormInput value={form.contact_name} onChange={set('contact_name')} />
+            </Field>
+            <CRow className="g-3">
+              <CCol sm={6}>
+                <Field label="Phone">
+                  <CFormInput type="tel" value={form.contact_phone} onChange={set('contact_phone')} placeholder="+380 ..." />
+                </Field>
+              </CCol>
+              <CCol sm={6}>
+                <Field label="Email">
+                  <CFormInput type="email" value={form.contact_email} onChange={set('contact_email')} />
+                </Field>
+              </CCol>
+            </CRow>
+          </FormCard>
         </CCol>
       </CRow>
-      <div className="d-flex align-items-center gap-3 mt-2">
+      <div className="d-flex align-items-center gap-3 mt-3">
         <CButton color="primary" disabled={busy} onClick={save} title="Save the aquarium's name, profile, tank, fish and plants">
           {busy ? <CSpinner size="sm" /> : 'Save'}
         </CButton>
