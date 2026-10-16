@@ -1,5 +1,9 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import type { Pool } from "pg";
+import { CONTROL_CONFIG_SCHEMA } from "./controlConfig.ts";
+import { CO2_CONFIG_SCHEMA } from "./co2Config.ts";
+import { DOSING_CONFIG_SCHEMA } from "./dosingConfig.ts";
+import { WQ_CONFIG_SCHEMA } from "./wqConfig.ts";
 
 // Aquarium modules' private routes (AGENTS_TO_DO.md 2026-10-09). `pool`
 // comes from core's apiPlugins.ts (see aquarium-light-control/api.ts's
@@ -40,6 +44,8 @@ interface PluginContext {
     query(keys: string[], from: number, to: number, points?: number): Promise<Record<string, { t: number; v: number }[]>>;
     consumption(keys: string[], from: number, to: number): Promise<Record<string, number>>;
   };
+  // a process kind's config schema (core configSchemas.ts) - edits checked on the server, served to UIs / the AI assistant
+  registerConfigSchema: (kind: string, schema: object) => void;
 }
 
 // The session's user id - on a route behind requireAuth.
@@ -50,7 +56,14 @@ const sessionUserId = (request: FastifyRequest) => (request as unknown as { user
 const AUTHOR_COLUMNS =
   "u.username AS author_username, u.display_name AS author_display_name, u.avatar_path AS author_avatar_path, u.roles AS author_roles";
 
-export default async function (app: FastifyInstance, { pool, requireAuth, logCommand, media, resizeJpeg, previewMaxSide, series }: PluginContext): Promise<void> {
+export default async function (app: FastifyInstance, { pool, requireAuth, logCommand, media, resizeJpeg, previewMaxSide, series, registerConfigSchema }: PluginContext): Promise<void> {
+  // The modules' config schemas (configSchema.ts - built from each config
+  // module's defaults and field rules): the core checks config edits by them
+  registerConfigSchema("aquarium-control", CONTROL_CONFIG_SCHEMA);
+  registerConfigSchema("aquarium-co2-control", CO2_CONFIG_SCHEMA);
+  registerConfigSchema("aquarium-nutrient-dosing", DOSING_CONFIG_SCHEMA);
+  registerConfigSchema("aquarium-water-quality", WQ_CONFIG_SCHEMA);
+
   // Persistent runtime state of an aquarium process (migrations/023) -
   // what must survive an orchestrator restart but isn't a setting: the
   // simulation's model state, a control process's counters (UV lamp
@@ -247,7 +260,7 @@ export default async function (app: FastifyInstance, { pool, requireAuth, logCom
   // core Data Logger; these routes keep the dashboard's history API: the
   // keys as before, the series behind them. (migrations/029's
   // aquarium_history - the old per-minute rows, moved into the series by
-  // migrations/039, no longer written.)
+  // migrations/039, the table dropped by 043.)
   const controlOf = async (aquariumNodeId: number): Promise<number | null> =>
     (await pool.query<{ id: number }>("SELECT id FROM processes WHERE kind = 'aquarium-control' AND node_id = $1", [aquariumNodeId])).rows[0]
       ?.id ?? null;

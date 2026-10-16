@@ -18,6 +18,11 @@
  */
 
 import { INTERNAL_FILTER_IDS } from "./services.ts";
+import { ruleOf, type FieldRule } from "./configSchema.ts";
+import { CONTROL_CONFIG_RULES } from "./controlConfig.ts";
+import { CO2_CONFIG_RULES } from "./co2Config.ts";
+import { DOSING_CONFIG_RULES } from "./dosingConfig.ts";
+import { WQ_CONFIG_RULES } from "./wqConfig.ts";
 
 export type ConfigOwner = "control" | "co2" | "dosing" | "waterQuality" | "light";
 export interface Binding {
@@ -48,7 +53,8 @@ export interface SafetyRule {
   hint: string;
   // the device role the condition is measured by (the rule is shown only with it)
   role: string;
-  threshold?: { bind: Binding; unit: string; label: string; step?: number; min?: number };
+  // its limits - the config's field rules (limitsOf)
+  threshold?: { bind: Binding; unit: string; label: string; step?: number };
   cells: SafetyCell[];
   // the condition: `value` - the role's reading (null - failed, undefined
   // - no sensor), `threshold` - the bound threshold's value
@@ -93,7 +99,7 @@ export const SAFETY_RULES: SafetyRule[] = [
     name: "No circulation flow",
     hint: "The flow meter shows less than this - a flow-through heater or CO2 reactor without water.",
     role: "circulation-flow",
-    threshold: { bind: ctl("safety", "noFlowLph"), unit: "l/h", label: "<", min: 0 },
+    threshold: { bind: ctl("safety", "noFlowLph"), unit: "l/h", label: "<" },
     // a failed meter counts as no flow (a heater / reactor must not run blind); no meter - not decided
     when: (v, t) => v === null || below(v, t),
     cells: [
@@ -106,7 +112,7 @@ export const SAFETY_RULES: SafetyRule[] = [
     name: "O2 critically low",
     hint: "Fish safety: aeration runs whatever its mode or schedule.",
     role: "do-saturation",
-    threshold: { bind: ctl("aeration", "o2Emergency"), unit: "%", label: "<", min: 0 },
+    threshold: { bind: ctl("aeration", "o2Emergency"), unit: "%", label: "<" },
     when: (v, t) => below(v, t),
     cells: [{ service: "aeration", action: "force", fixed: true }],
   },
@@ -115,7 +121,7 @@ export const SAFETY_RULES: SafetyRule[] = [
     name: "O2 low for CO2",
     hint: "No CO2 into water short of oxygen.",
     role: "do-saturation",
-    threshold: { bind: co2("safety", "o2Min"), unit: "%", label: "<", min: 0 },
+    threshold: { bind: co2("safety", "o2Min"), unit: "%", label: "<" },
     when: (v, t) => below(v, t),
     cells: [{ service: "co2", action: "stop", fixed: true }],
   },
@@ -133,7 +139,7 @@ export const SAFETY_RULES: SafetyRule[] = [
     name: "Overheating",
     hint: "The water is warmer than the heater's off point by more than this - an error (a stuck heater relay, a hot room).",
     role: "water-temperature",
-    threshold: { bind: ctl("safety", "overheatC"), unit: "°C over off", label: ">", step: 0.5, min: 0 },
+    threshold: { bind: ctl("safety", "overheatC"), unit: "°C over off", label: ">", step: 0.5 },
     // relative to the heater's off point
     when: (v, t, c) => typeof v === "number" && t !== undefined && c.control !== undefined && v > c.control.heater.offAbove + t,
     cells: [{ service: "heating", action: "error", fixed: true }],
@@ -169,6 +175,16 @@ export const SAFETY_ADVANCED: { id: string; label: string; hint: string; unit: s
   { id: "currentMin", label: "Fertilizers: pump current min", hint: "Less while dosing - a dry run or no pump.", unit: "mA", bind: dosing("current", "minMa"), module: "dosing" },
   { id: "currentMax", label: "Fertilizers: pump current max", hint: "More while dosing - a jammed pump or a blocked hose.", unit: "mA", bind: dosing("current", "maxMa"), module: "dosing" },
 ];
+
+const RULES: Record<ConfigOwner, Record<string, FieldRule>> = {
+  control: CONTROL_CONFIG_RULES,
+  co2: CO2_CONFIG_RULES,
+  dosing: DOSING_CONFIG_RULES,
+  waterQuality: WQ_CONFIG_RULES,
+  light: {},
+};
+/** A bound field's limits - the same rules the server checks edits by (configSchema.ts). */
+export const limitsOf = (bind: Binding): FieldRule => ruleOf(RULES[bind.owner], bind.path) ?? {};
 
 /** A value at `path` inside a (merged) config. */
 export const readPath = (config: any, path: string[]): any => path.reduce((o, k) => (o == null ? undefined : o[k]), config);

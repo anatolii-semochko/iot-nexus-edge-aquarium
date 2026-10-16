@@ -336,6 +336,27 @@ export async function driveNodeSignaling(
 const DEFAULT_HOLD_MS = 10_000;
 
 /**
+ * A process's pending one-shot commands (nexus-edge process_commands - a
+ * calibration start, a replacement done, a test; AGENTS_TO_DO.md
+ * 2026-10-16, tech debt 6 - no longer `config.actionRequest`): each is
+ * applied as the request `{id, action, ...params}` and reported done
+ * (a failure - done with `{error}`, never retried forever). They come with
+ * the tick's process list; one older than the api's TTL never comes.
+ */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+export async function takeCommands(apiClient: any, process: any, apply: (request: any) => unknown): Promise<void> {
+  for (const command of process.commands ?? []) {
+    let result: unknown = { ok: true };
+    try {
+      await apply({ ...(command.params ?? {}), id: command.id, action: command.action });
+    } catch (err) {
+      result = { error: err instanceof Error ? err.message : String(err) };
+    }
+    await apiClient.completeCommand(process.id, command.id, result).catch(() => undefined);
+  }
+}
+
+/**
  * A module's messages about its one service (AGENTS_TO_DO.md 2026-10-16,
  * tech debt 2): each gets `subject` (the services.ts id - the CO2 module's
  * "co2", the dosing module's "nutrition") unless it names its own. The

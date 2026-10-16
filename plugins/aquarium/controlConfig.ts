@@ -6,6 +6,7 @@
  */
 
 import { DEFAULT_SERVICES } from "./services.ts";
+import { configSchema, type ConfigRules } from "./configSchema.ts";
 
 export const DEFAULT_CONTROL_CONFIG = {
   // the aquarium's services - ON/OFF, parents, filtration/heating
@@ -99,6 +100,59 @@ export const DEFAULT_CONTROL_CONFIG = {
 };
 
 export type ControlConfig = typeof DEFAULT_CONTROL_CONFIG;
+
+// The fields' rules (configSchema.ts - the server checks edits by them,
+// the UI takes its limits from them). Times "HH:MM", 00-24.
+export const CONTROL_CONFIG_RULES: ConfigRules = {
+  services: { any: true, description: "The services (services.ts): ON/OFF, parents, schedules" },
+  "heater.onBelow": { min: 0, max: 40 },
+  "heater.offAbove": { min: 0, max: 40 },
+  "safety.noFlowLph": { min: 0 },
+  "safety.overheatC": { min: 0, max: 10 },
+  "safety.clogStepPercent": { min: 1, max: 100 },
+  "pump.targetFlowLph": { min: 0 },
+  "pump.calibrationMinutes": { min: 1, max: 30, integer: true },
+  "pump.calibrationLagSeconds": { min: 0, max: 60 },
+  "aeration.mode": { enum: ["schedule", "oxygen"] },
+  "aeration.windows[].on": { time: true },
+  "aeration.windows[].off": { time: true },
+  "aeration.o2OnBelow": { min: 0, max: 200 },
+  "aeration.o2OffAbove": { min: 0, max: 200 },
+  "aeration.o2Emergency": { min: 0, max: 200 },
+  "waterChange.dailyPercent": { min: 0, max: 50 },
+  "waterChange.times[]": { time: true },
+  "waterChange.minSupplyBar": { min: 0, max: 10 },
+  "waterChange.expectedLpm": { min: 0 },
+  "waterChange.noProgressS": { min: 1, max: 600 },
+  "waterChange.leakLiters": { min: 0 },
+  "waterChange.leakWindowMin": { min: 1, max: 1440 },
+  "uv.windows[].on": { time: true },
+  "uv.windows[].off": { time: true },
+  "uv.lampLifeHours": { min: 1 },
+  filters: { any: true, description: "The filters (FilterDef list, at most MAX_FILTERS; null - from the old fields)" },
+  "cartridge.warnPercent": { min: 0, max: 100 },
+  "cartridge.errorPercent": { min: 0, max: 100 },
+  "cartridge.list[].capacityL": { min: 1 },
+  "cartridge.list[].warnPercent": { min: 0, max: 100 },
+  "cartridge.list[].errorPercent": { min: 0, max: 100 },
+  "manualTests.intervalDays": { map: true, description: "Reminder interval in days per test (0 - none)" },
+  "manualTests.intervalDays{}": { min: 0, max: 365 },
+  "manualTests.tolerance": { map: true, description: "How far a probe may differ from a fresh manual test" },
+  "manualTests.tolerance{}": { min: 0 },
+  "calibration.intervalDays": { map: true, description: "Calibration interval in days per probe (0 - none)" },
+  "calibration.intervalDays{}": { min: 0, max: 365 },
+  "signaling.levels": { map: true, description: "WEM levels per message kind (messages.ts): {warning, error}, null - not raised" },
+  "signaling.levels{}": { any: true },
+  "signaling.quietHours.on": { time: true },
+  "signaling.quietHours.off": { time: true },
+  "signaling.quietHours.errorsFromLevel": { min: 1, integer: true },
+  "maintenance.durationMin": { min: 1, max: 1440 },
+};
+
+export const CONTROL_CONFIG_SCHEMA = configSchema(DEFAULT_CONTROL_CONFIG, CONTROL_CONFIG_RULES, {
+  title: "Aquarium Control config",
+  description: "The aquarium's base process: services, heater, pump, aeration, water change, UV, filters, cartridges, tests, signaling, maintenance",
+});
 
 // --- filters ----------------------------------------------------------------
 

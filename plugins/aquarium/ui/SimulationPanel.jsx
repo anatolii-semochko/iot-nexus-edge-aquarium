@@ -2,7 +2,7 @@ import React, { useState } from 'react'
 import { CAlert, CBadge, CButton, CCol, CFormSwitch, CRow } from '@coreui/react'
 import { api, request } from 'src/api/client'
 import { useProcessLiveState } from 'src/api/useLiveProcess'
-import { PanelFrame } from './fields'
+import { PanelFrame, sendAction } from './fields'
 
 // Expandable-row panel of the "aquarium-simulation" process kind
 // (AGENTS_TO_DO.md 2026-10-09 S2, moved off the dashboard to the
@@ -95,7 +95,7 @@ const SimulationPanel = ({ process: sim, onConfigChange }) => {
     setFaults({ ...faults, [key]: list })
   }
   const action = (name, extra, label) =>
-    run(() => api.setProcessConfig(sim.id, { actionRequest: { id: Date.now(), action: name, ...extra } }), `${label} - done in the model`)
+    run(() => sendAction(sim.id, name, extra), `${label} - done in the model`)
   const takeSamples = () =>
     run(async () => {
       const truth = { KH: model.kh, pH: model.ph, NO3: model.no3, NH4: model.nh4 }

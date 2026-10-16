@@ -15,6 +15,12 @@ import { sameValue } from '../sameValue'
 // fails). Writes of one process go one after another, each built on the
 // edits before it - quick edits never overwrite each other (Service ->
 // Control uses it too). `bind` - safety.ts Binding {owner, path}.
+// Each write names the stamps of its sections it saw (`$seen`, the
+// process's config_stamps - AGENTS_TO_DO.md 2026-10-16, tech debt 6): a
+// section someone else changed since is refused (409) - the error says
+// who, the reload shows their values. Its own writes' stamps (the PATCH
+// answers) count as seen, so quick edits of one section don't refuse
+// each other.
 
 // the control config with its services merged service by service (services.ts)
 const controlMerged = (c) => ({ ...withControlDefaults(c), services: withServiceDefaults(c.services) })
@@ -30,6 +36,8 @@ export const useConfigEdits = (live) => {
   const latest = useRef({})
   // one write at a time per process, in the order of the commits
   const queues = useRef({})
+  // owner -> the stamps this editor's own writes got back
+  const ownStamps = useRef({})
   const [error, setError] = useState(null)
   const processOf = { control: live?.control, co2: live?.co2, dosing: live?.dosing, waterQuality: live?.waterQuality, light: live?.light }
   // the processes as of the latest render (a write finishing later reads them)
@@ -81,7 +89,11 @@ export const useConfigEdits = (live) => {
     const id = processOf[owner].id
     const write = (queues.current[owner] ?? Promise.resolve()).then(async () => {
       try {
-        await api.setProcessConfig(id, patch)
+        // the newest stamp known of each section: the live row's or an own write's
+        const liveStamps = current.current[owner]?.config_stamps ?? {}
+        const newest = (s) => [liveStamps[s]?.at, ownStamps.current[owner]?.[s]?.at].filter(Boolean).sort((a, b) => Date.parse(b) - Date.parse(a))[0] ?? null
+        const result = await api.setProcessConfig(id, { ...patch, $seen: Object.fromEntries(sections.map((s) => [s, newest(s)])) })
+        if (result?.stamps) ownStamps.current[owner] = result.stamps
         const from = current.current[owner]?.config
         // still this edit (not a later one of the same section)
         update((p) => ({
@@ -93,6 +105,8 @@ export const useConfigEdits = (live) => {
         live.refresh()
       } catch (err) {
         setError(err.message)
+        // changed by someone else (409): show their values
+        if (err.status === 409) live.refresh()
         update((p) => {
           const mine = { ...(p[owner] ?? {}) }
           sections.forEach((s) => mine[s]?.value === entries[s].value && delete mine[s])

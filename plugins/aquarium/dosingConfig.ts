@@ -7,6 +7,8 @@
  * on (auto, needs a light). Channels are dosed one after another with
  * `pauseSeconds` between them (e.g. Fe and P never mixed at once).
  */
+import { configSchema, type ConfigRules } from "./configSchema.ts";
+
 export const CHANNELS = 5;
 
 export const DEFAULT_DOSING_CONFIG = {
@@ -34,6 +36,31 @@ export const DEFAULT_DOSING_CONFIG = {
 };
 
 export type DosingConfig = typeof DEFAULT_DOSING_CONFIG;
+
+// The fields' rules (configSchema.ts - the server checks edits, the UI takes its limits).
+export const DOSING_CONFIG_RULES: ConfigRules = {
+  "channels[].dailyMl": { min: 0, max: 1000 },
+  "timing.mode": { enum: ["schedule", "beforeLight"] },
+  "timing.time": { time: true },
+  "timing.beforeLightMin": { min: 0, max: 600 },
+  "timing.catchUpMin": { min: 0, max: 1440 },
+  pauseSeconds: { min: 0, max: 3600 },
+  "check.warnPercent": { min: 0, max: 100 },
+  "check.errorPercent": { min: 0, max: 100 },
+  "check.minDispensedMl": { min: 0 },
+  "reserve.warnPercent": { min: 0, max: 100 },
+  "reserve.errorPercent": { min: 0, max: 100 },
+  "current.minMa": { min: 0, max: 5000 },
+  "current.maxMa": { min: 0, max: 5000 },
+  "levelCalibration.portionMl": { min: 1, max: 1000 },
+  "pumpCalibration.pulseSeconds": { min: 1, max: 600 },
+  "pumpCalibration.pauseSeconds": { min: 0, max: 600 },
+};
+
+export const DOSING_CONFIG_SCHEMA = configSchema(DEFAULT_DOSING_CONFIG, DOSING_CONFIG_RULES, {
+  title: "Aquarium Nutrient Dosing config",
+  description: "Fertilizer channels, dose timing, daily check, reserve, pump current, calibrations",
+});
 
 export function withDosingDefaults(config: Record<string, any>): DosingConfig {
   const out: Record<string, any> = {};

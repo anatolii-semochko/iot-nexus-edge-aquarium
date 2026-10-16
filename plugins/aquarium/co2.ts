@@ -30,14 +30,14 @@
  */
 
 import { duringMaintenance, inMaintenance, withLevels } from "./messages.ts";
-import { cachedFleet, createLightPeriodCache, createTopologyCache, driveNodeSignaling, deviceByRole, dropStale, NODE_TYPES, readValues, aquariumHoldMs, createMessageDebouncer, aboutService } from "./context.ts";
+import { cachedFleet, createLightPeriodCache, createTopologyCache, driveNodeSignaling, deviceByRole, dropStale, NODE_TYPES, readValues, aquariumHoldMs, createMessageDebouncer, aboutService, takeCommands } from "./context.ts";
 import { inWindows } from "./control.ts";
 import { DEFAULT_EQUIPMENT } from "./model.ts";
 import { phForCo2, withCo2Defaults } from "./co2Config.ts";
 import { evaluateSafety, ruleName, safetyOf } from "./safety.ts";
 import { withControlDefaults } from "./controlConfig.ts";
 import { valueLimits } from "./gauges.ts";
-import { gateOf, withServiceDefaults } from "./services.ts";
+import { gateOf, localDate, withServiceDefaults } from "./services.ts";
 
 const SAVE_INTERVAL_MS = 60_000;
 const BASELINE_MINUTES = 10;
@@ -87,10 +87,6 @@ const freshState = (): Co2State => ({
   ratePerDay: null,
 });
 
-const localDate = (now: number) => {
-  const d = new Date(now);
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
-};
 
 function validNumber(v: unknown, min: number, max: number): number | null {
   const n = Number(v);
@@ -217,11 +213,11 @@ export function registerAquariumCo2Control(register: any, ctx: any): void {
       messages.push({ code: `refill_${now}`, level: 1, text });
     };
     // a new / refilled cylinder recorded by hand (Service: the CO2 storage's maintenance)
-    const request = process.config?.actionRequest;
-    if (request?.id !== undefined && request.id !== st.lastActionId) {
+    await takeCommands(apiClient, process, (request) => {
+      if (request.id === st.lastActionId) return;
       st.lastActionId = request.id;
-      if (request.action === "cylinderReplaced" && now - request.id < 10 * 60_000) refilled("CO2 cylinder replaced / refilled");
-    }
+      if (request.action === "cylinderReplaced") refilled("CO2 cylinder replaced / refilled");
+    });
 
     // --- the CO2 window
     const period = await lightPeriod(topology);

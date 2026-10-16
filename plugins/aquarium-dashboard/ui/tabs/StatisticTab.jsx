@@ -2,30 +2,15 @@ import React, { useEffect, useState } from 'react'
 import { CSpinner, CTable, CTableBody, CTableDataCell, CTableHead, CTableHeaderCell, CTableRow } from '@coreui/react'
 import { request } from 'src/api/client'
 import { roleMissing } from '../../../aquarium/gauges.ts'
+import { useDashboardSource } from '../dashboardSource'
 
 // Statistic tab (AGENTS_TO_DO.md 2026-10-06): what the aquarium consumes -
 // water, CO2, each fertilizer, electricity per device - today, this month
 // and this year. Live (2026-10-09): GET /aquarium-statistics over the
 // aquarium's history (counters' growth, CO2 storage pressure drops
-// converted to grams, energy from the per-device power samples). The demo
-// keeps its fixed daily rates (DEMO_RATES).
-
-// [group, name, unit, per day, decimals]
-const DEMO_RATES = [
-  ['Water', 'Fresh water refill', 'L', 4.2, 1],
-  ['CO2', 'CO2', 'g', 11.5, 0],
-  ['Fertilizers', 'N', 'ml', 3.0, 1],
-  ['Fertilizers', 'P', 'ml', 1.2, 1],
-  ['Fertilizers', 'K', 'ml', 2.4, 1],
-  ['Fertilizers', 'Fe', 'ml', 0.8, 1],
-  ['Fertilizers', 'Micro', 'ml', 1.0, 1],
-  ['Electricity', 'Main Light', 'kWh', 0.6, 2],
-  ['Electricity', 'Heater', 'kWh', 0.35, 2],
-  ['Electricity', 'Circulation pump', 'kWh', 0.68, 2],
-  ['Electricity', 'Air compressor', 'kWh', 0.05, 2],
-  ['Electricity', 'UV sterilizer', 'kWh', 0.03, 2],
-  ['Other', 'Filter cartridges', 'pcs', 1 / 180, 2],
-]
+// converted to grams, energy from the per-device power samples). Without a
+// live aquarium - the dashboard source's statistics (dashboardSource.jsx -
+// the demo's fixed rates).
 
 const startOf = (unit) => {
   const d = new Date()
@@ -134,25 +119,12 @@ const StatTable = ({ periods, rows }) => (
   </CTable>
 )
 
-// `live` - useAquariumLive's result, absent in the demo.
+// `live` - useAquariumLive's result, absent without an aquarium.
 const StatisticTab = ({ live }) => {
+  const { statistics } = useDashboardSource()
   if (live?.aquarium) return <LiveStatistic live={live} />
-  const now = new Date()
-  const dayFraction = (now.getHours() * 60 + now.getMinutes()) / 1440
-  const dayOfMonth = now.getDate() - 1 + dayFraction
-  const yearStart = new Date(now.getFullYear(), 0, 1)
-  const dayOfYear = (now - yearStart) / (24 * 3600 * 1000)
-  const periods = [
-    ['Today', dayFraction],
-    ['This month', dayOfMonth],
-    ['This year', dayOfYear],
-  ]
-  return (
-    <StatTable
-      periods={periods.map(([label]) => label)}
-      rows={DEMO_RATES.map(([group, name, unit, rate, decimals]) => [group, name, unit, periods.map(([, days]) => rate * days), decimals])}
-    />
-  )
+  const stats = statistics?.()
+  return stats ? <StatTable periods={stats.periods} rows={stats.rows} /> : null
 }
 
 export default StatisticTab

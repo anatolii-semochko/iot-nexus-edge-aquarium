@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react'
-import sampleImage from './assets/aquarium-image.jpg'
+import { useDashboardSource } from './dashboardSource'
 import { STATE_COLORS } from './panelTheme'
 import { photoUrl, photosApi } from './photosApi'
 
@@ -7,7 +7,7 @@ import { photoUrl, photosApi } from './photosApi'
 // 2026-10-11, AQUARIUM V5.png): the aquarium's newest photo, cropped to
 // the block's fixed proportions; with no photo yet, a note in the light
 // grey of a device that isn't there, offering to add one. A click opens
-// the photo gallery (`onOpen`). The demo shows a bundled sample photo.
+// the photo gallery (`onOpen`). Without an aquarium - the dashboard source's sample photo (the demo's).
 // `reloadToken` - bumped when the gallery changed.
 
 // Width / height of the block (AQUARIUM V5.png: 516 x 228 px).
@@ -29,8 +29,9 @@ const NoPhoto = () => {
   )
 }
 
-// `aquariumNodeId` - null in the demo.
+// `aquariumNodeId` - null without an aquarium.
 const PhotoBlock = ({ aquariumNodeId, reloadToken, onOpen }) => {
+  const { samplePhoto } = useDashboardSource()
   const [latest, setLatest] = useState(undefined)
   useEffect(() => {
     if (!aquariumNodeId) return undefined
@@ -43,7 +44,7 @@ const PhotoBlock = ({ aquariumNodeId, reloadToken, onOpen }) => {
       cancelled = true
     }
   }, [aquariumNodeId, reloadToken])
-  const src = !aquariumNodeId ? sampleImage : latest ? photoUrl(latest) : null
+  const src = !aquariumNodeId ? samplePhoto ?? null : latest ? photoUrl(latest) : null
   return (
     <button
       type="button"

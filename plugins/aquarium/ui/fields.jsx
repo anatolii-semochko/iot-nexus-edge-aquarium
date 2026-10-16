@@ -184,9 +184,8 @@ export const WindowsField = ({ label, windows, onChange, max = 6, conflicts = {}
   </div>
 )
 
-/** A one-shot command to a process (`config.actionRequest`, monotonic id). */
-export const sendAction = (processId, action, extra = {}) =>
-  api.setProcessConfig(processId, { actionRequest: { id: Date.now(), action, ...extra } })
+/** A one-shot command to a process (the core's process commands - not its config). */
+export const sendAction = (processId, action, extra = {}) => api.sendProcessCommand(processId, action, extra)
 
 /** A number for display: at most `decimals` digits after the point, no trailing zeros. */
 export const formatNumber = (value, decimals = 2) => String(Number(value.toFixed(decimals)))

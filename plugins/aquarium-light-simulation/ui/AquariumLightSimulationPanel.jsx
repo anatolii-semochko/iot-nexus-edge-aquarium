@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react'
 import { CBadge, CSpinner, CTable, CTableBody, CTableDataCell, CTableHead, CTableHeaderCell, CTableRow } from '@coreui/react'
 import { api } from 'src/api/client'
 import { useDeviceLiveState } from 'src/api/useLiveDevice'
+import { channelPairs, rolesOf } from '../../aquarium-light-control/lightDevices.ts'
 
 // One channel's own row - target/actual device names (fetched once,
 // GET /devices/:id) with their live values overlaid (useDeviceLiveState,
@@ -67,8 +68,17 @@ const ChannelRow = ({ channel }) => {
  * (ProcessesTable.jsx), not duplicated here.
  */
 const AquariumLightSimulationPanel = ({ process }) => {
-  const channels = process.config?.channels ?? []
-  if (channels.length === 0) return <CSpinner size="sm" />
+  // the channels: the target / actual pairs by their roles on the process's node (lightDevices.ts)
+  const [channels, setChannels] = useState(null)
+  useEffect(() => {
+    if (process.node_id == null) return
+    api
+      .getNode(process.node_id)
+      .then((node) => setChannels(channelPairs(rolesOf(node))))
+      .catch(() => setChannels([]))
+  }, [process.node_id])
+  if (channels === null) return <CSpinner size="sm" />
+  if (channels.length === 0) return <div className="small text-body-secondary px-2 pb-3">No light channel devices on this node.</div>
 
   return (
     <div className="pt-0 pb-3 px-2">

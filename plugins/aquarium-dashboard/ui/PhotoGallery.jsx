@@ -45,10 +45,11 @@ const IMAGE_TYPES = 'image/jpeg,image/png,image/webp'
 const THUMB = { width: '6rem', height: '4rem', objectFit: 'cover', borderRadius: '0.25rem', cursor: 'zoom-in', display: 'block' }
 const MEDIUM = { width: '100%', maxHeight: '22rem', objectFit: 'contain', borderRadius: '0.375rem', cursor: 'zoom-in', display: 'block' }
 
-// The AI analysis shown until a photo has its own (`data.ai`) - static
-// base data of the demo: what an analysis will tell.
-const DEMO_ANALYSIS = {
-  demo: true,
+// The AI analysis shown until a photo has its own (`data.ai`) - a static
+// sample of what an analysis will tell (until the AI Analyzer is attached -
+// the next development section; not the demo package's).
+const SAMPLE_ANALYSIS = {
+  sample: true,
   summary: 'Healthy planted tank, clear water, light algae on the front glass.',
   items: [
     ['Water clarity', 'clear'],
@@ -95,7 +96,7 @@ const Detail = ({ label, children }) => (
 // The expanded row: the photo (medium) and its details.
 const PhotoDetails = ({ photo, onOpen, onRename }) => {
   const [pixels, setPixels] = useState(null)
-  const ai = photo.data?.ai ?? DEMO_ANALYSIS
+  const ai = photo.data?.ai ?? SAMPLE_ANALYSIS
   return (
     <div className="d-flex flex-column flex-lg-row gap-3 p-2">
       <div className="flex-shrink-0" style={{ flexBasis: '45%' }}>
@@ -124,9 +125,9 @@ const PhotoDetails = ({ photo, onOpen, onRename }) => {
         <div className="border rounded p-2 small">
           <div className="d-flex align-items-center gap-2 mb-1">
             <span className="fw-semibold">AI analysis</span>
-            {ai.demo && (
-              <CBadge color="secondary" title="Static base data - the photo is not analysed yet">
-                demo
+            {ai.sample && (
+              <CBadge color="secondary" title="A static sample - the photo is not analysed yet">
+                sample
               </CBadge>
             )}
           </div>

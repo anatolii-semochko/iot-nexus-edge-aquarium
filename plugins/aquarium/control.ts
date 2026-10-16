@@ -42,15 +42,17 @@
  */
 
 import { duringMaintenance, inMaintenance, withLevels } from "./messages.ts";
-import { buildSnapshot, createTopologyCache, deviceByRole, driveNodeSignaling, dropStale, NODE_TYPES, readValues, type Topology, aquariumHoldMs, createMessageDebouncer, installedRoles, RECORD_TABLES, whenChanged } from "./context.ts";
+import { buildSnapshot, createTopologyCache, deviceByRole, driveNodeSignaling, dropStale, NODE_TYPES, readValues, type Topology, aquariumHoldMs, createMessageDebouncer, installedRoles, RECORD_TABLES, takeCommands, whenChanged } from "./context.ts";
 import { GAUGE_DEFS, gaugeSettings, sampleExtras, sampleValues, valueInstalled, zoneOf } from "./gauges.ts";
 import { targetBand, targetOf } from "./targets.ts";
 import { withCo2Defaults } from "./co2Config.ts";
 import { seriesDefault } from "./seriesDefaults.ts";
 import { DEFAULT_EQUIPMENT } from "./model.ts";
-import { gateOf, INTERNAL_FILTER_IDS, internalFilterRole, RUN_SPAN_MIN, SERVICE_IDS, withServiceDefaults, type Gate } from "./services.ts";
+import { dueOccurrence, gateOf, INTERNAL_FILTER_IDS, internalFilterRole, localDate, RUN_SPAN_MIN, SERVICE_IDS, withServiceDefaults, type Gate } from "./services.ts";
 import { hasLoopFilter, internalFiltersOf, optionalFilterInLine, withControlDefaults } from "./controlConfig.ts";
 import { evaluateSafety, ruleName, safetyOf } from "./safety.ts";
+import { liveElements } from "./liveModel.ts";
+import { cloggingPerDay, maintenanceItems, type MaintenanceItem } from "./maintenance.ts";
 
 const SAVE_INTERVAL_MS = 30_000;
 const REASSERT_MS = 60_000;
@@ -60,6 +62,9 @@ const SETTLE_MAX_S = 30;
 const SERVICES_TTL_MS = 10 * 60_000; // dropped on a new test / calibration (RECORD_TABLES)
 const SAMPLE_MS = 10_000;
 const CLOG_STEP_MS = 3 * 60_000;
+// the bio-filter's clogging trend (MAINTENANCE): over this many days, re-read this often
+const CLOG_TREND_DAYS = 30;
+const CLOG_TREND_REFRESH_MS = 60 * 60_000;
 
 // Calibratable probes of an aquarium -> their device role (any module).
 export const PROBE_ROLES: Record<string, string> = {
@@ -181,10 +186,6 @@ function curveFromSamples(samples: number[][]): number[] {
   return out.map((v) => Math.round(v));
 }
 
-const localDate = (now: number) => {
-  const d = new Date(now);
-  return `${d.getFullYear()}-${d.getMonth() + 1}-${d.getDate()}`;
-};
 
 // --- the process ---------------------------------------------------------
 
@@ -306,7 +307,7 @@ export function registerAquariumControl(register: any, ctx: any): void {
     const stops = (service: string) => safetyOf(safety, service).stop;
     const minuteOfDay = new Date(now).getHours() * 60 + new Date(now).getMinutes();
 
-    applyAction(st, cfg, process.config?.actionRequest, now, counter, messages);
+    await takeCommands(apiClient, process, (request) => applyAction(st, cfg, request, now, counter, messages));
 
     // --- a maintenance period whose countdown has ended: the normal state
     // back (the API's restore routine - the same as the dashboard's Stop);
@@ -550,13 +551,15 @@ export function registerAquariumControl(register: any, ctx: any): void {
         st.closedSince = counter !== null ? { counterL: counter, at: now } : null;
       }
     } else {
-      const today = localDate(now);
-      const due = cfg.waterChange.times.find((t: string) => {
-        const m = toMinute(t);
-        return minuteOfDay >= m && minuteOfDay < m + RUN_SPAN_MIN && st.slotsDone[t] !== today;
-      });
-      if (due && cfg.waterChange.dailyPercent > 0) {
-        st.slotsDone[due] = today;
+      // a time's run is due for RUN_SPAN_MIN, once per its date (services.ts
+      // dueOccurrence - a time the DST switch skipped runs shifted, a
+      // repeated one doesn't run twice)
+      const slot = cfg.waterChange.times
+        .map((t: string) => ({ t, at: dueOccurrence(t, now, RUN_SPAN_MIN, (date) => st.slotsDone[t] === date) }))
+        .find((x: { at: unknown }) => x.at !== null);
+      const due: string | undefined = slot?.t;
+      if (slot && due && cfg.waterChange.dailyPercent > 0) {
+        st.slotsDone[due] = slot.at!.date;
         if (!gates.waterExchange.allowed) {
           // switched off: silently; a parent not working: said
           if (gates.waterExchange.why === "parent")
@@ -811,8 +814,29 @@ export function registerAquariumControl(register: any, ctx: any): void {
       snap?: any;
       // since when each held value is outside target +/- hysteresis
       offSince?: Record<string, number>;
+      // the MAINTENANCE list (maintenance.ts), and the bio-filter's
+      // clogging trend (% a day) read from its series once an hour
+      maintenance?: MaintenanceItem[];
+      clog?: { at: number; rate: number | null };
     }
   >();
+
+  // The clogging's growth, % a day, from the last 30 days of its series
+  // (the core's time series, hourly points) - re-read once an hour.
+  async function cloggingRate(processId: number, sm: { clog?: { at: number; rate: number | null } }, cleanedAt: number | null, now: number) {
+    if (sm.clog && now - sm.clog.at < CLOG_TREND_REFRESH_MS) return sm.clog.rate;
+    let rate: number | null = sm.clog?.rate ?? null;
+    try {
+      const key = `process:${processId}:clogging.main`;
+      const q = new URLSearchParams({ keys: key, from: String(now - CLOG_TREND_DAYS * 86_400_000), to: String(now), points: String(CLOG_TREND_DAYS * 24) });
+      const data = await apiClient.request(`/series/data?${q}`);
+      rate = cloggingPerDay(data?.series?.[key] ?? null, cleanedAt);
+    } catch (err) {
+      logger.warn({ processId, err }, "failed to read the clogging trend");
+    }
+    sm.clog = { at: now, rate };
+    return rate;
+  }
 
   async function gaugesAndValues(process: any, topology: Topology, metrics: any, eq: any, actuators: any, now: number, warnings: Msg[], errors: Msg[]) {
     let sm = samplers.get(process.id);
@@ -905,16 +929,29 @@ export function registerAquariumControl(register: any, ctx: any): void {
           logger.warn({ processId: process.id, err }, "failed to declare the aquarium's series");
         }
       } else fresh.forEach((k) => sm!.declared.add(k));
+
+      // the MAINTENANCE list over the same elements the dashboard draws
+      const dosingNode = topology.byType.get(NODE_TYPES.dosing);
+      const dosingProcess = dosingNode ? processes.find((p: any) => p.kind === "aquarium-nutrient-dosing" && p.node_id === dosingNode.id) ?? null : null;
+      const elements = liveElements(snap, gaugeConfig, { light: topology.lightProcess, dosing: dosingProcess });
+      const hasClogging = elements.some((e) => e.id === "clogging" && e.state !== "absent" && e.value != null);
+      sm.maintenance = maintenanceItems({
+        elements,
+        control: { metrics, config: process.config },
+        dosing: dosingProcess,
+        cloggingRate: hasClogging ? await cloggingRate(process.id, sm, metrics.filterCleanedAt ?? null, now) : null,
+        now,
+      });
     }
     warnings.push(...sm.zoneMsgs[0]);
     errors.push(...sm.zoneMsgs[1]);
     metrics.values = sm.values;
+    metrics.maintenance = sm.maintenance ?? [];
   }
 
   function applyAction(st: ControlState, cfg: any, request: any, now: number, counter: number | null, messages: Msg[]) {
     if (!request || request.id === undefined || request.id === st.lastActionId) return;
     st.lastActionId = request.id;
-    if (now - request.id > 10 * 60_000) return; // stale - e.g. replayed after a long restart
     switch (request.action) {
       case "filterCleaned":
         st.filterCleanedAt = now;

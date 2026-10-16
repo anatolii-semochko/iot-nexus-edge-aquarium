@@ -19,7 +19,7 @@ import { roleRegistered } from '../../../aquarium/gauges.ts'
 import { DEFAULT_CO2_CONFIG, withCo2Defaults } from '../../../aquarium/co2Config.ts'
 import { DEFAULT_CONTROL_CONFIG, withControlDefaults } from '../../../aquarium/controlConfig.ts'
 import { DEFAULT_DOSING_CONFIG, withDosingDefaults } from '../../../aquarium/dosingConfig.ts'
-import { patchFor, readPath, SAFETY_ADVANCED, SAFETY_RULES } from '../../../aquarium/safety.ts'
+import { limitsOf, patchFor, readPath, SAFETY_ADVANCED, SAFETY_RULES } from '../../../aquarium/safety.ts'
 import SubTabs, { activeSubTab } from 'src/components/SubTabs'
 import { LockIcon } from '../serviceIcons'
 import { servicesView } from '../serviceModel'
@@ -67,13 +67,18 @@ const FixedCell = ({ action }) => (
 
 // A threshold field (module level - one declared inside the tab would
 // remount on every render and lose the focus while typing).
-const ThresholdInput = ({ value, onChange, unit, step, min, label, disabled }) => (
+// A value outside its field's limits (the config rules the server checks by).
+const outOf = ({ min, max }, value) => value != null && ((min !== undefined && value < min) || (max !== undefined && value > max))
+
+const ThresholdInput = ({ value, onChange, unit, step, limits, label, disabled }) => (
   <CInputGroup size="sm" className="flex-nowrap" style={{ width: '11.5rem' }}>
     {label && <CInputGroupText>{label}</CInputGroupText>}
     <CFormInput
       type="number"
       step={step ?? 'any'}
-      min={min}
+      min={limits.min}
+      max={limits.max}
+      invalid={outOf(limits, value)}
       value={value ?? ''}
       onChange={(e) => onChange(numOrNull(e.target.value))}
       disabled={disabled}
@@ -210,6 +215,7 @@ const SystemTab = ({ live }) => {
                     {r.threshold ? (
                       <ThresholdInput
                         {...r.threshold}
+                        limits={limitsOf(r.threshold.bind)}
                         value={value(r.threshold.bind)}
                         onChange={(n) => set(r.threshold.bind, n)}
                         disabled={!processOf[r.threshold.bind.owner]}
@@ -262,7 +268,9 @@ const SystemTab = ({ live }) => {
                   <CFormInput
                     type="number"
                     step={a.step ?? 'any'}
-                    min={0}
+                    min={limitsOf(a.bind).min}
+                    max={limitsOf(a.bind).max}
+                    invalid={outOf(limitsOf(a.bind), value(a.bind))}
                     value={value(a.bind) ?? ''}
                     onChange={(e) => set(a.bind, numOrNull(e.target.value))}
                     aria-label={a.label}

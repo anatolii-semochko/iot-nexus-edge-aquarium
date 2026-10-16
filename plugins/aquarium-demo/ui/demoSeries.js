@@ -1,4 +1,4 @@
-import { periodDomain } from './gaugeModel'
+import { periodDomain } from '../../aquarium-dashboard/ui/gaugeModel'
 
 // Static demo history for the gauges' graph mode (AGENTS_TO_DO.md
 // 2026-10-06) - temporary, like the rest of the demo data: real history

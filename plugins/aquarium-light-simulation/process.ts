@@ -15,11 +15,13 @@
  * Auto-activated by nexus-edge core's routes/nodes.ts `PATCH
  * /nodes/:id/simulated` (Phase 0) - this runner only checks
  * `process.status`, sleeping immediately when it's "off" (the light node
- * isn't currently in simulated mode). One process, `config.channels`
- * array of {targetDeviceId, actualDeviceId} pairs - same "several Devices,
- * one process" shape aquarium-light-control's own `mainChannels` already
- * uses, not 8 separate identical processes.
+ * isn't currently in simulated mode). One process for all the channels:
+ * the target / actual pairs by their roles on its node ("light-target-k" /
+ * "light-actual-k", aquarium-light-control/lightDevices.ts - 2026-10-16;
+ * were `config.channels` device ids), not 8 separate identical processes.
  */
+
+import { channelPairs, createNodeRoleCache } from "../aquarium-light-control/lightDevices.ts";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- registry/apiClient/logger types live in nexus-edge's own orchestrator package, not importable here (see aquarium-light-control/process.ts's own file header for the full reasoning - same dependency-free plugin mechanism).
 export default function registerAquariumLightSimulation(register: any, { apiClient, logger, onEntityChange }: any): void {
@@ -55,6 +57,9 @@ export default function registerAquariumLightSimulation(register: any, { apiClie
     return caps;
   };
 
+  // its node's devices by role (lightDevices.ts), re-read when a device / node changes
+  const nodeRoles = createNodeRoleCache(apiClient, onEntityChange, CAPABILITIES_TTL_MS);
+
   register("aquarium-light-simulation", async (process: any) => {
     // Two independent gates (AGENTS_TO_DO.md, 2026-08-29 - found live: the
     // Simulator page's own ON/OFF switch alone wasn't enough, this kept
@@ -65,12 +70,13 @@ export default function registerAquariumLightSimulation(register: any, { apiClie
     // must be true, or sleep.
     if (process.status !== "on" || !process.simulationTargetSimulated) return;
 
-    const { channels, rampWattsPerSecond } = process.config ?? {};
-    if (!Array.isArray(channels)) {
-      logger.warn({ processId: process.id }, "aquarium-light-simulation process is missing config.channels");
+    const { rampWattsPerSecond } = process.config ?? {};
+    const channels = process.node_id == null ? [] : channelPairs(await nodeRoles(process.node_id));
+    if (channels.length === 0) {
+      logger.warn({ processId: process.id }, "aquarium-light-simulation: no light-target-k / light-actual-k devices on its node");
       await apiClient.setCritical(process.id, true);
       await apiClient.syncMessages(process.id, "error", [
-        { code: "missing_channels_config", level: 1, text: "Process config is missing a channels array" },
+        { code: "missing_channels_config", level: 1, text: "No light channel devices (roles light-target-k / light-actual-k) on its node" },
       ]);
       return;
     }

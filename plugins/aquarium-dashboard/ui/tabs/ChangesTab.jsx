@@ -7,15 +7,17 @@ import AuthorAvatar from '../../../aquarium/ui/AuthorAvatar'
 // History -> Changes (AGENTS_TO_DO.md 2026-10-13): who changed which
 // setting of this aquarium and when - the core command log's config
 // changes (`/logs/commands`, action "config") of the aquarium's own
-// processes (`processIds`). A one-shot command (`actionRequest` - a
-// calibration started, a cartridge replaced) shows as that action.
+// processes (`processIds`), and the one-shot commands (action "command" -
+// a calibration started, a cartridge replaced; before 2026-10-16 they came
+// as a config's `actionRequest`) - shown as that action.
 // Server-side pages.
 
 const PAGE_SIZE = 25
 
 // The command's changed sections (or the action it carried).
-const whatOf = (value) => {
+const whatOf = (value, action) => {
   if (!value || typeof value !== 'object') return ''
+  if (action === 'command') return `action: ${value.action}`
   const { actionRequest, ...sections } = value
   const parts = Object.keys(sections)
   if (actionRequest?.action) parts.unshift(`action: ${actionRequest.action}`)
@@ -31,7 +33,7 @@ const ChangesTab = ({ live }) => {
   useEffect(() => {
     let cancelled = false
     api
-      .listCommandLogs({ processIds: key.split(',').map(Number), action: 'config', page, pageSize: PAGE_SIZE })
+      .listCommandLogs({ processIds: key.split(',').map(Number), action: ['config', 'command'], page, pageSize: PAGE_SIZE })
       .then((d) => !cancelled && setData(d))
       .catch((err) => !cancelled && setError(err.message))
     return () => {
@@ -64,7 +66,7 @@ const ChangesTab = ({ live }) => {
                 </span>
               </CTableDataCell>
               <CTableDataCell className="small">{row.process_name}</CTableDataCell>
-              <CTableDataCell className="small text-break">{whatOf(row.value)}</CTableDataCell>
+              <CTableDataCell className="small text-break">{whatOf(row.value, row.action)}</CTableDataCell>
             </CTableRow>
           ))}
         </CTableBody>

@@ -112,6 +112,33 @@ Detailed requirements for each module (control modes, protections,
 calibration procedures, fail-safe, simulation model) live in that
 module's own section, written as it is built.
 
+## 2a. Current state - read first (2026-10-16)
+
+Section 3 is chronological: an older section may describe what a later
+one replaced. The current conventions, each detailed in its section at
+the end of the file:
+- Migrations (`migrations/*.sql`) - applied by the core api once each
+  (`extra_migrations`), automatically or on confirmation (Service ->
+  Database -> Migrations); the `migrate-extra` container is gone. A
+  destructive migration is safe.
+- Devices are found by role (`capabilities.role`) - the light's too
+  (`aquarium-light-control/lightDevices.ts`); no device ids in configs.
+- Configs: defaults + field rules per module (`*Config.ts`) -> JSON
+  Schemas the core checks edits by; one-shot commands are process
+  commands (`takeCommands`), not `config.actionRequest`; edits carry the
+  section stamps they saw.
+- History / statistics - the core's time series (`seriesDefaults.ts`,
+  `metrics.values`); `aquarium_history` dropped (migration 043). Logged values'
+  policies - Service -> Settings -> Logs.
+- Safety rules - one evaluator (`safety.ts`); messages name their service
+  (`subject`); the MAINTENANCE list is computed by the base process
+  (`metrics.maintenance`, `maintenance.ts`).
+- Caches follow the core's change events; daily events across DST -
+  `dueOccurrence` (services.ts).
+- The dashboard: `AquariumView` draws, `AquariumDashboard` is live only,
+  the demo is `plugins/aquarium-demo`; Dashboard cards with avatars (the
+  scene, the newest photo).
+
 ## 3. Implemented so far
 
 (History below is chronological. The earlier "sections 3/4" target
@@ -7701,4 +7728,135 @@ and dosing modules tag all theirs (`aboutService("co2" | "nutrition",
 control - `light`. The dashboard's services (serviceModel.js) take their
 messages by it; the code regexps (`MESSAGE_OWNERS`) are gone. Message
 codes and their levels (messages.ts) are unchanged.
+
+## MAINTENANCE list on the server (2026-10-16)
+
+`plugins/aquarium/maintenance.ts` - `maintenanceItems({elements, control,
+dosing, cloggingRate, now})` and `cloggingPerDay` (moved from the
+dashboard's ControlPanel). `liveModel.ts` (the scene's elements, moved from
+aquarium-dashboard/ui/liveModel.js) is shared too. The base process
+computes the list every SAMPLE_MS over the same elements the dashboard
+draws (its snapshot; the dosing process and the light from the tick's
+list) and publishes `metrics.maintenance`; the bio-filter's clogging trend
+comes from its series (`process:<id>:clogging.main`, 30 days, re-read
+hourly). The dashboard shows `metrics.maintenance`; the demo runs the same
+function over the demo elements plus its stubs.
+
+## Config: one source of truth (2026-10-16)
+
+Each config module (controlConfig.ts, co2Config.ts, dosingConfig.ts,
+wqConfig.ts) holds its defaults AND its field rules (`*_CONFIG_RULES`:
+min / max / integer / enum / time "HH:MM" 00-24 / map / any - by path,
+"list[]", "map{}"); `configSchema.ts` builds the JSON Schema from both
+(`*_CONFIG_SCHEMA`), the API plugin registers them with the core (config
+edits checked on the server, served at /process-kinds/:kind/config-schema),
+`ruleOf` gives the UI a field's limits - Service -> System's thresholds and
+tuning values use them (`limitsOf(bind)`, safety.ts; out of range -
+marked). `services` and `filters` are described by their own modules (not
+typed in the schema yet). The other panes' fields move to `ruleOf` as they
+are touched. All stored configs pass (checked 2026-10-16).
+
+## Commands out of the config, section stamps (2026-10-16)
+
+- One-shot commands (a calibration start, a replacement done, a test, the
+  simulation's actions) go through the core's process commands, not
+  `config.actionRequest`: the UI's `sendAction` (aquarium/ui/fields.jsx) ->
+  `api.sendProcessCommand`; the processes take them with
+  `takeCommands(apiClient, process, apply)` (context.ts - applied as
+  `{id, action, ...params}`, reported done, a failure done with `{error}`;
+  `lastActionId` keeps one applied but not yet reported from running
+  twice). The time checks on the old ids (`Date.now()`) are gone - the
+  core's TTL drops a late command. `migrations/041` dropped the last
+  `actionRequest` keys. History -> Changes lists both the config edits and
+  the commands.
+- Service -> Settings / System / Control (useConfigEdits.js) send the
+  stamps of the sections they saw: someone else's newer edit of the same
+  section is refused (409 - who, when) and the view reloads; its own
+  writes' stamps count as seen. The other writers (Profile, Devices,
+  Maintenance, Schedule, Calibration, Backup) don't send stamps yet - not
+  checked.
+- Left in the config on purpose: `calibratingProbe` (a timed mode, not a
+  one-shot) and the light's `testRequest` (its own documented protocol -
+  aquarium-light-control/process.ts).
+
+## migrate-extra: tracked (2026-10-16; superseded the same day - the api applies them, nexus-edge AGENTS.md "DNP API and project migrations", the container and its script are gone)
+
+`scripts/migrate-extra.sh` (the same file in nexus-edge's template): each
+`migrations/*.sql` runs ONCE, recorded in `extra_migrations` (name,
+sha256, applied_at); a recorded file changed since - a warning, not re-run
+(write a new one). The first run on a database without the table ran every
+file once (they are idempotent) and recorded them - 41 on 2026-10-16. Still
+plain psql (039 uses \gset / \if), after the api's /health. A destructive
+migration (a DELETE) is safe now.
+
+## Daily events and the daylight saving switches (2026-10-16)
+
+`services.ts` `dueOccurrence(time, now, spanMin, isDone)` - ONE rule for
+every daily event (the water-change slots - control.ts, the daily dose -
+dosing.ts): today's (or, past midnight, yesterday's) occurrence of "HH:MM"
+is due from its real moment for `spanMin` minutes unless done for its date.
+The moment is the local wall time on that date, so a time the clock skipped
+(spring: 03:15 when 03:00 jumps to 04:00) runs shifted to 04:15; a repeated
+time (autumn) runs once - done for its date; a whole missed day - past its
+span, skipped. A dose caught up past midnight counts for its own date (the
+old minute-of-day arithmetic marked it the next day and skipped that day's
+dose). `localDate` - one shared copy ("YYYY-MM-DD"; control's own copy
+wasn't zero-padded). Windows (aeration, UV, CO2) follow the wall clock as
+before. Checked over the real Europe/Kyiv switches (2027-03-28,
+2026-10-25).
+
+## Project migrations applied by the api (2026-10-16)
+
+The `migrate-extra` container is gone: the api applies `migrations/*.sql`
+(mounted at /workspace/migrations-extra, `EXTRA_MIGRATIONS_DIR`) once
+each, recorded in `extra_migrations` (the same table and checksums - the
+41 applied stayed applied), automatically on start or after a person's
+confirmation (Service -> Database -> Migrations - Auto Apply / Human
+Confirmation). psql is in the api image - 039's \gset / \if keep working.
+
+## The light's devices by role (2026-10-16)
+
+`plugins/aquarium-light-control/lightDevices.ts`: the light node's and its
+panel's devices carry `capabilities.role` - "light-heartbeat",
+"light-target-k" / "light-actual-k" (main channel k, 1-based, the config's
+order), "light-dimmer-k" (external channel k); "panel-heartbeat",
+"panel-display", "panel-buzzer", "panel-button-auto",
+"panel-button-manual-short", "panel-button-manual-long". The configs hold
+no device ids any more (only the instance's node ids `lightNodeId` /
+`panelNodeId`): the light control fills them every tick from the nodes'
+roles (`withLightDevices` - the code reads the same field names), the
+light simulation takes its channels by role on its node (`channelPairs`),
+the aquarium simulation its light's measured powers by role, the Simulator
+panel likewise; the role maps are cached per node, dropped by the change
+events. `migrations/042` gave the existing devices their roles from the
+configs' ids and removed the ids - a light node can be cloned now (the
+fleet script can do it - not done yet).
+
+## The demo - its own package (2026-10-16)
+
+`plugins/aquarium-demo/ui` - the demo aquarium, for videos and the site:
+the demo data (demoElements.js, demoScenario.js, demoSeries.js, the sample
+photo), `AquariumDemo.jsx` (the element states table, "Play the scenario"
+- the 60-second scenario in a loop) and the Dashboard component
+`aquarium.demo` (a system component; its preview - the demo scene).
+- `aquarium-dashboard/ui/AquariumView.jsx` - the aquarium drawn whole
+  (light panel, scene, cabinet with photo and control panel, popups, a
+  gauge's gear) from what it is given: the live dashboard
+  (`AquariumDashboard.jsx` - live only; no aquarium - a note pointing to
+  the demo component; the `?demo` address parameter is gone) and the demo
+  both use it.
+- What isn't in `live` comes from the sources around the view: the series
+  (`seriesSource.jsx` - `LiveSeriesProvider` or any `SeriesProvider`;
+  none - no curves) and `dashboardSource.jsx` (`maintenanceItems`,
+  `statistics`, `samplePhoto`). The shared views import no demo data.
+- The photo gallery's placeholder AI analysis (until the AI Analyzer) is
+  `SAMPLE_ANALYSIS`, badge "sample" - shown for live photos too.
+
+## Dashboard avatars (2026-10-16)
+
+The aquarium components (`aquarium.dashboard`, `aquarium.scene`) offer two
+avatars: `scene` (the tank scene scaled into the card - the first, "auto")
+and `photo` (the aquarium's newest photo covering the block,
+`aquarium-dashboard/ui/PhotoAvatar.jsx`); the demo (`aquarium.demo`) - its
+scene.
 

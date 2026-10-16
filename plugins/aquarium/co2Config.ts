@@ -18,6 +18,8 @@
  * `window.schedule` without a light. A failed pH sensor falls back to
  * schedule mode.
  */
+import { configSchema, type ConfigRules } from "./configSchema.ts";
+
 export const DEFAULT_CO2_CONFIG = {
   mode: "phDrop",
   window: { startBeforeLightMin: 60, stopBeforeLightEndMin: 60, schedule: [{ on: "09:00", off: "19:00" }] },
@@ -38,6 +40,34 @@ export const DEFAULT_CO2_CONFIG = {
 };
 
 export type Co2Config = typeof DEFAULT_CO2_CONFIG;
+
+// The fields' rules (configSchema.ts - the server checks edits, the UI takes its limits).
+export const CO2_CONFIG_RULES: ConfigRules = {
+  mode: { enum: ["schedule", "ph", "phDrop", "co2"] },
+  "window.startBeforeLightMin": { min: 0, max: 240 },
+  "window.stopBeforeLightEndMin": { min: 0, max: 240 },
+  "window.schedule[].on": { time: true },
+  "window.schedule[].off": { time: true },
+  "ph.openAbove": { min: 4, max: 9 },
+  "ph.closeBelow": { min: 4, max: 9 },
+  "phDrop.drop": { min: 0, max: 3 },
+  "phDrop.hysteresis": { min: 0, max: 1 },
+  "phDrop.baselineMaxAgeDays": { min: 1, max: 30, integer: true },
+  "co2.targetMgL": { min: 0, max: 100 },
+  "co2.hysteresis": { min: 0, max: 1 },
+  "co2.khFallback": { min: 0, max: 30 },
+  "safety.phMin": { min: 4, max: 9 },
+  "safety.o2Min": { min: 0, max: 200 },
+  "bubbles.settleSeconds": { min: 0, max: 3600 },
+  "storage.trendDays": { min: 1, max: 60, integer: true },
+  "storage.refillBar": { min: 0 },
+  leaseSeconds: { min: 10, max: 600 },
+};
+
+export const CO2_CONFIG_SCHEMA = configSchema(DEFAULT_CO2_CONFIG, CO2_CONFIG_RULES, {
+  title: "Aquarium CO2 config",
+  description: "CO2 injection: mode, window, pH / CO2 targets, safety, storage",
+});
 
 export function withCo2Defaults(config: Record<string, any>): Co2Config {
   const out: Record<string, unknown> = {};

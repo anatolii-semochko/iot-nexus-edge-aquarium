@@ -1,24 +1,26 @@
-import { GAUGE_DEFS, gaugeSettings, roleMissing, valueInstalled } from '../../aquarium/gauges.ts'
-import { withDosingDefaults } from '../../aquarium/dosingConfig.ts'
-import { bottleCapacityMl } from '../../aquarium/model.ts'
+/* eslint-disable @typescript-eslint/no-explicit-any -- the processes' metrics / configs are loose JSON */
+import { GAUGE_DEFS, gaugeSettings, roleMissing, valueInstalled, type AquariumSnapshot, type GaugeDef } from './gauges.ts'
+import { withDosingDefaults } from './dosingConfig.ts'
+import { bottleCapacityMl } from './model.ts'
 
 // The info panel's elements from the aquarium's live state
-// (AGENTS_TO_DO.md 2026-10-09) - the same shape as demoElements.js, so the
-// scene, the tabs and the demo all draw the same way. Values come from
-// the modules' process metrics through the shared gauge definitions
-// (../../aquarium/gauges.ts); a module that isn't attached to this
+// (AGENTS_TO_DO.md 2026-10-09) - the same shape as the dashboard's
+// demoElements.js, so the scene, the tabs and the demo all draw the same
+// way. Values come from the modules' process metrics through the shared
+// gauge definitions (gauges.ts); a module that isn't attached to this
 // aquarium leaves its elements "absent" - drawn as placeholders, nothing
-// re-laid out (T1).
+// re-laid out (T1). Shared (2026-10-16): the dashboard draws them, the
+// base process derives its maintenance list from them (maintenance.ts).
 
 // Cap colors of the fertilizer channels (by position).
 export const CHANNEL_COLORS = ['#2f7fe6', '#f39c12', '#8e44ad', '#a0522d', '#16a085']
 
-const onState = (installed, on) => (!installed ? 'absent' : on ? 'active' : 'inactive')
+const onState = (installed: boolean, on: unknown) => (!installed ? 'absent' : on ? 'active' : 'inactive')
 
 /** One gauge element (scene or not) - its values with their settings. */
-export const gaugeElement = (g, snap, gaugeConfig) => {
-  const installed = (v) => valueInstalled(snap, v)
-  const toValue = (v) => {
+export const gaugeElement = (g: GaugeDef, snap: AquariumSnapshot, gaugeConfig: any): any => {
+  const installed = (v: any) => valueInstalled(snap, v)
+  const toValue = (v: any) => {
     const set = gaugeSettings(gaugeConfig, g, v, snap)
     const raw = installed(v) ? v.read(snap) : null
     return {
@@ -79,8 +81,8 @@ export const gaugeElement = (g, snap, gaugeConfig) => {
  * `snap` - gauges.ts AquariumSnapshot; `gaugeConfig` - the base process's
  * config `gauges`; `light` / `dosing` - those processes (config) or null.
  */
-export const liveElements = (snap, gaugeConfig, { light, dosing, weather }) => {
-  const c = snap.control
+export const liveElements = (snap: AquariumSnapshot, gaugeConfig: any, { light, dosing, weather }: { light?: any; dosing?: any; weather?: any }): any[] => {
+  const c: any = snap.control
   const has = { control: Boolean(c), co2: Boolean(snap.co2), dosing: Boolean(snap.dosing), light: Boolean(snap.light) }
   const gauges = GAUGE_DEFS.map((g) => gaugeElement(g, snap, gaugeConfig))
 
@@ -91,9 +93,9 @@ export const liveElements = (snap, gaugeConfig, { light, dosing, weather }) => {
     name: 'Main Light',
     unit: 'W',
     state: has.light ? 'active' : 'absent',
-    value: has.light ? Number(snap.light.totalPowerW) || 0 : null,
+    value: has.light ? Number((snap.light as any).totalPowerW) || 0 : null,
     whDay: light?.config?.whDay ?? null,
-    limits: { max: lightChannels.reduce((sum, ch) => sum + (ch.enabled === false ? 0 : Number(ch.maxPowerWatts) || 0), 0) || 100 },
+    limits: { max: lightChannels.reduce((sum: number, ch: any) => sum + (ch.enabled === false ? 0 : Number(ch.maxPowerWatts) || 0), 0) || 100 },
   }
 
   const clog = c?.clogPercent
@@ -101,13 +103,13 @@ export const liveElements = (snap, gaugeConfig, { light, dosing, weather }) => {
   const clogLimit = gauges.find((g) => g.id === 'clogging')?.limits?.errHigh
   // a device switched off (Service -> Devices) or not on the aquarium's
   // nodes is drawn as not installed
-  const off = (role) => roleMissing(snap, role)
+  const off = (role: string) => roleMissing(snap, role)
   const devices = [
     { id: 'tap', name: 'Fresh water refill', state: onState(has.control && !off('fresh-water-valve'), Boolean(c?.dose)) },
     {
       id: 'filter',
       name: 'Water filter',
-      state: has.control ? ((c.cartridges ?? []).some((x) => x.leftL !== null && x.leftL <= 0) ? 'error' : 'active') : 'absent',
+      state: has.control ? ((c.cartridges ?? []).some((x: any) => x.leftL !== null && x.leftL <= 0) ? 'error' : 'active') : 'absent',
     },
     { id: 'heater', name: 'Heater', state: onState(has.control && !off('heater'), c?.heaterOn) },
     {
@@ -127,17 +129,17 @@ export const liveElements = (snap, gaugeConfig, { light, dosing, weather }) => {
           : 'absent',
     },
     { id: 'airPump', name: 'Air pump (O2)', state: onState(has.control && !off('aeration'), c?.aerationOn) },
-    { id: 'co2', name: 'CO2 supply', state: onState(has.co2 && !off('co2-valve'), snap.co2?.valveOpen) },
+    { id: 'co2', name: 'CO2 supply', state: onState(has.co2 && !off('co2-valve'), (snap.co2 as any)?.valveOpen) },
     { id: 'uv', name: 'UV sterilizer', state: onState(has.control && !off('uv'), c?.uvOn) },
     // internal filters: those with a filter row and a relay (control.ts
     // `internalFilters`); the others absent - the scene leaves them out
     ...[1, 2, 3, 4].map((n) => {
-      const f = (c?.internalFilters ?? []).find((x) => x.id === `internalFilter${n}`)
+      const f = (c?.internalFilters ?? []).find((x: any) => x.id === `internalFilter${n}`)
       return { id: `internalFilter${n}`, name: f?.name ?? `Internal filter ${n}`, state: onState(has.control && Boolean(f), f?.on) }
     }),
   ].map((d) => ({ ...d, kind: 'device' }))
 
-  const channels = snap.dosing?.channels ?? []
+  const channels: any[] = (snap.dosing as any)?.channels ?? []
   // the bottles' zones - the dosing process's own reserve thresholds
   const reserve = withDosingDefaults(dosing?.config ?? {}).reserve
   const fertilizer = [1, 2, 3, 4, 5].flatMap((n, i) => {
@@ -151,7 +153,7 @@ export const liveElements = (snap, gaugeConfig, { light, dosing, weather }) => {
         id: `pump${n}`,
         kind: 'device',
         name: `Dosing pump ${n} (${name})`,
-        state: !pumpOn ? 'absent' : snap.dosing.running?.channel === i ? 'active' : 'inactive',
+        state: !pumpOn ? 'absent' : (snap.dosing as any).running?.channel === i ? 'active' : 'inactive',
       },
       {
         id: `bottle${n}`,

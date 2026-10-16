@@ -142,6 +142,43 @@ export const hhmm = (minute: number): string => {
   return `${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`;
 };
 
+/** A local date "YYYY-MM-DD" (the host's TZ - the same clock as the schedules). */
+export const localDate = (at: number): string => {
+  const d = new Date(at);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+};
+
+/**
+ * A daily event at `time` ("HH:MM", 00-24) that is due now - ONE rule for
+ * every process (AGENTS_TO_DO.md 2026-10-16, tech debt 4: the daylight
+ * saving switches). Today's (or, past midnight, yesterday's) occurrence is
+ * due from the moment it happens for `spanMin` real minutes, unless
+ * `isDone(its date)`. Its moment is the local wall time on that date:
+ * - a time the clock skipped (spring - 03:15 when 03:00 jumps to 04:00) -
+ *   the wall time resolves to the first moment after the jump (04:15):
+ *   the event runs, shifted;
+ * - a time the clock repeats (autumn) - its first pass; the event is done
+ *   for its date then, the second pass doesn't run it again;
+ * - a whole missed day (the system down) - past its span: skipped.
+ * Returns the occurrence {date, lateMin} or null.
+ */
+export function dueOccurrence(
+  time: string,
+  now: number,
+  spanMin: number,
+  isDone: (date: string) => boolean,
+): { date: string; lateMin: number } | null {
+  const minute = toMinute(time);
+  for (const daysBack of [0, 1]) {
+    const day = new Date(now);
+    day.setDate(day.getDate() - daysBack);
+    const at = new Date(day.getFullYear(), day.getMonth(), day.getDate(), Math.floor(minute / 60), minute % 60).getTime();
+    const date = localDate(day.getTime());
+    if (now >= at && now < at + spanMin * 60_000 && !isDone(date)) return { date, lateMin: (now - at) / 60_000 };
+  }
+  return null;
+}
+
 /** The minutes a set of windows covers (a window may cross midnight; "24:00" = end of day). */
 export function windowsMinutes(windows: { on: string; off: string }[]): boolean[] {
   const day = new Array<boolean>(MINUTES_PER_DAY).fill(false);

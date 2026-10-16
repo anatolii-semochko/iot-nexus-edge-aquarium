@@ -47,8 +47,9 @@ import {
   type SimParams,
   bottleCapacityMl,
 } from "./model.ts";
-import { createTopologyCache, createWindowTracker, deviceByRole, NODE_TYPES, readValues, RECORD_TABLES, type Topology, whenChanged } from "./context.ts";
+import { createTopologyCache, createWindowTracker, deviceByRole, NODE_TYPES, readValues, RECORD_TABLES, takeCommands, type Topology, whenChanged } from "./context.ts";
 import { bioFilterOf, filtersOf, internalFiltersOf, optionalFiltersOf, optionalFilterInLine } from "./controlConfig.ts";
+import { LIGHT_ROLES } from "../aquarium-light-control/lightDevices.ts";
 
 const SAVE_INTERVAL_MS = 30_000;
 const LIGHT_READ_INTERVAL_MS = 5_000;
@@ -148,7 +149,7 @@ export function registerAquariumSimulation(register: any, { apiClient, logger }:
       runtimes.set(process.id, rt);
     }
 
-    applyAction(rt, process.config?.actionRequest, eq);
+    await takeCommands(apiClient, process, (request) => applyAction(rt!, request, eq));
     // the storage switched (Profile -> CO2: gas / liquid) - what the
     // cylinder holds can't exceed its new full
     if (rt.state.co2GasKg > co2FullKg(eq)) rt.state.co2GasKg = co2FullKg(eq);
@@ -271,12 +272,9 @@ export function registerAquariumSimulation(register: any, { apiClient, logger }:
   }
 
   function applyAction(rt: Runtime, request: any, eq: Equipment): void {
+    // a command applied but not yet reported done (a restart between) - not twice
     if (!request || request.id === undefined || request.id === rt.lastActionId) return;
-    const first = rt.lastActionId === null;
     rt.lastActionId = request.id;
-    // A request already handled before a restart must not run again - only
-    // act on one that is newer than the saved state.
-    if (first && request.id <= rt.t) return;
     const s = rt.state;
     switch (request.action) {
       case "cleanFilter":
@@ -372,10 +370,14 @@ export function registerAquariumSimulation(register: any, { apiClient, logger }:
 
   // The attached light's channel devices whose measured power lights the
   // tank (none when no light is attached - M3).
+  // channel k's measured power - the light node's "light-actual-k" (by role)
   function lightDeviceIds(topology: Topology): number[] {
     const channels: any[] = topology.lightProcess?.config?.mainChannels ?? [];
-    if (!topology.byType.has(NODE_TYPES.light)) return [];
-    return channels.filter((c) => c?.actualDeviceId !== undefined && c?.enabled !== false).map((c) => c.actualDeviceId);
+    const light = topology.byType.get(NODE_TYPES.light);
+    if (!light) return [];
+    return channels
+      .map((c, i) => (c?.enabled !== false ? light.devices.get(LIGHT_ROLES.actual(i + 1))?.id : undefined))
+      .filter((id): id is number => id !== undefined);
   }
 
   // No light attached: the base module's own day/night schedule.

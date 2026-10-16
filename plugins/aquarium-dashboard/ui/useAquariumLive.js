@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { api } from 'src/api/client'
 import { useProcessesLiveState } from 'src/api/useLiveProcess'
 import { snapshotFrom } from '../../aquarium/gauges.ts'
-import { liveElements } from './liveModel'
+import { liveElements } from '../../aquarium/liveModel.ts'
 
 // The dashboard's live data for one aquarium (AGENTS_TO_DO.md
 // 2026-10-09). Aquariums = Aquarium Control nodes; everything else is

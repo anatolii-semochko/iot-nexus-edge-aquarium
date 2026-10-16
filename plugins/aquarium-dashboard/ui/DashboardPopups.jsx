@@ -64,7 +64,7 @@ const serviceTabs = (live) =>
       )
     : SERVICE_TABS
 // What needs a real aquarium (records of its own).
-const NoAquarium = () => <CAlert color="info">Available for a real aquarium, not in the demo.</CAlert>
+const NoAquarium = () => <CAlert color="info">Available for a real aquarium.</CAlert>
 
 // The Service popup's tabs that need a real aquarium, by key.
 const LIVE_TABS = {

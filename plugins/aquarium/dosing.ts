@@ -34,8 +34,8 @@
 
 import { duringMaintenance, inMaintenance, withLevels } from "./messages.ts";
 import { withControlDefaults } from "./controlConfig.ts";
-import { gateOf, withServiceDefaults } from "./services.ts";
-import { cachedFleet, createLightPeriodCache, createTopologyCache, driveNodeSignaling, readValues, aquariumHoldMs, createMessageDebouncer, aboutService } from "./context.ts";
+import { dueOccurrence, gateOf, hhmm, localDate, withServiceDefaults } from "./services.ts";
+import { cachedFleet, createLightPeriodCache, createTopologyCache, driveNodeSignaling, readValues, aquariumHoldMs, createMessageDebouncer, aboutService, takeCommands } from "./context.ts";
 import { DEFAULT_EQUIPMENT, bottleCapacityMl } from "./model.ts";
 import { CHANNELS, mlForRaw, withDosingDefaults } from "./dosingConfig.ts";
 import { evaluateSafety, ruleName, safetyOf } from "./safety.ts";
@@ -99,10 +99,6 @@ const freshState = (): DosingState => ({
 
 const cfg0 = (process: any) => withDosingDefaults(process.config ?? {});
 
-const localDate = (now: number) => {
-  const d = new Date(now);
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
-};
 const toMinute = (hhmm: string) => Number(String(hhmm).slice(0, 2)) * 60 + Number(String(hhmm).slice(3, 5));
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- orchestrator types aren't importable from a plugin
@@ -227,7 +223,7 @@ export function registerAquariumNutrientDosing(register: any, ctx: any): void {
       st.lastWindow[i] = 0;
     };
 
-    applyAction(st, cfg, process.config?.actionRequest, raws, now, messages);
+    await takeCommands(apiClient, process, (request) => applyAction(st, cfg, request, raws, now, messages));
 
     // --- refill detection (the level jumps up) restarts the ledger
     for (const i of idx) {
@@ -261,23 +257,28 @@ export function registerAquariumNutrientDosing(register: any, ctx: any): void {
       const auto = cfg.timing.mode === "beforeLight";
       if (auto && !period) warnings.push({ code: "no_light", level: 1, text: "Auto dosing needs an attached light - using the schedule time" });
       const doseMinute = auto && period ? (period.on - cfg.timing.beforeLightMin + 1440) % 1440 : toMinute(cfg.timing.time);
-      const date = new Date(now);
-      const minute = date.getHours() * 60 + date.getMinutes();
-      const late = (minute - doseMinute + 1440) % 1440;
-      const due = st.lastDoseDate !== today && !st.running && st.queue.length === 0 && late < cfg.timing.catchUpMin;
+      // the day's dose: due for the catch-up window, once per its date
+      // (services.ts dueOccurrence - a dose time the DST switch skipped is
+      // given shifted, a repeated one not twice; one at 23:30 caught up past
+      // midnight counts for its own day)
+      const occurrence =
+        !st.running && st.queue.length === 0 ? dueOccurrence(hhmm(doseMinute), now, cfg.timing.catchUpMin, (date) => st.lastDoseDate === date) : null;
+      const due = occurrence !== null;
+      const late = occurrence?.lateMin ?? 0;
+      const doseDate = occurrence?.date ?? today;
       if (due && !gate.allowed && gate.why === "parent") {
         // waits for its parent within the catch-up window, then skips
         if (late + 1 >= cfg.timing.catchUpMin) {
-          st.lastDoseDate = today;
+          st.lastDoseDate = doseDate;
           warnings.push({ code: "skipped_parent", level: 1, text: `Today's dosing skipped - ${gate.reason}` });
         } else {
           warnings.push({ code: "waiting_parent", level: 1, text: `Dosing waits - ${gate.reason}` });
         }
       } else if (due && !gate.allowed) {
         // switched off (or a parent switched off): no dose today
-        st.lastDoseDate = today;
+        st.lastDoseDate = doseDate;
       } else if (due) {
-        st.lastDoseDate = today;
+        st.lastDoseDate = doseDate;
         dailyCheck(st, cfg, ml, channelName, now, notices);
         if (safetyStop) {
           warnings.push({ code: "skipped_low_level", level: 1, text: `Today's dosing skipped - ${ruleName(safetyStop).toLowerCase()}` });
@@ -405,7 +406,6 @@ export function registerAquariumNutrientDosing(register: any, ctx: any): void {
   function applyAction(st: DosingState, cfg: any, request: any, raws: (number | null)[], now: number, messages: Msg[]) {
     if (!request || request.id === undefined || request.id === st.lastActionId) return;
     st.lastActionId = request.id;
-    if (now - request.id > 10 * 60_000) return;
     const channels: number[] = (request.channels ?? []).filter((c: number) => c >= 0 && c < CHANNELS);
     switch (request.action) {
       case "levelCalStart": {

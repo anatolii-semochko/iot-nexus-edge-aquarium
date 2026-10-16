@@ -35,6 +35,7 @@
 // UI so both sides read the same Test durations.
 import { DEFAULT_TEST_DURATION_SEC } from "./testPlayback.ts";
 import { inQuietHours } from "../aquarium/messages.ts";
+import { createNodeRoleCache, withLightDevices } from "./lightDevices.ts";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- registry/apiClient/logger/alarm-policy types live in nexus-edge's own orchestrator package, not importable here (see file header) - keeping this file dependency-free is the point, not a shortcut.
 export default function registerAquariumLightControl(
@@ -330,6 +331,14 @@ export default function registerAquariumLightControl(
     }
   };
 
+  // The devices by their roles on the light / panel node (lightDevices.ts -
+  // the config holds no device ids), re-read when a device / node changes.
+  const nodeRoles = createNodeRoleCache(apiClient, onEntityChange, QUIET_TTL_MS);
+  const configWithDevices = async (config: any) =>
+    config?.lightNodeId === undefined || config?.panelNodeId === undefined
+      ? config
+      : withLightDevices(config, await nodeRoles(config.lightNodeId), await nodeRoles(config.panelNodeId));
+
   register("aquarium-light-control", async (process: any) => {
     const {
       lightNodeId,
@@ -347,7 +356,7 @@ export default function registerAquariumLightControl(
       button1CounterDeviceId,
       button2ShortCounterDeviceId,
       button2LongCounterDeviceId,
-    } = process.config;
+    } = await configWithDevices(process.config);
 
     if (
       lightNodeId === undefined ||
