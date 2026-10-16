@@ -6494,8 +6494,9 @@ exists.
 - Salinity became conductivity (EC) everywhere, the demo included. The
   pump's 10 speed levels became power %, the demo included (O5).
 
-**History** - table `aquarium_history` (migration 029). The base process
-writes one row per aquarium per minute:
+**History** (superseded 2026-10-16 - see "Time series" below; the table
+is empty, kept until it is dropped) - table `aquarium_history` (migration
+029). The base process wrote one row per aquarium per minute:
 - all gauge values, with activities as the share of the minute they
   were on;
 - `power.<device>` W, from equipment powers: `pumpWatts`,
@@ -7616,3 +7617,88 @@ no nameplate chooser, no demo; its preview - the scene), `aquarium.scene`
 - the scene alone (`part="scene"`); per light process - `light.control`
 (its control frame and fast test). `register(AquariumDashboard)` stays -
 the page while the tree is empty.
+
+## Time series: the history in the core's store (2026-10-16)
+
+The history moved to the core's time series (nexus-edge AGENTS.md "Time
+series"; TimescaleDB - the stack's postgres image is
+`timescale/timescaledb:2.17.2-pg16` with `shared_preload_libraries`).
+- The base process (control.ts `gaugesAndValues`, before `setMetrics`)
+  publishes every logged value in `metrics.values` - same keys as the old
+  history: `<gauge>.<value>`, `bottleN.level`, `cartridgeN.level`,
+  `pumpN.on`, `uv.on`, `power.<device>`, `counter.<name>` - and declares
+  each new key once (`POST /series/declare`) with its default policy from
+  `plugins/aquarium/seriesDefaults.ts`: measured values every 15 min
+  (flow / clogging 5 min, CO2 days / pressure 1 h), supplies 1 h, on/off
+  activities and powers on change (`state`, powers with a 0.5 W
+  deadband), counters 1 h (`counter`). The core Data Logger writes the
+  points; a declared series keeps a policy a person changed.
+- `GET /aquarium-history` / `GET /aquarium-statistics` keep their
+  responses, reading `process:<controlProcessId>:<key>` through the
+  plugin context's `series` (query / consumption); energy is a power
+  state's integral (Wh), counters their rise. `POST /aquarium-history` is
+  gone.
+- `migrations/039` moved the old rows (filterDays.* dropped - no such
+  gauge) into series / samples with the same policies, deleted them, and
+  refreshed the hourly / daily aggregates over the moved range (psql
+  `\gset` / `\if` - a rerun has nothing to do).
+- Service -> Settings -> Logs (`tabs/settings/LogsPane.jsx`, live only):
+  the base process's series grouped (measured values, supplies,
+  equipment, power, counters) - record (every period / on change / off),
+  period, deadband, at least every, expires after; saved at once
+  (`PATCH /series/:id`).
+- migrate-extra now waits for the api's `/health` (the api applies all of
+  nexus-edge's migrations before it listens) instead of the `devices`
+  table - a seed may use any core table (here `series`).
+
+## Caches follow the change events (2026-10-16)
+
+The processes' caches are dropped by the core's change events (nexus-edge
+AGENTS.md "Change events"; the plugins' `ctx.onEntityChange`), their TTLs
+only a safety net:
+- `context.ts`: the plugin entry calls `useChangeEvents(ctx.onEntityChange)`
+  before the processes register; the fleet and the topologies follow
+  `FLEET_TABLES` (processes, nodes, devices; TTL 5 min), the light period
+  the light's config / programs / curves / profiles (TTL 1 h);
+  `whenChanged(tables, fn)` for a process' own cache;
+- control.ts' manual tests / calibrations and the simulation's records -
+  `RECORD_TABLES` (TTL / interval 10 min); light control's quiet hours -
+  processes, nodes; light simulation's capabilities - devices;
+- `migrations/040`: the triggers on this project's tables (manual tests,
+  calibrations, light templates, programs, power curves, weekly / monthly
+  / yearly profiles);
+- control.ts reads the other modules' metrics from the tick's process list
+  (`ctx.tickProcesses()`), not a second `GET /processes`.
+Measured: a change reaches the processes in about a second (a node edit
+-> the topologies reloaded in 0.5 s; a manual test -> the records re-read
+in under 1 s); none fires in steady state.
+
+## Safety rules: one evaluator (2026-10-16)
+
+`safety.ts` holds each rule's condition (`when`) with its catalogue entry
+(role, threshold binding, cells); `evaluateSafety(inputs, configs)` decides
+- `inputs` by device role (a number / boolean; null - the sensor is there,
+no valid reading; absent - not decided), `configs` merged with their
+defaults - and returns `{active, hits}` (the rules whose condition holds;
+the cells switched on: rule, service, stop / force / error).
+`safetyOf(verdict, service)` - what applies to one service. The processes
+only apply it: control (filtration, heating, aeration, water exchange, UV,
+internal filters; the level / overheat / sensor messages), CO2 (the valve),
+dosing (nutrition - now with the control config merged with its defaults,
+like the base process; it read the raw `lowLevel.dosing` before). Message
+codes unchanged (their levels in Settings -> Messages hold). Each module
+publishes its verdict in `metrics.safety`; Service -> System marks a rule
+"In force" from them.
+
+## Messages name their service (2026-10-16)
+
+Every aquarium message carries `subject` - its service (services.ts id),
+absent for the aquarium as a whole (level low, stale readings, tests /
+calibration due, maintenance): control sets it where the message is made
+(the gauges' zone / off-target messages from `GaugeDef.service`), the CO2
+and dosing modules tag all theirs (`aboutService("co2" | "nutrition",
+...)`, context.ts), water quality - its O2 probe's (aeration), light
+control - `light`. The dashboard's services (serviceModel.js) take their
+messages by it; the code regexps (`MESSAGE_OWNERS`) are gone. Message
+codes and their levels (messages.ts) are unchanged.
+

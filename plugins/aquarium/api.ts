@@ -35,6 +35,11 @@ interface PluginContext {
   };
   resizeJpeg: (image: Buffer, maxSide: number) => Promise<Buffer>;
   previewMaxSide: number;
+  // the core's time series (timeSeries.ts)
+  series: {
+    query(keys: string[], from: number, to: number, points?: number): Promise<Record<string, { t: number; v: number }[]>>;
+    consumption(keys: string[], from: number, to: number): Promise<Record<string, number>>;
+  };
 }
 
 // The session's user id - on a route behind requireAuth.
@@ -45,7 +50,7 @@ const sessionUserId = (request: FastifyRequest) => (request as unknown as { user
 const AUTHOR_COLUMNS =
   "u.username AS author_username, u.display_name AS author_display_name, u.avatar_path AS author_avatar_path, u.roles AS author_roles";
 
-export default async function (app: FastifyInstance, { pool, requireAuth, logCommand, media, resizeJpeg, previewMaxSide }: PluginContext): Promise<void> {
+export default async function (app: FastifyInstance, { pool, requireAuth, logCommand, media, resizeJpeg, previewMaxSide, series }: PluginContext): Promise<void> {
   // Persistent runtime state of an aquarium process (migrations/023) -
   // what must survive an orchestrator restart but isn't a setting: the
   // simulation's model state, a control process's counters (UV lamp
@@ -236,31 +241,19 @@ export default async function (app: FastifyInstance, { pool, requireAuth, logCom
     },
   );
 
-  // --- history (migrations/029) -----------------------------------------
-  const HISTORY_RETENTION = "2 years";
+  // --- history (the core's time series, AGENTS_TO_DO.md 2026-10-16) -----
+  // The aquarium's values are series of its base process
+  // ("process:<controlProcessId>:<key>", seriesDefaults.ts), logged by the
+  // core Data Logger; these routes keep the dashboard's history API: the
+  // keys as before, the series behind them. (migrations/029's
+  // aquarium_history - the old per-minute rows, moved into the series by
+  // migrations/039, no longer written.)
+  const controlOf = async (aquariumNodeId: number): Promise<number | null> =>
+    (await pool.query<{ id: number }>("SELECT id FROM processes WHERE kind = 'aquarium-control' AND node_id = $1", [aquariumNodeId])).rows[0]
+      ?.id ?? null;
 
-  // One row per aquarium per minute, from its base process.
-  app.post<{ Body: { aquariumNodeId: number; t: number; v: Record<string, number> } }>(
-    "/aquarium-history",
-    async (request, reply) => {
-      const { aquariumNodeId, t, v } = request.body ?? ({} as never);
-      if (!Number.isFinite(t) || !v) return reply.code(400).send({ error: "t and v are required" });
-      await pool.query(
-        `INSERT INTO aquarium_history (aquarium_node_id, t, v) VALUES ($1, to_timestamp($2 / 1000.0), $3)
-         ON CONFLICT (aquarium_node_id, t) DO UPDATE SET v = $3`,
-        [aquariumNodeId, t, JSON.stringify(v)],
-      );
-      if (new Date(t).getMinutes() === 0) {
-        await pool.query(`DELETE FROM aquarium_history WHERE aquarium_node_id = $1 AND t < now() - interval '${HISTORY_RETENTION}'`, [
-          aquariumNodeId,
-        ]);
-      }
-      return { ok: true };
-    },
-  );
-
-  // Series of the given keys between from..to (ms), averaged into at most
-  // `points` buckets - the gauges' graphs and the History tab.
+  // Series of the given keys between from..to (ms), at most `points` each
+  // - the gauges' graphs and the History tab.
   app.get<{ Querystring: { aquariumNodeId: string; from: string; to: string; keys: string; points?: string } }>(
     "/aquarium-history",
     async (request, reply) => {
@@ -271,58 +264,45 @@ export default async function (app: FastifyInstance, { pool, requireAuth, logCom
         return reply.code(400).send({ error: "from < to (ms) and keys are required" });
       }
       const points = Math.min(2000, Math.max(10, Number(request.query.points) || 240));
-      const bucketS = Math.max(60, Math.ceil((to - from) / 1000 / points));
-      const result = await pool.query<{ key: string; b: Date; v: number }>(
-        `SELECT kv.key, date_bin(make_interval(secs => $5), h.t, to_timestamp($2 / 1000.0)) AS b, avg(kv.value::double precision) AS v
-         FROM aquarium_history h, jsonb_each_text(h.v) kv
-         WHERE h.aquarium_node_id = $1 AND h.t >= to_timestamp($2 / 1000.0) AND h.t <= to_timestamp($3 / 1000.0)
-           AND kv.key = ANY($4::text[])
-         GROUP BY kv.key, b ORDER BY b`,
-        [request.query.aquariumNodeId, from, to, keys, bucketS],
-      );
-      const series: Record<string, { t: number; v: number }[]> = Object.fromEntries(keys.map((k) => [k, []]));
-      for (const row of result.rows) series[row.key].push({ t: row.b.getTime() + (bucketS * 1000) / 2, v: Number(row.v) });
-      return { bucketSeconds: bucketS, series };
+      const control = await controlOf(Number(request.query.aquariumNodeId));
+      const out: Record<string, { t: number; v: number }[]> = Object.fromEntries(keys.map((k) => [k, []]));
+      if (control === null) return { bucketSeconds: 60, series: out };
+      const found = await series.query(keys.map((k) => `process:${control}:${k}`), from, to, points);
+      for (const k of keys) out[k] = found[`process:${control}:${k}`] ?? [];
+      return { bucketSeconds: Math.max(60, Math.ceil((to - from) / 1000 / points)), series: out };
     },
   );
 
-  // Consumption between from..to (ms): fresh water, CO2 (storage pressure
-  // drops - refills ignored), fertilizer per channel, electric energy per
-  // device - the Statistic tab.
+  // Consumption between from..to (ms): fresh water, CO2 (the storage
+  // pressure's drops - refills ignored), fertilizer per channel, electric
+  // energy per device - the Statistic tab.
   app.get<{ Querystring: { aquariumNodeId: string; from: string; to: string } }>(
     "/aquarium-statistics",
     async (request, reply) => {
       const from = Number(request.query.from);
       const to = Number(request.query.to);
       if (!Number.isFinite(from) || !Number.isFinite(to)) return reply.code(400).send({ error: "from and to (ms) are required" });
-      const range = [request.query.aquariumNodeId, from, to];
-      const where = "aquarium_node_id = $1 AND t >= to_timestamp($2 / 1000.0) AND t <= to_timestamp($3 / 1000.0)";
-      // counters grow; a reset (e.g. a meter replaced) counts from its new zero
-      const counters = await pool.query<{ key: string; total: number }>(
-        `SELECT key, sum(GREATEST(d, 0)) AS total FROM (
-           SELECT kv.key, kv.value::double precision - lag(kv.value::double precision) OVER (PARTITION BY kv.key ORDER BY h.t) AS d
-           FROM aquarium_history h, jsonb_each_text(h.v) kv
-           WHERE ${where} AND (kv.key LIKE 'counter.%' OR kv.key = 'co2Days.pressure')
-         ) x GROUP BY key`,
-        range,
-      );
-      const drops = await pool.query<{ drop: number }>(
-        `SELECT sum(GREATEST(-d, 0)) AS drop FROM (
-           SELECT (h.v->>'co2Days.pressure')::double precision - lag((h.v->>'co2Days.pressure')::double precision) OVER (ORDER BY h.t) AS d
-           FROM aquarium_history h WHERE ${where} AND h.v ? 'co2Days.pressure'
+      const control = await controlOf(Number(request.query.aquariumNodeId));
+      if (control === null) return { counters: {}, co2PressureDropBar: 0, energyWh: {} };
+      const keys = (
+        await pool.query<{ value_key: string }>(
+          "SELECT value_key FROM series WHERE process_id = $1 AND (value_key LIKE 'counter.%' OR value_key LIKE 'power.%')",
+          [control],
+        )
+      ).rows.map((r) => r.value_key);
+      const totals = keys.length > 0 ? await series.consumption(keys.map((k) => `process:${control}:${k}`), from, to) : {};
+      const total = (k: string) => totals[`process:${control}:${k}`] ?? 0;
+      const drop = await pool.query<{ drop: number }>(
+        `SELECT COALESCE(sum(GREATEST(-d, 0)), 0) AS drop FROM (
+           SELECT v - lag(v) OVER (ORDER BY t) AS d FROM samples
+           WHERE series_id = (SELECT id FROM series WHERE key = $1) AND t >= to_timestamp($2 / 1000.0) AND t <= to_timestamp($3 / 1000.0)
          ) x`,
-        range,
-      );
-      const energy = await pool.query<{ key: string; wh: number }>(
-        `SELECT kv.key, sum(kv.value::double precision) / 60 AS wh
-         FROM aquarium_history h, jsonb_each_text(h.v) kv
-         WHERE ${where} AND kv.key LIKE 'power.%' GROUP BY kv.key`,
-        range,
+        [`process:${control}:co2Days.pressure`, from, to],
       );
       return {
-        counters: Object.fromEntries(counters.rows.filter((r) => r.key.startsWith("counter.")).map((r) => [r.key.slice(8), Number(r.total) || 0])),
-        co2PressureDropBar: Number(drops.rows[0]?.drop) || 0,
-        energyWh: Object.fromEntries(energy.rows.map((r) => [r.key.slice(6), Number(r.wh) || 0])),
+        counters: Object.fromEntries(keys.filter((k) => k.startsWith("counter.")).map((k) => [k.slice(8), total(k)])),
+        co2PressureDropBar: Number(drop.rows[0]?.drop) || 0,
+        energyWh: Object.fromEntries(keys.filter((k) => k.startsWith("power.")).map((k) => [k.slice(6), total(k)])),
       };
     },
   );

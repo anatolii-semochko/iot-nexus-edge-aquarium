@@ -77,8 +77,9 @@ export default function registerControlNode(register: any, { apiClient, logger }
     // Pulse: written unconditionally, every tick, regardless of anything
     // else below - the node's own watchdog escalation depends on this
     // arriving on schedule, not on whether e.g. a sensor read happens to
-    // fail this same tick.
-    await apiClient.setDeviceAuto(pulseDeviceId, true);
+    // fail this same tick. `always` - the same `true` every tick: not
+    // deduplicated like the other AUTO writes (apiClient.setDeviceAuto).
+    await apiClient.setDeviceAuto(pulseDeviceId, true, { always: true });
 
     // Heartbeat: touch the node's own liveness only on an actual change,
     // not every tick - see file header for why a same-value read must

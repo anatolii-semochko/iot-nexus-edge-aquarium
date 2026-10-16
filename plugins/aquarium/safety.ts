@@ -4,13 +4,17 @@
  * (services.ts) is "I need service X running"; a safety rule is "when
  * this is measured, stop / force that service" - kept apart.
  *
- * This catalogue maps the rules the processes already enforce onto their
- * settings: every switchable cell and every threshold is bound to the
- * config field the process reads (control / CO2 process config), so the
- * matrix edits the real behaviour. A `fixed` cell is built into the
- * process - shown with a lock, not switchable (its threshold may still be
- * set). Next step (the logic step): one shared evaluator over this
- * catalogue instead of the per-process code.
+ * Every switchable cell and every threshold is bound to a process config
+ * field, so the matrix (Service -> System) edits the real behaviour. A
+ * `fixed` cell is always on - shown with a lock, not switchable (its
+ * threshold may still be set).
+ *
+ * ONE evaluator (AGENTS_TO_DO.md 2026-10-16, tech debt 1): each rule's
+ * condition (`when`) lives here with it, `evaluateSafety()` decides over
+ * the readings and the configs, and the processes only apply the verdict
+ * to the services they run (`safetyOf()`) - the matrix and the processes
+ * can't drift apart. The base process publishes the verdict
+ * (metrics.safety) for the UI and the server.
  */
 
 import { INTERNAL_FILTER_IDS } from "./services.ts";
@@ -29,6 +33,15 @@ export interface SafetyCell {
   fixed?: boolean; // built in, always on
 }
 
+/**
+ * The readings a rule is decided on, by device role: a number / boolean;
+ * null - the sensor is there, no valid reading (failed, stale); absent -
+ * no such sensor (or the caller doesn't read it - the rule isn't decided).
+ */
+export type SafetyInputs = Partial<Record<string, number | boolean | null>>;
+/** The configs the bindings point into - each MERGED with its defaults; absent - not known to the caller. */
+export type SafetyConfigs = Partial<Record<ConfigOwner, any>>;
+
 export interface SafetyRule {
   id: string;
   name: string;
@@ -37,7 +50,12 @@ export interface SafetyRule {
   role: string;
   threshold?: { bind: Binding; unit: string; label: string; step?: number; min?: number };
   cells: SafetyCell[];
+  // the condition: `value` - the role's reading (null - failed, undefined
+  // - no sensor), `threshold` - the bound threshold's value
+  when: (value: number | boolean | null | undefined, threshold: number | undefined, configs: SafetyConfigs) => boolean;
 }
+
+const below = (value: unknown, threshold: number | undefined) => typeof value === "number" && threshold !== undefined && value < threshold;
 
 const ctl = (...path: string[]): Binding => ({ owner: "control", path });
 const co2 = (...path: string[]): Binding => ({ owner: "co2", path });
@@ -49,6 +67,8 @@ export const SAFETY_RULES: SafetyRule[] = [
     name: "Low water level",
     hint: "The low level switch is dry - the pump may run dry, the heater out of water.",
     role: "level-low",
+    // the switch reads "wet" (true) at the normal level
+    when: (v) => v === false,
     cells: [
       { service: "filtration", action: "stop", bind: ctl("lowLevel", "pump") },
       { service: "heating", action: "stop", bind: ctl("heater", "stopOnLowLevel") },
@@ -65,6 +85,7 @@ export const SAFETY_RULES: SafetyRule[] = [
     name: "Overflow",
     hint: "The high level switch is wet - no more fresh water.",
     role: "level-high",
+    when: (v) => v === true,
     cells: [{ service: "waterExchange", action: "stop", fixed: true }],
   },
   {
@@ -73,6 +94,8 @@ export const SAFETY_RULES: SafetyRule[] = [
     hint: "The flow meter shows less than this - a flow-through heater or CO2 reactor without water.",
     role: "circulation-flow",
     threshold: { bind: ctl("safety", "noFlowLph"), unit: "l/h", label: "<", min: 0 },
+    // a failed meter counts as no flow (a heater / reactor must not run blind); no meter - not decided
+    when: (v, t) => v === null || below(v, t),
     cells: [
       { service: "heating", action: "stop", bind: ctl("heater", "stopOnNoFlow") },
       { service: "co2", action: "stop", bind: co2("safety", "stopOnNoFlow") },
@@ -84,6 +107,7 @@ export const SAFETY_RULES: SafetyRule[] = [
     hint: "Fish safety: aeration runs whatever its mode or schedule.",
     role: "do-saturation",
     threshold: { bind: ctl("aeration", "o2Emergency"), unit: "%", label: "<", min: 0 },
+    when: (v, t) => below(v, t),
     cells: [{ service: "aeration", action: "force", fixed: true }],
   },
   {
@@ -92,6 +116,7 @@ export const SAFETY_RULES: SafetyRule[] = [
     hint: "No CO2 into water short of oxygen.",
     role: "do-saturation",
     threshold: { bind: co2("safety", "o2Min"), unit: "%", label: "<", min: 0 },
+    when: (v, t) => below(v, t),
     cells: [{ service: "co2", action: "stop", fixed: true }],
   },
   {
@@ -100,6 +125,7 @@ export const SAFETY_RULES: SafetyRule[] = [
     hint: "Too much CO2 - the valve closes.",
     role: "ph",
     threshold: { bind: co2("safety", "phMin"), unit: "pH", label: "<", step: 0.05 },
+    when: (v, t) => below(v, t),
     cells: [{ service: "co2", action: "stop", fixed: true }],
   },
   {
@@ -108,6 +134,8 @@ export const SAFETY_RULES: SafetyRule[] = [
     hint: "The water is warmer than the heater's off point by more than this - an error (a stuck heater relay, a hot room).",
     role: "water-temperature",
     threshold: { bind: ctl("safety", "overheatC"), unit: "°C over off", label: ">", step: 0.5, min: 0 },
+    // relative to the heater's off point
+    when: (v, t, c) => typeof v === "number" && t !== undefined && c.control !== undefined && v > c.control.heater.offAbove + t,
     cells: [{ service: "heating", action: "error", fixed: true }],
   },
   {
@@ -115,6 +143,7 @@ export const SAFETY_RULES: SafetyRule[] = [
     name: "Water temperature sensor failed",
     hint: "No reading - the heater stays off.",
     role: "water-temperature",
+    when: (v) => v === null,
     cells: [{ service: "heating", action: "stop", fixed: true }],
   },
 ];
@@ -143,6 +172,57 @@ export const SAFETY_ADVANCED: { id: string; label: string; hint: string; unit: s
 
 /** A value at `path` inside a (merged) config. */
 export const readPath = (config: any, path: string[]): any => path.reduce((o, k) => (o == null ? undefined : o[k]), config);
+
+/** What a rule in force does to a service. */
+export interface SafetyHit {
+  rule: string;
+  service: string;
+  action: Action;
+}
+export interface SafetyVerdict {
+  // the rules whose condition holds (a rule with every cell switched off included - its condition is still a fact)
+  active: string[];
+  // what they do - the cells switched on (fixed or bound true)
+  hits: SafetyHit[];
+}
+
+/**
+ * The safety rules over `inputs` and `configs`. A rule is decided only
+ * when its role is in `inputs` and its threshold's config is known; a
+ * cell - only when its binding's config is known (a process passes the
+ * configs of the services it runs).
+ */
+export function evaluateSafety(inputs: SafetyInputs, configs: SafetyConfigs): SafetyVerdict {
+  const active: string[] = [];
+  const hits: SafetyHit[] = [];
+  for (const rule of SAFETY_RULES) {
+    if (!(rule.role in inputs)) continue;
+    let threshold: number | undefined;
+    if (rule.threshold) {
+      const config = configs[rule.threshold.bind.owner];
+      if (config === undefined) continue;
+      const t = Number(readPath(config, rule.threshold.bind.path));
+      if (!Number.isFinite(t)) continue;
+      threshold = t;
+    }
+    if (!rule.when(inputs[rule.role], threshold, configs)) continue;
+    active.push(rule.id);
+    for (const cell of rule.cells) {
+      const on = cell.fixed || (cell.bind !== undefined && configs[cell.bind.owner] !== undefined && Boolean(readPath(configs[cell.bind.owner], cell.bind.path)));
+      if (on) hits.push({ rule: rule.id, service: cell.service, action: cell.action });
+    }
+  }
+  return { active, hits };
+}
+
+/** The rules (ids, in catalogue order) stopping / forcing / raising an error for `service`. */
+export function safetyOf(verdict: SafetyVerdict, service: string): { stop: string[]; force: string[]; error: string[] } {
+  const of = (action: Action) => verdict.hits.filter((h) => h.service === service && h.action === action).map((h) => h.rule);
+  return { stop: of("stop"), force: of("force"), error: of("error") };
+}
+
+/** A rule's name, for a message ("Heater off: low water level"). */
+export const ruleName = (id: string): string => SAFETY_RULES.find((r) => r.id === id)?.name ?? id;
 
 /** The top-level section changes that set `path` to `value` over a merged config. */
 export function patchFor(config: any, path: string[], value: unknown): Record<string, unknown> {

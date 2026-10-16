@@ -63,6 +63,10 @@ export interface Equipment {
   co2StorageType: "gas" | "liquid";
   co2FillKg: number; // liquid: the CO2 in a full cylinder, kg
   co2BubbleMg: number; // liquid: CO2 one counted bubble takes from the cylinder, mg
+  // TODO (AGENTS_TO_DO.md 2026-10-16, item 14 - deferred): a cylinder scale
+  // (a mass sensor under the cylinder) - the CO2 left by weight, more exact
+  // than the bubbles x co2BubbleMg estimate; when such a device exists, its
+  // reading replaces the estimate (co2.ts `usedKg`).
 }
 
 export interface Biology {

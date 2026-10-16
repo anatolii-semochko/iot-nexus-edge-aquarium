@@ -30,10 +30,11 @@
  */
 
 import { duringMaintenance, inMaintenance, withLevels } from "./messages.ts";
-import { createLightPeriodCache, createTopologyCache, driveNodeSignaling, deviceByRole, dropStale, NODE_TYPES, readValues, aquariumHoldMs, createMessageDebouncer } from "./context.ts";
+import { cachedFleet, createLightPeriodCache, createTopologyCache, driveNodeSignaling, deviceByRole, dropStale, NODE_TYPES, readValues, aquariumHoldMs, createMessageDebouncer, aboutService } from "./context.ts";
 import { inWindows } from "./control.ts";
 import { DEFAULT_EQUIPMENT } from "./model.ts";
 import { phForCo2, withCo2Defaults } from "./co2Config.ts";
+import { evaluateSafety, ruleName, safetyOf } from "./safety.ts";
 import { withControlDefaults } from "./controlConfig.ts";
 import { valueLimits } from "./gauges.ts";
 import { gateOf, withServiceDefaults } from "./services.ts";
@@ -46,7 +47,7 @@ const HISTORY_DAYS = 60;
 
 const baselineAgeDays = (date: string, today: string) => (Date.parse(today) - Date.parse(date)) / 86_400_000;
 
-type Msg = { code: string; level: number; text: string };
+type Msg = { code: string; level: number; text: string; subject?: string };
 
 interface Co2State {
   baseline: { date: string; ph: number } | null;
@@ -114,7 +115,7 @@ export function registerAquariumCo2Control(register: any, ctx: any): void {
   register("aquarium-co2-control", async (process: any) => {
     if (process.node_id == null) return;
     const now = Date.now();
-    const nodes = await apiClient.listNodes();
+    const { nodes } = await cachedFleet(apiClient);
     const self = nodes.find((n: any) => n.id === process.node_id);
     if (!self?.parent_id) {
       await apiClient.setWarning(process.id, true);
@@ -176,8 +177,6 @@ export function registerAquariumCo2Control(register: any, ctx: any): void {
     const count = validNumber(countRaw, 0, Number.MAX_SAFE_INTEGER);
     const o2 = validNumber(o2Raw, 0, 250);
     const flow = validNumber(flowRaw, 0, 100_000);
-    const flowMeter = ids[READS.findIndex(([role]) => role === "circulation-flow")] !== undefined;
-    const lowLevel = levelLowRaw === false;
     const date = new Date(now);
     const minute = date.getHours() * 60 + date.getMinutes();
     const today = localDate(now);
@@ -296,18 +295,33 @@ export function registerAquariumCo2Control(register: any, ctx: any): void {
         reason = open ? `pH ${ph.toFixed(2)} above target` : `pH ${ph.toFixed(2)} at target`;
       }
     }
-    const blocks: [boolean, Msg][] = [
-      [ph !== null && ph < cfg.safety.phMin, { code: "ph_min", level: 1, text: `pH ${ph?.toFixed(2)} below the minimum ${cfg.safety.phMin} - CO2 closed` }],
-      [o2 !== null && o2 < cfg.safety.o2Min, { code: "o2_min", level: 1, text: `O2 ${o2?.toFixed(0)} % below ${cfg.safety.o2Min} % - CO2 closed` }],
-      // the no-flow rule needs the aquarium's flow meter (a tank without a loop)
-      [cfg.safety.stopOnNoFlow && flowMeter && (flow === null || flow < withControlDefaults(control).safety.noFlowLph), { code: "no_flow", level: 1, text: "No circulation flow - CO2 closed" }],
-      [cfg.safety.stopOnLowLevel && lowLevel, { code: "low_level", level: 1, text: "Low water level - CO2 closed" }],
-    ];
-    for (const [hit, msg] of blocks) {
-      if (hit && windowOpen) {
+    // the safety rules (safety.ts - one evaluator) over the sensors read
+    // here (a failed one - null; no such sensor - not decided: the no-flow
+    // rule needs the aquarium's flow meter, a tank without a loop)
+    const reading = (role: string, value: number | boolean | null) =>
+      ids[READS.findIndex(([r]) => r === role)] !== undefined ? value : undefined;
+    const safety = evaluateSafety(
+      {
+        ph: reading("ph", ph),
+        "do-saturation": reading("do-saturation", o2),
+        "circulation-flow": reading("circulation-flow", flow),
+        "level-low": reading("level-low", typeof levelLowRaw === "boolean" ? levelLowRaw : null),
+      },
+      { control: withControlDefaults(control), co2: cfg },
+    );
+    // each rule's message: an error for the water's chemistry, a warning for the equipment's state
+    const SAFETY_MSG: Record<string, () => [Msg, "error" | "warning"]> = {
+      phLow: () => [{ code: "ph_min", level: 1, text: `pH ${ph?.toFixed(2)} below the minimum ${cfg.safety.phMin} - CO2 closed` }, "error"],
+      o2Low: () => [{ code: "o2_min", level: 1, text: `O2 ${o2?.toFixed(0)} % below ${cfg.safety.o2Min} % - CO2 closed` }, "error"],
+      noFlow: () => [{ code: "no_flow", level: 1, text: "No circulation flow - CO2 closed" }, "warning"],
+      lowLevel: () => [{ code: "low_level", level: 1, text: "Low water level - CO2 closed" }, "warning"],
+    };
+    if (windowOpen) {
+      for (const rule of safetyOf(safety, "co2").stop) {
+        const [msg, type] = SAFETY_MSG[rule]?.() ?? [{ code: `safety_${rule}`, level: 1, text: `CO2 closed - ${ruleName(rule).toLowerCase()}` }, "warning"];
         open = false;
         reason = msg.text;
-        (msg.code === "ph_min" || msg.code === "o2_min" ? errors : warnings).push(msg);
+        (type === "error" ? errors : warnings).push(msg);
       }
     }
     // the CO2 service (Service -> Control / Settings, services.ts): switched
@@ -434,6 +448,8 @@ export function registerAquariumCo2Control(register: any, ctx: any): void {
       windowOpen,
       valveOpen: open,
       reason,
+      // the safety rules over this module's sensors (safety.ts)
+      safety,
       ph,
       target: target ? { open: round(target.open), close: round(target.close) } : null,
       baseline: st.baseline,
@@ -453,12 +469,12 @@ export function registerAquariumCo2Control(register: any, ctx: any): void {
     } as any);
     await apiClient.setCritical(process.id, shownErrors.length > 0);
     await apiClient.setWarning(process.id, shownWarnings.length > 0);
-    await apiClient.syncMessages(process.id, "error", shownErrors);
-    await apiClient.syncMessages(process.id, "warning", shownWarnings);
+    await apiClient.syncMessages(process.id, "error", aboutService("co2", shownErrors));
+    await apiClient.syncMessages(process.id, "warning", aboutService("co2", shownWarnings));
     // the routine reports (doses, refills, calibrations done...) - events
     // for the log only, not active messages: the process's row keeps to
     // what needs attention (AGENTS_TO_DO.md 2026-10-15)
-    if (messages.length > 0) await apiClient.logEvents(process.id, messages);
+    if (messages.length > 0) await apiClient.logEvents(process.id, aboutService("co2", messages));
 
     if (now - entry.savedAt >= SAVE_INTERVAL_MS || messages.length > 0) {
       entry.savedAt = now;
@@ -466,7 +482,7 @@ export function registerAquariumCo2Control(register: any, ctx: any): void {
         .request(`/aquarium-processes/${process.id}/state`, { method: "PUT", body: JSON.stringify({ state: st, t: now }) })
         .catch((err: Error) => logger.warn({ processId: process.id, err }, "failed to save co2 state"));
     }
-  });
+  }, { intervalMs: 2000 }); // every 2 s - the valve lease renews every third of its 60 s; the bubbles over a minute (AGENTS_TO_DO.md 2026-10-16)
 }
 
 const round = (v: number, n = 2) => Math.round(v * 10 ** n) / 10 ** n;

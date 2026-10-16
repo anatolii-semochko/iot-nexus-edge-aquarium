@@ -3,7 +3,8 @@ import { CAlert } from '@coreui/react'
 import { api } from 'src/api/client'
 import SubTabs, { activeSubTab } from 'src/components/SubTabs'
 import { servicesView } from '../serviceModel'
-import { MessagesTabIcon, ParametersTabIcon, SchedulesTabIcon } from '../subTabIcons'
+import { LogsTabIcon, MessagesTabIcon, ParametersTabIcon, SchedulesTabIcon } from '../subTabIcons'
+import LogsPane from './settings/LogsPane'
 import MessagesPane from './settings/MessagesPane'
 import ParametersPane from './settings/ParametersPane'
 import SchedulesPane from './settings/SchedulesPane'
@@ -16,7 +17,8 @@ import { useConfigEdits } from './useConfigEdits'
 //   values: targets (the services' controller settings), scales, zones,
 //   alerts, probes; the CO2 mode, the TDS factor (settings/ParametersPane);
 // - Schedules - when each service runs (settings/SchedulesPane);
-// - Messages - every WEM level, the quiet hours.
+// - Messages - every WEM level, the quiet hours;
+// - Logs - how each logged value is recorded (settings/LogsPane).
 // System holds how the equipment protects itself and which services need
 // which. Every field is saved when it is left; the demo has the gauge
 // settings only.
@@ -25,6 +27,7 @@ const TABS = [
   { key: 'parameters', label: 'Parameters', icon: <ParametersTabIcon /> },
   { key: 'schedules', label: 'Schedules', icon: <SchedulesTabIcon />, live: true },
   { key: 'messages', label: 'Messages', icon: <MessagesTabIcon /> },
+  { key: 'logs', label: 'Logs', icon: <LogsTabIcon />, live: true },
 ]
 
 // `elements` - the gauges (a demo frame included); `onValueChange(elementId,
@@ -60,6 +63,7 @@ const SettingsTab = ({ elements, onValueChange, live, onOpenTab }) => {
       {active === 'parameters' && <ParametersPane {...props} />}
       {active === 'schedules' && <SchedulesPane {...props} />}
       {active === 'messages' && <MessagesPane {...props} />}
+      {active === 'logs' && <LogsPane {...props} />}
     </div>
   )
 }

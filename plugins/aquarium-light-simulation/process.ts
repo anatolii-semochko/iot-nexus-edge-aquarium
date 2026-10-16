@@ -22,7 +22,7 @@
  */
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- registry/apiClient/logger types live in nexus-edge's own orchestrator package, not importable here (see aquarium-light-control/process.ts's own file header for the full reasoning - same dependency-free plugin mechanism).
-export default function registerAquariumLightSimulation(register: any, { apiClient, logger }: any): void {
+export default function registerAquariumLightSimulation(register: any, { apiClient, logger, onEntityChange }: any): void {
   // Per-channel in-memory "last simulated actual" (resets cleanly on
   // orchestrator restart, same defensive stance as aquarium-light-
   // control.ts's own in-memory maps) - avoids a getDevice round trip for
@@ -45,6 +45,8 @@ export default function registerAquariumLightSimulation(register: any, { apiClie
   };
   const CAPABILITIES_TTL_MS = 3600_000;
   const capabilities = new Map<number, { at: number; caps: any }>();
+  // a device's capabilities edited - re-read at once (change events)
+  onEntityChange(["devices"], () => capabilities.clear());
   const capabilitiesOf = async (id: number) => {
     const hit = capabilities.get(id);
     if (hit && Date.now() - hit.at < CAPABILITIES_TTL_MS) return hit.caps;

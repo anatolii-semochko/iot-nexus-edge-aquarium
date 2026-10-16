@@ -35,9 +35,10 @@
 import { duringMaintenance, inMaintenance, withLevels } from "./messages.ts";
 import { withControlDefaults } from "./controlConfig.ts";
 import { gateOf, withServiceDefaults } from "./services.ts";
-import { createLightPeriodCache, createTopologyCache, driveNodeSignaling, readValues, aquariumHoldMs, createMessageDebouncer } from "./context.ts";
+import { cachedFleet, createLightPeriodCache, createTopologyCache, driveNodeSignaling, readValues, aquariumHoldMs, createMessageDebouncer, aboutService } from "./context.ts";
 import { DEFAULT_EQUIPMENT, bottleCapacityMl } from "./model.ts";
 import { CHANNELS, mlForRaw, withDosingDefaults } from "./dosingConfig.ts";
+import { evaluateSafety, ruleName, safetyOf } from "./safety.ts";
 
 const SAVE_INTERVAL_MS = 30_000;
 const CURRENT_SETTLE_MS = 2_000;
@@ -46,7 +47,7 @@ const HISTORY_DAYS = 60;
 // (above the sensor's noise; one 30 s pulse moves it by ~50)
 const STILL_RAW = 15;
 
-type Msg = { code: string; level: number; text: string };
+type Msg = { code: string; level: number; text: string; subject?: string };
 
 interface DosingState {
   levelTables: ({ raw: number; ml: number }[] | null)[];
@@ -116,7 +117,7 @@ export function registerAquariumNutrientDosing(register: any, ctx: any): void {
   register("aquarium-nutrient-dosing", async (process: any) => {
     if (process.node_id == null) return;
     const now = Date.now();
-    const nodes = await apiClient.listNodes();
+    const { nodes } = await cachedFleet(apiClient);
     const self = nodes.find((n: any) => n.id === process.node_id);
     if (!self?.parent_id) {
       await apiClient.setWarning(process.id, true);
@@ -149,7 +150,7 @@ export function registerAquariumNutrientDosing(register: any, ctx: any): void {
         state.running = null;
         state.queue = [];
         await apiClient.syncMessages(process.id, "message", [
-          { code: `dose_interrupted_${now}`, level: 1, text: `${cfg0(process).channels[r.channel]?.name ?? `Channel ${r.channel + 1}`}: a dose was running at a restart - counted as given, the rest of today's doses dropped` },
+          { code: `dose_interrupted_${now}`, level: 1, subject: "nutrition", text: `${cfg0(process).channels[r.channel]?.name ?? `Channel ${r.channel + 1}`}: a dose was running at a restart - counted as given, the rest of today's doses dropped` },
         ], "never");
       }
       // A pump calibration can't survive a restart: the pulse running at
@@ -157,7 +158,7 @@ export function registerAquariumNutrientDosing(register: any, ctx: any): void {
       if (state.pumpCal) {
         state.pumpCal = null;
         await apiClient.syncMessages(process.id, "message", [
-          { code: `pump_cal_interrupted_${now}`, level: 1, text: "Pump calibration interrupted by a restart - refill the bottles and start it again" },
+          { code: `pump_cal_interrupted_${now}`, level: 1, subject: "nutrition", text: "Pump calibration interrupted by a restart - refill the bottles and start it again" },
         ], "never");
       }
     }
@@ -190,10 +191,20 @@ export function registerAquariumNutrientDosing(register: any, ctx: any): void {
     const raws = idx.map((i) => num(device(`bottle-${i + 1}-level`)));
     const currents = idx.map((i) => num(device(`pump-${i + 1}-current`)));
     const levelLowRaw = levelLowId === undefined ? undefined : values.get(levelLowId);
-    const lowLevelStop = levelLowRaw === false && (control.lowLevel?.dosing ?? true);
+    const flow = num(flowId);
+    // the safety rules (safety.ts - one evaluator) over the sensors read
+    // here; the control config merged with its defaults, like the base
+    // process reads it
+    const safety = evaluateSafety(
+      {
+        "level-low": levelLowId === undefined ? undefined : typeof levelLowRaw === "boolean" ? levelLowRaw : null,
+        "circulation-flow": flowId === undefined ? undefined : flow,
+      },
+      { control: withControlDefaults(control) },
+    );
+    const safetyStop = safetyOf(safety, "nutrition").stop[0] ?? null;
     // the plant nutrition service (services.ts): switched on, no ancestor
     // off, its parents working - the filtration by the flow
-    const flow = num(flowId);
     const noFlowLph = withControlDefaults(control).safety.noFlowLph;
     const gate = gateOf(withServiceDefaults(control.services, topology.lightProcess?.config), "nutrition", (p) =>
       p === "filtration" ? (flow !== null ? flow >= noFlowLph : undefined) : undefined,
@@ -268,8 +279,8 @@ export function registerAquariumNutrientDosing(register: any, ctx: any): void {
       } else if (due) {
         st.lastDoseDate = today;
         dailyCheck(st, cfg, ml, channelName, now, notices);
-        if (lowLevelStop) {
-          warnings.push({ code: "skipped_low_level", level: 1, text: "Today's dosing skipped - low water level" });
+        if (safetyStop) {
+          warnings.push({ code: "skipped_low_level", level: 1, text: `Today's dosing skipped - ${ruleName(safetyStop).toLowerCase()}` });
         } else {
           st.queue = idx.filter((i) => cfg.channels[i].enabled && cfg.channels[i].dailyMl > 0);
           st.nextAt = now;
@@ -288,9 +299,9 @@ export function registerAquariumNutrientDosing(register: any, ctx: any): void {
           warnings.push({ code: "stopped_parent", level: 1, text: `${channelName(r.channel)} dose stopped - ${gate.reason}` });
           st.queue = [];
           st.running = null;
-        } else if (lowLevelStop) {
+        } else if (safetyStop) {
           await stopWindow(r.channel);
-          errors.push({ code: "stopped_low_level", level: 1, text: `${channelName(r.channel)} dose stopped - low water level` });
+          errors.push({ code: "stopped_low_level", level: 1, text: `${channelName(r.channel)} dose stopped - ${ruleName(safetyStop).toLowerCase()}` });
           st.queue = [];
           st.running = null;
         } else if (elapsed >= r.windowMs) {
@@ -345,6 +356,8 @@ export function registerAquariumNutrientDosing(register: any, ctx: any): void {
     const worst = shownErrors.length > 0 ? "error" : shownWarnings.length > 0 ? "warning" : "ok";
     await driveNodeSignaling(ctx, process.id, process.config, node, worst, leds, signaling.quietHours);
     await apiClient.setMetrics(process.id, {
+      // the safety rules over this module's sensors (safety.ts)
+      safety,
       channels: idx.map((i) => ({
         name: channelName(i),
         enabled: cfg.channels[i].enabled,
@@ -371,15 +384,15 @@ export function registerAquariumNutrientDosing(register: any, ctx: any): void {
     } as any);
     await apiClient.setCritical(process.id, shownErrors.length > 0);
     await apiClient.setWarning(process.id, shownWarnings.length > 0);
-    await apiClient.syncMessages(process.id, "error", shownErrors);
-    await apiClient.syncMessages(process.id, "warning", shownWarnings);
+    await apiClient.syncMessages(process.id, "error", aboutService("nutrition", shownErrors));
+    await apiClient.syncMessages(process.id, "warning", aboutService("nutrition", shownWarnings));
     // the routine reports (doses, refills, calibrations done...) - events
     // for the log only, not active messages: the process's row keeps to
     // what needs attention (AGENTS_TO_DO.md 2026-10-15)
-    if (messages.length > 0) await apiClient.logEvents(process.id, messages);
+    if (messages.length > 0) await apiClient.logEvents(process.id, aboutService("nutrition", messages));
     // a pump's dosing drifting from the level drop - a notice to read and
     // dismiss (it asks for a recalibration), not a routine report
-    if (notices.length > 0) await apiClient.syncMessages(process.id, "message", notices, "never");
+    if (notices.length > 0) await apiClient.syncMessages(process.id, "message", aboutService("nutrition", notices), "never");
 
     if (now - entry.savedAt >= SAVE_INTERVAL_MS || messages.length > 0) {
       entry.savedAt = now;
@@ -387,7 +400,7 @@ export function registerAquariumNutrientDosing(register: any, ctx: any): void {
         .request(`/aquarium-processes/${process.id}/state`, { method: "PUT", body: JSON.stringify({ state: st, t: now }) })
         .catch((err: Error) => logger.warn({ processId: process.id, err }, "failed to save dosing state"));
     }
-  });
+  }, { intervalMs: 5000 }); // every 5 s - a dose runs as a timed window on the node itself (AGENTS_TO_DO.md 2026-10-16)
 
   function applyAction(st: DosingState, cfg: any, request: any, raws: (number | null)[], now: number, messages: Msg[]) {
     if (!request || request.id === undefined || request.id === st.lastActionId) return;

@@ -49,19 +49,6 @@ export const SERVICES = [
 
 export const SERVICE_NAMES = Object.fromEntries(SERVICES.map((s) => [s.id, s.name]))
 
-// Which active message belongs to which service: [service, process kind, code pattern].
-const MESSAGE_OWNERS = [
-  ['filtration', 'aquarium-control', /^(no_flow|flow_|zone_flow_|zone_clogging_)/],
-  ['heating', 'aquarium-control', /^(temp_sensor|heater_|overheat|zone_temp_)/],
-  ['aeration', 'aquarium-control', /^(aeration_|o2_emergency|zone_o2_)/],
-  ['aeration', 'aquarium-water-quality', /^o2_/],
-  ['waterExchange', 'aquarium-control', /^(dose_|valve_leak|level_overflow|zone_supply_)/],
-  ['co2', 'aquarium-control', /^(zone_ph_|zone_co2Days_)/],
-  ['co2', 'aquarium-co2-control', /^(?!not_attached)/],
-  ['nutrition', 'aquarium-nutrient-dosing', /^(?!not_attached)/],
-  ['uv', 'aquarium-control', /^uv_/],
-  ['light', 'aquarium-light-control', /^(?!not_attached)/],
-]
 
 const localDate = (d = new Date()) =>
   `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
@@ -225,7 +212,6 @@ export function servicesView(live) {
   const snap = live.snap
   const disabledRoles = new Set(snap.disabledRoles ?? [])
   const cycles = servicesInCycles(cfg.services)
-  const byKind = Object.fromEntries((live.processes ?? []).map((p) => [p.kind, p]))
   // the internal filter rows (Profile) - a service only with its row
   const internal = internalFiltersOf(cfg.control.filters)
   return SERVICES.filter((s) => (!s.module || snap[s.module]) && (s.internal === undefined || s.internal < internal.length)).map((s) => {
@@ -233,8 +219,9 @@ export function servicesView(live) {
     const roles = s.roles.filter((r) => !roleMissing(snap, r) || disabledRoles.has(r))
     const installed = s.roles.length === 0 || roles.length > 0
     const deviceOff = roles.length > 0 && roles.every((r) => disabledRoles.has(r))
-    const messages = MESSAGE_OWNERS.filter(([owner]) => owner === s.id).flatMap(([, kind, pattern]) =>
-      (byKind[kind]?.messages ?? []).filter((m) => (m.type === 'error' || m.type === 'warning') && pattern.test(m.code ?? '')),
+    // the active messages about this service - each process names it (the message's subject)
+    const messages = (live.processes ?? []).flatMap((p) =>
+      (p.messages ?? []).filter((m) => (m.type === 'error' || m.type === 'warning') && m.subject === s.id),
     )
     const schedule = scheduleOf(s.id, cfg, live)
     const { gaps } = scheduleConflicts(s.id, schedule, cfg, live)

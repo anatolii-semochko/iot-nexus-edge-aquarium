@@ -43,7 +43,34 @@ export interface Topology {
   fetchedAt: number;
 }
 
-const TOPOLOGY_TTL_MS = 30_000;
+// The caches below are dropped by change events (nexus-edge
+// changeEvents.ts - a row of a watched table changed); their TTLs are the
+// last safety net only (AGENTS_TO_DO.md 2026-10-16, item 10).
+const TOPOLOGY_TTL_MS = 5 * 60_000;
+
+// What each cache is built from - the tables whose change drops it.
+export const FLEET_TABLES = ["processes", "nodes", "devices"];
+export const RECORD_TABLES = ["aquarium_manual_tests", "aquarium_calibrations"];
+const LIGHT_TABLES = ["processes", "light_templates", "light_programs", "power_curves", "weekly_profiles", "monthly_profiles", "yearly_profiles"];
+
+type OnEntityChange = (tables: string[], listener: () => void) => void;
+let onEntityChange: OnEntityChange | null = null;
+
+/**
+ * The plugin's entry hands over the orchestrator's change events (its
+ * ctx.onEntityChange) before any process registers - the fleet and the
+ * topologies follow processes / nodes / devices from here on.
+ */
+export function useChangeEvents(subscribe: OnEntityChange): void {
+  onEntityChange = subscribe;
+  subscribe(FLEET_TABLES, invalidateTopologies);
+}
+
+/** Calls `listener` when one of `tables` changes (after useChangeEvents). */
+export function whenChanged(tables: string[], listener: () => void): void {
+  if (!onEntityChange) throw new Error("aquarium plugin: useChangeEvents() must run before the processes register");
+  onEntityChange(tables, listener);
+}
 
 export const NODE_TYPES = {
   control: "aquarium-control",
@@ -53,12 +80,43 @@ export const NODE_TYPES = {
   light: "aquarium-light-control",
 } as const;
 
+// The fleet's nodes and processes, and each aquarium's topology - ONE cache
+// for all the aquarium processes (control, CO2, dosing, water quality, the
+// simulation), not one per process kind: they all ran their own list
+// requests every tick (AGENTS_TO_DO.md 2026-10-16, the Raspberry budget).
+// A pending load is shared too (concurrent ticks wait for the same
+// request). `invalidateTopologies()` drops it all on a process / node /
+// device change - it applies at the next tick, not after the TTL.
+interface Fleet {
+  nodes: any[]; // eslint-disable-line @typescript-eslint/no-explicit-any
+  processes: any[]; // eslint-disable-line @typescript-eslint/no-explicit-any
+}
+let fleet: { at: number; value: Promise<Fleet> } | null = null;
+const topologies = new Map<number, { at: number; value: Promise<Topology> }>();
+
+/** The fleet's nodes and processes (cached TOPOLOGY_TTL_MS). */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any -- apiClient lives in nexus-edge's orchestrator package
+export function cachedFleet(apiClient: any): Promise<Fleet> {
+  if (fleet && Date.now() - fleet.at < TOPOLOGY_TTL_MS) return fleet.value;
+  const value = Promise.all([apiClient.listNodes(), apiClient.listProcesses()]).then(([nodes, processes]) => ({ nodes, processes }));
+  fleet = { at: Date.now(), value };
+  // a failed load isn't kept
+  value.catch(() => {
+    if (fleet?.value === value) fleet = null;
+  });
+  return value;
+}
+
+/** Drops the cached fleet and topologies (a node / device / process config changed). */
+export function invalidateTopologies(): void {
+  fleet = null;
+  topologies.clear();
+}
+
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- apiClient lives in nexus-edge's orchestrator package (see aquarium-light-control/process.ts header)
 export function createTopologyCache(apiClient: any) {
-  const cache = new Map<number, Topology>();
-
   async function load(aquariumNodeId: number): Promise<Topology> {
-    const [nodes, processes] = await Promise.all([apiClient.listNodes(), apiClient.listProcesses()]);
+    const { nodes, processes } = await cachedFleet(apiClient);
     const members = nodes.filter((n: any) => n.id === aquariumNodeId || n.parent_id === aquariumNodeId);
     // Devices switched off on the dashboard (Service -> Devices): left out
     // here, so every process treats them as not installed ...
@@ -95,12 +153,15 @@ export function createTopologyCache(apiClient: any) {
   }
 
   return {
-    async get(aquariumNodeId: number): Promise<Topology> {
-      const cached = cache.get(aquariumNodeId);
-      if (cached && Date.now() - cached.fetchedAt < TOPOLOGY_TTL_MS) return cached;
-      const fresh = await load(aquariumNodeId);
-      cache.set(aquariumNodeId, fresh);
-      return fresh;
+    get(aquariumNodeId: number): Promise<Topology> {
+      const cached = topologies.get(aquariumNodeId);
+      if (cached && Date.now() - cached.at < TOPOLOGY_TTL_MS) return cached.value;
+      const value = load(aquariumNodeId);
+      topologies.set(aquariumNodeId, { at: Date.now(), value });
+      value.catch(() => {
+        if (topologies.get(aquariumNodeId)?.value === value) topologies.delete(aquariumNodeId);
+      });
+      return value;
     },
   };
 }
@@ -145,11 +206,13 @@ export function createWindowTracker() {
  * (M3: options tied to photosynthesis are then unavailable) or the plan
  * is dark all day.
  */
-const LIGHT_PERIOD_TTL_MS = 10 * 60_000;
+// dropped by a change of the light's config / programs (LIGHT_TABLES)
+const LIGHT_PERIOD_TTL_MS = 60 * 60_000;
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- see createTopologyCache
 export function createLightPeriodCache(apiClient: any) {
   const cache = new Map<number, { at: number; period: { on: number; off: number } | null }>();
+  whenChanged(LIGHT_TABLES, () => cache.clear());
   return async (topology: Topology): Promise<{ on: number; off: number } | null> => {
     const light = topology.lightProcess;
     if (!light) return null;
@@ -271,6 +334,16 @@ export async function driveNodeSignaling(
  * hold (default DEFAULT_HOLD_MS).
  */
 const DEFAULT_HOLD_MS = 10_000;
+
+/**
+ * A module's messages about its one service (AGENTS_TO_DO.md 2026-10-16,
+ * tech debt 2): each gets `subject` (the services.ts id - the CO2 module's
+ * "co2", the dosing module's "nutrition") unless it names its own. The
+ * core stores it with the message; the dashboard groups by it.
+ */
+export function aboutService<T extends { subject?: string | null }>(subject: string, messages: T[]): T[] {
+  return messages.map((m) => (m.subject === undefined ? { ...m, subject } : m));
+}
 
 export function createMessageDebouncer() {
   const since = new Map<string, Map<string, number>>(); // "<process>:<type>" -> code -> first seen

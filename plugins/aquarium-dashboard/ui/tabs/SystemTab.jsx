@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react'
 import {
+  CBadge,
   CAlert,
   CButton,
   CFormInput,
@@ -104,6 +105,9 @@ const SystemTab = ({ live }) => {
     (s) => (s.installed || s.deviceOff) && SAFETY_RULES.some((r) => r.cells.some((c) => c.service === s.id)),
   )
   const rules = SAFETY_RULES.filter((r) => registered(r.role) && r.cells.some((c) => services.some((s) => s.id === c.service)))
+  // the rules in force now - the processes' own verdicts (safety.ts
+  // evaluateSafety, published in their metrics.safety)
+  const inForce = new Set(Object.values(processOf).flatMap((p) => p?.metrics?.safety?.active ?? []))
   const advanced = SAFETY_ADVANCED.filter(
     (a) => (!a.role || registered(a.role)) && (!a.module || snap[a.module]) && processOf[a.bind.owner],
   )
@@ -192,7 +196,14 @@ const SystemTab = ({ live }) => {
               {rules.map((r) => (
                 <CTableRow key={r.id} className="border-top">
                   <CTableDataCell title={r.hint}>
-                    <div className="fw-semibold">{r.name}</div>
+                    <div className="fw-semibold">
+                      {r.name}
+                      {inForce.has(r.id) && (
+                        <CBadge color="danger" className="ms-2 align-middle" title="Its condition holds now">
+                          In force
+                        </CBadge>
+                      )}
+                    </div>
                     <div className="small text-body-secondary lh-sm">{r.hint}</div>
                   </CTableDataCell>
                   <CTableDataCell>

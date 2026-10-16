@@ -42,20 +42,22 @@
  */
 
 import { duringMaintenance, inMaintenance, withLevels } from "./messages.ts";
-import { buildSnapshot, createTopologyCache, deviceByRole, driveNodeSignaling, dropStale, NODE_TYPES, readValues, type Topology, aquariumHoldMs, createMessageDebouncer, installedRoles } from "./context.ts";
+import { buildSnapshot, createTopologyCache, deviceByRole, driveNodeSignaling, dropStale, NODE_TYPES, readValues, type Topology, aquariumHoldMs, createMessageDebouncer, installedRoles, RECORD_TABLES, whenChanged } from "./context.ts";
 import { GAUGE_DEFS, gaugeSettings, sampleExtras, sampleValues, valueInstalled, zoneOf } from "./gauges.ts";
 import { targetBand, targetOf } from "./targets.ts";
 import { withCo2Defaults } from "./co2Config.ts";
+import { seriesDefault } from "./seriesDefaults.ts";
 import { DEFAULT_EQUIPMENT } from "./model.ts";
 import { gateOf, INTERNAL_FILTER_IDS, internalFilterRole, RUN_SPAN_MIN, SERVICE_IDS, withServiceDefaults, type Gate } from "./services.ts";
 import { hasLoopFilter, internalFiltersOf, optionalFilterInLine, withControlDefaults } from "./controlConfig.ts";
+import { evaluateSafety, ruleName, safetyOf } from "./safety.ts";
 
 const SAVE_INTERVAL_MS = 30_000;
 const REASSERT_MS = 60_000;
 const FLOW_LOOP_INTERVAL_MS = 5_000;
 const CURVE_POINTS = 101; // flow at 0..100 % power
 const SETTLE_MAX_S = 30;
-const SERVICES_TTL_MS = 60_000;
+const SERVICES_TTL_MS = 10 * 60_000; // dropped on a new test / calibration (RECORD_TABLES)
 const SAMPLE_MS = 10_000;
 const CLOG_STEP_MS = 3 * 60_000;
 
@@ -112,7 +114,8 @@ const freshState = (): ControlState => ({
   lastActionId: null,
 });
 
-type Msg = { code: string; level: number; text: string };
+// `subject` - the service (services.ts id) it is about; absent - the aquarium as a whole
+type Msg = { code: string; level: number; text: string; subject?: string };
 
 // --- small pure helpers (exported for the UI/tests) ---------------------
 
@@ -187,7 +190,7 @@ const localDate = (now: number) => {
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- orchestrator types aren't importable from a plugin
 export function registerAquariumControl(register: any, ctx: any): void {
-  const { apiClient, logger } = ctx;
+  const { apiClient, logger, tickProcesses } = ctx;
   const topologies = createTopologyCache(apiClient);
   const debounce = createMessageDebouncer();
   const states = new Map<number, { state: ControlState; savedAt: number; loaded: boolean; fresh?: boolean }>();
@@ -225,7 +228,7 @@ export function registerAquariumControl(register: any, ctx: any): void {
       state.calibration = null;
       state.pumpPower = null;
       await apiClient.syncMessages(processId, "message", [
-        { code: `calibration_interrupted_${Date.now()}`, level: 1, text: "Flow calibration interrupted by a restart - start it again" },
+        { code: `calibration_interrupted_${Date.now()}`, level: 1, subject: "filtration", text: "Flow calibration interrupted by a restart - start it again" },
       ], "never");
     }
     return entry;
@@ -287,6 +290,20 @@ export function registerAquariumControl(register: any, ctx: any): void {
     const o2 = validNumber(o2Raw, 0, 250);
     const overflow = levelHigh === true;
     const low = levelLow === false;
+    // --- the safety rules (safety.ts - one evaluator): over the sensors
+    // this aquarium has (a failed one - null)
+    const reading = (role: string, value: unknown) => (has(role) ? ((value as number | boolean | null | undefined) ?? null) : undefined);
+    const safety = evaluateSafety(
+      {
+        "level-low": reading("level-low", typeof levelLow === "boolean" ? levelLow : null),
+        "level-high": reading("level-high", typeof levelHigh === "boolean" ? levelHigh : null),
+        "circulation-flow": reading("circulation-flow", flow),
+        "do-saturation": reading("do-saturation", o2),
+        "water-temperature": reading("water-temperature", temp),
+      },
+      { control: cfg },
+    );
+    const stops = (service: string) => safetyOf(safety, service).stop;
     const minuteOfDay = new Date(now).getHours() * 60 + new Date(now).getMinutes();
 
     applyAction(st, cfg, process.config?.actionRequest, now, counter, messages);
@@ -340,9 +357,8 @@ export function registerAquariumControl(register: any, ctx: any): void {
     const gates: Record<string, Gate> = Object.fromEntries(SERVICE_IDS.map((id) => [id, gateOf(serviceCfg, id, working, minuteOfDay)]));
 
     // --- level
-    if (overflow) errors.push({ code: "level_overflow", level: 1, text: "Water level above the overflow - drain blocked? Fresh water stopped" });
-    if (low) errors.push({ code: "level_low", level: 1, text: "Water level low - leak? Selected equipment stopped" });
-    const lowStops = (what: keyof typeof cfg.lowLevel) => low && cfg.lowLevel[what];
+    if (safety.active.includes("overflow")) errors.push({ code: "level_overflow", level: 1, subject: "waterExchange", text: "Water level above the overflow - drain blocked? Fresh water stopped" });
+    if (safety.active.includes("lowLevel")) errors.push({ code: "level_low", level: 1, text: "Water level low - leak? Selected equipment stopped" });
 
     // --- pump: calibration sweep or closed flow loop
     let pumpPower = st.pumpPower ?? 0;
@@ -379,12 +395,13 @@ export function registerAquariumControl(register: any, ctx: any): void {
         messages.push({
           code: `calibration_done_${now}`,
           level: 1,
+          subject: "filtration",
           text: `Flow calibration done (${st.calibration.inLine ? "with the optional filter" : "biofilter only"}): ${points[100]} L/h at 100 %`,
         });
         st.calibration = null;
         reseedLoop = true; // the flow loop restarts from the new curve
       }
-    } else if (lowStops("pump")) {
+    } else if (stops("filtration").length > 0) {
       pumpPower = 0;
     } else if (!gates.filtration.allowed) {
       // switched off / off its schedule: the pump stands, its loop restarts from the curve later
@@ -402,7 +419,7 @@ export function registerAquariumControl(register: any, ctx: any): void {
       if (pumpPower >= 99.5 && flow !== null && flow < 0.95 * target) {
         st.unreachableSince ??= now;
         if (now - st.unreachableSince > 60_000) {
-          warnings.push({ code: "flow_unreachable", level: 1, text: `Target flow ${target} L/h unreachable at full power (${Math.round(flow)} L/h) - filter clogged?` });
+          warnings.push({ code: "flow_unreachable", level: 1, subject: "filtration", text: `Target flow ${target} L/h unreachable at full power (${Math.round(flow)} L/h) - filter clogged?` });
         }
       } else {
         st.unreachableSince = null;
@@ -415,7 +432,7 @@ export function registerAquariumControl(register: any, ctx: any): void {
       if (expected > 50 && flow < 0.05 * expected && pumpPower > 20) {
         // (almost) nothing moves at real power: not clogging - the pump
         // failed or the loop is blocked/closed
-        errors.push({ code: "no_flow", level: 1, text: `No flow at ${Math.round(pumpPower)} % pump power - pump failed or the loop is blocked` });
+        errors.push({ code: "no_flow", level: 1, subject: "filtration", text: `No flow at ${Math.round(pumpPower)} % pump power - pump failed or the loop is blocked` });
       } else if (expected > 50 && hasLoopFilter(cfg)) {
         // the clogging of a filter on the loop - none there, nothing clogs
         clogPercent = Math.max(0, Math.round((1 - flow / expected) * 1000) / 10);
@@ -437,32 +454,32 @@ export function registerAquariumControl(register: any, ctx: any): void {
       }
     }
     const pathStep = clogStep.get(process.id);
-    if (pathStep && now < pathStep.until) warnings.push({ code: "clog_step", level: 1, text: pathStep.text });
-    if (flow === null && has("circulation-flow")) errors.push({ code: "flow_sensor", level: 1, text: "Flow sensor failed - pump holds its power" });
-    if (!curve && has("circulation-pump") && has("circulation-flow")) warnings.push({ code: "flow_uncalibrated", level: 1, text: `Flow not calibrated${inLine ? " for the optional filter" : ""} - run the flow calibration` });
+    if (pathStep && now < pathStep.until) warnings.push({ code: "clog_step", level: 1, subject: "filtration", text: pathStep.text });
+    if (flow === null && has("circulation-flow")) errors.push({ code: "flow_sensor", level: 1, subject: "filtration", text: "Flow sensor failed - pump holds its power" });
+    if (!curve && has("circulation-pump") && has("circulation-flow")) warnings.push({ code: "flow_uncalibrated", level: 1, subject: "filtration", text: `Flow not calibrated${inLine ? " for the optional filter" : ""} - run the flow calibration` });
     await write(dev("circulation-pump"), Math.round(pumpPower * 10) / 10, now);
 
     // --- heater
     let heaterOn = (written.get(dev("heater") ?? -1)?.value as boolean) ?? false;
     let heaterBlocked: string | null = null;
+    const heating = safetyOf(safety, "heating");
     if (temp === null) heaterBlocked = has("water-temperature") ? "water temperature sensor failed" : "no water temperature sensor";
     // the service itself: switched off / locked / off its schedule / a parent idle
     else if (!gates.heating.allowed) heaterBlocked = gates.heating.reason;
-    // the no-flow rule needs the flow meter (an immersion heater without a loop runs alone)
-    else if (cfg.heater.stopOnNoFlow && has("circulation-flow") && (flow === null || flow < cfg.safety.noFlowLph)) heaterBlocked = "no flow";
-    else if (cfg.heater.stopOnLowLevel && low) heaterBlocked = "low water level";
+    // a safety rule (no flow - only with the flow meter: an immersion heater without a loop runs alone)
+    else if (heating.stop.length > 0) heaterBlocked = ruleName(heating.stop[0]).toLowerCase();
     if (heaterBlocked || !gates.heating.allowed) heaterOn = false;
     else if (temp !== null && temp < cfg.heater.onBelow) heaterOn = true;
     else if (temp !== null && temp > cfg.heater.offAbove) heaterOn = false;
-    if (temp === null && has("water-temperature")) errors.push({ code: "temp_sensor", level: 1, text: "Water temperature sensor failed - heater off" });
+    if (safety.active.includes("tempSensor")) errors.push({ code: "temp_sensor", level: 1, subject: "heating", text: "Water temperature sensor failed - heater off" });
     else if (temp === null && has("heater"))
-      warnings.push({ code: "heater_no_sensor", level: 1, text: "Heater kept off - the aquarium has no water temperature sensor" });
+      warnings.push({ code: "heater_no_sensor", level: 1, subject: "heating", text: "Heater kept off - the aquarium has no water temperature sensor" });
     // held off by a safety rule or an idle parent - said; switched off, locked or off its schedule - by the user's choice, not said
     else if (heaterBlocked && has("heater") && (gates.heating.allowed || gates.heating.why === "parent"))
-      warnings.push({ code: "heater_blocked", level: 1, text: `Heater off: ${heaterBlocked}` });
-    if (temp !== null && temp > cfg.heater.offAbove + cfg.safety.overheatC)
-      errors.push({ code: "overheat", level: 1, text: `Water ${temp.toFixed(1)} C - above the heater's off point by more than ${cfg.safety.overheatC} C` });
-    if (room === null && has("room-temperature")) warnings.push({ code: "room_sensor", level: 1, text: "Room temperature sensor failed" });
+      warnings.push({ code: "heater_blocked", level: 1, subject: "heating", text: `Heater off: ${heaterBlocked}` });
+    if (heating.error.includes("overheat"))
+      errors.push({ code: "overheat", level: 1, subject: "heating", text: `Water ${temp?.toFixed(1)} C - above the heater's off point by more than ${cfg.safety.overheatC} C` });
+    if (room === null && has("room-temperature")) warnings.push({ code: "room_sensor", level: 1, subject: "heating", text: "Room temperature sensor failed" });
     await write(dev("heater"), heaterOn, now);
 
     // --- aeration
@@ -470,7 +487,7 @@ export function registerAquariumControl(register: any, ctx: any): void {
     let aerationBy = "schedule";
     if (cfg.aeration.mode === "oxygen") {
       if (o2 === null) {
-        warnings.push({ code: "aeration_fallback", level: 1, text: "No valid O2 reading - aeration runs by schedule" });
+        warnings.push({ code: "aeration_fallback", level: 1, subject: "aeration", text: "No valid O2 reading - aeration runs by schedule" });
       } else {
         const prev = (written.get(dev("aeration") ?? -1)?.value as boolean) ?? false;
         aerationOn = o2 < cfg.aeration.o2OnBelow ? true : o2 > cfg.aeration.o2OffAbove ? false : prev;
@@ -482,10 +499,10 @@ export function registerAquariumControl(register: any, ctx: any): void {
       aerationBy = gates.aeration.reason ?? "off";
     }
     // fish safety - whatever the switch, parents or schedule
-    if (o2 !== null && o2 < cfg.aeration.o2Emergency) {
+    if (safetyOf(safety, "aeration").force.length > 0) {
       aerationOn = true;
       aerationBy = "O2 emergency";
-      errors.push({ code: "o2_emergency", level: 1, text: `Dissolved O2 ${o2.toFixed(0)} % - emergency aeration` });
+      errors.push({ code: "o2_emergency", level: 1, subject: "aeration", text: `Dissolved O2 ${o2?.toFixed(0)} % - emergency aeration` });
     }
     await write(dev("aeration"), aerationOn, now);
 
@@ -500,7 +517,7 @@ export function registerAquariumControl(register: any, ctx: any): void {
         const delivered = counter !== null ? Math.max(0, counter - st.dose.startL) : 0;
         const doseDate = localDate(st.dose.startedAt);
         st.waterToday = { date: doseDate, liters: (st.waterToday.date === doseDate ? st.waterToday.liters : 0) + delivered };
-        messages.push({ code: `dose_interrupted_${now}`, level: 1, text: `Water change ${st.dose.slot} interrupted by a restart at ${delivered.toFixed(1)} L` });
+        messages.push({ code: `dose_interrupted_${now}`, level: 1, subject: "waterExchange", text: `Water change ${st.dose.slot} interrupted by a restart at ${delivered.toFixed(1)} L` });
         st.dose = null;
       }
     }
@@ -509,13 +526,14 @@ export function registerAquariumControl(register: any, ctx: any): void {
       const delivered = counter !== null ? counter - st.dose.startL : 0;
       const elapsedS = (now - st.dose.startedAt) / 1000;
       let stop: Msg | null = null;
-      if (overflow) stop = { code: "dose_overflow", level: 1, text: "Water change stopped - overflow" };
-      else if (lowStops("waterChange")) stop = { code: "dose_low_level", level: 1, text: "Water change stopped - low level" };
-      else if (elapsedS > cfg.waterChange.noProgressS && delivered < 0.05) stop = { code: "dose_no_flow", level: 1, text: "Water change: the meter doesn't move with the valve open - no fresh water?" };
-      else if (now - st.dose.startedAt > st.dose.windowMs) stop = { code: "dose_timeout", level: 1, text: `Water change dose timed out at ${delivered.toFixed(1)} of ${st.dose.doseL.toFixed(1)} L` };
+      const exchangeStops = stops("waterExchange");
+      if (exchangeStops.includes("overflow")) stop = { code: "dose_overflow", level: 1, subject: "waterExchange", text: "Water change stopped - overflow" };
+      else if (exchangeStops.length > 0) stop = { code: "dose_low_level", level: 1, subject: "waterExchange", text: `Water change stopped - ${ruleName(exchangeStops[0]).toLowerCase()}` };
+      else if (elapsedS > cfg.waterChange.noProgressS && delivered < 0.05) stop = { code: "dose_no_flow", level: 1, subject: "waterExchange", text: "Water change: the meter doesn't move with the valve open - no fresh water?" };
+      else if (now - st.dose.startedAt > st.dose.windowMs) stop = { code: "dose_timeout", level: 1, subject: "waterExchange", text: `Water change dose timed out at ${delivered.toFixed(1)} of ${st.dose.doseL.toFixed(1)} L` };
       const gatedOff = !gates.waterExchange.allowed;
       if (gatedOff && !stop && gates.waterExchange.why === "parent")
-        stop = { code: "dose_skipped", level: 1, text: `Water change stopped - ${gates.waterExchange.reason}` };
+        stop = { code: "dose_skipped", level: 1, subject: "waterExchange", text: `Water change stopped - ${gates.waterExchange.reason}` };
       if (stop || gatedOff || delivered >= st.dose.doseL) {
         await write(valveId, 0, now, true);
         const doseDate = localDate(st.dose.startedAt);
@@ -525,6 +543,7 @@ export function registerAquariumControl(register: any, ctx: any): void {
           messages.push({
             code: `water_change_${st.dose.slot}_${localDate(now)}`,
             level: 1,
+            subject: "waterExchange",
             text: `Water change ${st.dose.slot}: ${delivered.toFixed(1)} L${gatedOff && delivered < st.dose.doseL ? ` - stopped, ${gates.waterExchange.reason}` : ""}`,
           });
         st.dose = null;
@@ -541,13 +560,13 @@ export function registerAquariumControl(register: any, ctx: any): void {
         if (!gates.waterExchange.allowed) {
           // switched off: silently; a parent not working: said
           if (gates.waterExchange.why === "parent")
-            warnings.push({ code: "dose_skipped", level: 1, text: `Water change ${due} skipped - ${gates.waterExchange.reason}` });
-        } else if (overflow || lowStops("waterChange")) {
-          warnings.push({ code: "dose_skipped", level: 1, text: `Water change ${due} skipped - water level` });
+            warnings.push({ code: "dose_skipped", level: 1, subject: "waterExchange", text: `Water change ${due} skipped - ${gates.waterExchange.reason}` });
+        } else if (stops("waterExchange").length > 0) {
+          warnings.push({ code: "dose_skipped", level: 1, subject: "waterExchange", text: `Water change ${due} skipped - water level` });
         } else if (supply === null || supply < cfg.waterChange.minSupplyBar) {
-          errors.push({ code: "dose_no_pressure", level: 1, text: `Water change ${due} skipped - supply pressure ${supply ?? "?"} bar` });
+          errors.push({ code: "dose_no_pressure", level: 1, subject: "waterExchange", text: `Water change ${due} skipped - supply pressure ${supply ?? "?"} bar` });
         } else if (counter === null) {
-          errors.push({ code: "dose_no_meter", level: 1, text: `Water change ${due} skipped - fresh-water meter failed` });
+          errors.push({ code: "dose_no_meter", level: 1, subject: "waterExchange", text: `Water change ${due} skipped - fresh-water meter failed` });
         } else {
           const windowMs = Math.min(RUN_SPAN_MIN * 60_000, Math.ceil((dosePerSlot / cfg.waterChange.expectedLpm) * 60_000 * 2));
           st.dose = { slot: due, startL: counter, doseL: dosePerSlot, startedAt: now, windowMs };
@@ -560,7 +579,7 @@ export function registerAquariumControl(register: any, ctx: any): void {
       if (counter !== null) {
         if (!st.closedSince || now - st.closedSince.at > cfg.waterChange.leakWindowMin * 60_000) st.closedSince = { counterL: counter, at: now };
         else if (counter - st.closedSince.counterL > cfg.waterChange.leakLiters) {
-          errors.push({ code: "valve_leak", level: 1, text: "Fresh water flows with the valve closed - the valve leaks" });
+          errors.push({ code: "valve_leak", level: 1, subject: "waterExchange", text: "Fresh water flows with the valve closed - the valve leaks" });
         }
       }
     }
@@ -575,13 +594,13 @@ export function registerAquariumControl(register: any, ctx: any): void {
       // never replaced here - what is left is not known
       const setupNeeded = has("fresh-water-counter") && base === null;
       if (setupNeeded)
-        warnings.push({ code: `cartridge_${i + 1}`, level: 1, text: `${c.name || `Cartridge ${i + 1}`} cartridge: not set up - replace it and enter its resource` });
+        warnings.push({ code: `cartridge_${i + 1}`, level: 1, subject: "waterExchange", text: `${c.name || `Cartridge ${i + 1}`} cartridge: not set up - replace it and enter its resource` });
       const leftL = counter !== null && base !== null ? Math.round(c.capacityL - (counter - base)) : null;
       const percent = leftL !== null && c.capacityL > 0 ? Math.round(Math.max(0, Math.min(100, (leftL / c.capacityL) * 100)) * 10) / 10 : null;
       const zone = percent === null ? null : percent <= errorPercent ? "error" : percent <= warnPercent ? "warning" : "ok";
       const text = `${c.name || `Cartridge ${i + 1}`} cartridge: ${Math.max(0, leftL ?? 0)} L left - replace it`;
-      if (zone === "error") errors.push({ code: `cartridge_${i + 1}`, level: 1, text });
-      else if (zone === "warning") warnings.push({ code: `cartridge_${i + 1}`, level: 1, text });
+      if (zone === "error") errors.push({ code: `cartridge_${i + 1}`, level: 1, subject: "waterExchange", text });
+      else if (zone === "warning") warnings.push({ code: `cartridge_${i + 1}`, level: 1, subject: "waterExchange", text });
       return {
         name: c.name,
         capacityL: c.capacityL,
@@ -597,14 +616,14 @@ export function registerAquariumControl(register: any, ctx: any): void {
 
     // --- UV
     let uvOn = inWindows(cfg.uv.windows, minuteOfDay);
-    if (lowStops("uv") || !gates.uv.allowed) uvOn = false;
+    if (stops("uv").length > 0 || !gates.uv.allowed) uvOn = false;
     if (uvOn && st.uvLampHours !== null) st.uvLampHours += 1 / 3600;
     const uvSetupNeeded = has("uv") && st.uvLampHours === null;
     const lampLeft = st.uvLampHours === null ? null : cfg.uv.lampLifeHours - st.uvLampHours;
     if (uvSetupNeeded) {
-      warnings.push({ code: "uv_lamp", level: 1, text: "UV lamp: not set up - replace it and enter its life" });
+      warnings.push({ code: "uv_lamp", level: 1, subject: "uv", text: "UV lamp: not set up - replace it and enter its life" });
     } else if (has("uv") && lampLeft !== null && lampLeft < cfg.uv.lampLifeHours * 0.05) {
-      warnings.push({ code: "uv_lamp", level: 1, text: `UV lamp: ${Math.max(0, Math.round(lampLeft))} h left - replace it` });
+      warnings.push({ code: "uv_lamp", level: 1, subject: "uv", text: `UV lamp: ${Math.max(0, Math.round(lampLeft))} h left - replace it` });
     }
     await write(dev("uv"), uvOn, now);
 
@@ -619,10 +638,10 @@ export function registerAquariumControl(register: any, ctx: any): void {
         if (relay !== undefined) await write(relay, false, now);
         continue;
       }
-      const lowStop = lowStops("internalFilters");
-      const on = gates[id].allowed && !lowStop;
+      const stopped = stops(id);
+      const on = gates[id].allowed && stopped.length === 0;
       await write(relay, on, now);
-      internalFilters.push({ id, name: internal[k].name || `Internal filter ${k + 1}`, on, reason: lowStop ? "low water level" : gates[id].reason });
+      internalFilters.push({ id, name: internal[k].name || `Internal filter ${k + 1}`, on, reason: stopped.length > 0 ? ruleName(stopped[0]).toLowerCase() : gates[id].reason });
     }
 
     // --- aquarium-wide services: manual tests, probe calibration (T7/N4)
@@ -675,12 +694,15 @@ export function registerAquariumControl(register: any, ctx: any): void {
       installedRoles: installedRoles(topology),
       // may each service run now, and why not (services.ts gateOf)
       gates,
+      // the safety rules in force over the base module's sensors and what
+      // they do to its services (safety.ts evaluateSafety; the CO2 and
+      // dosing modules publish their own)
+      safety,
       internalFilters,
     };
+    // --- the aquarium's gauges: zone WEM + the logged values (`metrics.values`)
+    await gaugesAndValues(process, topology, metrics, eq, { heaterOn, aerationOn, uvOn, pumpPower }, now, warnings, errors);
     await apiClient.setMetrics(process.id, metrics as any);
-
-    // --- the aquarium's gauges: zone WEM + the per-minute history sample
-    await gaugesAndHistory(process, topology, metrics, eq, { heaterOn, aerationOn, uvOn, pumpPower }, now, warnings, errors);
     // what is raised (and shown on LEDs) - after its hold time (createMessageDebouncer)
     // levels from Service -> Settings -> Messages (null - not raised)
     const aquarium = cfg;
@@ -716,8 +738,10 @@ export function registerAquariumControl(register: any, ctx: any): void {
     }
   });
 
-  // Latest manual tests and calibrations, refreshed every SERVICES_TTL_MS.
+  // Latest manual tests and calibrations - re-read when one is entered
+  // (change events), SERVICES_TTL_MS the safety net.
   const servicesCache = new Map<number, { at: number; tests: any[]; calibrations: any[] }>();
+  whenChanged(RECORD_TABLES, () => servicesCache.clear());
 
   async function aquariumServices(processId: number, topology: Topology, cfg: any, now: number, warnings: Msg[]) {
     let cached = servicesCache.get(processId);
@@ -773,15 +797,16 @@ export function registerAquariumControl(register: any, ctx: any): void {
 
   // Every SAMPLE_MS: a fresh snapshot of all modules -> zone WEM by each
   // value's settings (gauges.ts; levels from Service -> Settings) and an
-  // accumulated sample; every minute the averages go to the history
-  // (activities as the share of the minute they were on).
+  // The aquarium's values, every SAMPLE_MS: published in `metrics.values`
+  // (the convention the core Data Logger logs from - the time series,
+  // AGENTS_TO_DO.md 2026-10-16; this process no longer writes a history of
+  // its own), each declared once as a series (seriesDefaults.ts).
   const samplers = new Map<
     number,
     {
       at: number;
-      minute: number;
-      sums: Record<string, number>;
-      counts: Record<string, number>;
+      values: Record<string, number>;
+      declared: Set<string>;
       zoneMsgs: Msg[][];
       snap?: any;
       // since when each held value is outside target +/- hysteresis
@@ -789,16 +814,16 @@ export function registerAquariumControl(register: any, ctx: any): void {
     }
   >();
 
-  async function gaugesAndHistory(process: any, topology: Topology, metrics: any, eq: any, actuators: any, now: number, warnings: Msg[], errors: Msg[]) {
+  async function gaugesAndValues(process: any, topology: Topology, metrics: any, eq: any, actuators: any, now: number, warnings: Msg[], errors: Msg[]) {
     let sm = samplers.get(process.id);
-    const minute = Math.floor(now / 60_000);
     if (!sm) {
-      sm = { at: 0, minute, sums: {}, counts: {}, zoneMsgs: [[], []] };
+      sm = { at: 0, values: {}, declared: new Set(), zoneMsgs: [[], []] };
       samplers.set(process.id, sm);
     }
     if (now - sm.at >= SAMPLE_MS) {
       sm.at = now;
-      const processes = await apiClient.listProcesses().catch(() => []);
+      // the other modules' live metrics - this tick's process list
+      const processes = tickProcesses();
       const snap = buildSnapshot(topology, processes, metrics);
       // the other modules' state for the next ticks' service gates
       sm.snap = snap;
@@ -816,7 +841,7 @@ export function registerAquariumControl(register: any, ctx: any): void {
           if (level == null) continue;
           const name = v.key === "main" ? g.name : `${g.name} ${v.title ?? v.key}`;
           const text = `${name}: ${x.toFixed(v.decimals)} ${v.unit} - ${zone === "error" ? "out of the safe range" : "outside the normal range"}`;
-          (zone === "error" ? errZ : warnZ).push({ code: `zone_${g.id}_${v.key}`, level, text });
+          (zone === "error" ? errZ : warnZ).push({ code: `zone_${g.id}_${v.key}`, level, text, subject: g.service });
         }
       }
       // a held value too long outside target +/- hysteresis (Settings: "off target after")
@@ -844,6 +869,7 @@ export function registerAquariumControl(register: any, ctx: any): void {
             warnZ.push({
               code: `off_target_${g.id}_${v.key}`,
               level: set.wem.warning,
+              subject: g.service,
               text: `${name}: ${x.toFixed(v.decimals)} ${v.unit} - off its target (${Number(band.low.toFixed(v.decimals + 1))}-${Number(band.high.toFixed(v.decimals + 1))}) for ${Math.round((now - offSince[key]) / 60_000)} min`,
             });
           }
@@ -867,29 +893,22 @@ export function registerAquariumControl(register: any, ctx: any): void {
       (snap.dosing?.totalMl ?? []).forEach((ml: number, i: number) => {
         if (typeof ml === "number") sample[`counter.dosed${i + 1}`] = ml;
       });
-      for (const [k, x] of Object.entries(sample)) {
-        sm.sums[k] = (sm.sums[k] ?? 0) + x;
-        sm.counts[k] = (sm.counts[k] ?? 0) + 1;
-      }
+      sm.values = Object.fromEntries(Object.entries(sample).map(([k, x]) => [k, Math.round(x * 1000) / 1000]));
+      // a value seen the first time - declared as a series (its default policy)
+      const fresh = Object.keys(sm.values).filter((k) => !sm!.declared.has(k));
+      const items = fresh.map(seriesDefault).filter((d): d is NonNullable<ReturnType<typeof seriesDefault>> => d !== null);
+      if (items.length > 0) {
+        try {
+          await apiClient.declareSeries(process.id, items);
+          fresh.forEach((k) => sm!.declared.add(k));
+        } catch (err) {
+          logger.warn({ processId: process.id, err }, "failed to declare the aquarium's series");
+        }
+      } else fresh.forEach((k) => sm!.declared.add(k));
     }
     warnings.push(...sm.zoneMsgs[0]);
     errors.push(...sm.zoneMsgs[1]);
-    if (minute !== sm.minute) {
-      const v: Record<string, number> = {};
-      for (const [k, sum] of Object.entries(sm.sums)) {
-        // counters are averaged too - they only grow, so minute-to-minute deltas still add up
-        v[k] = Math.round((sum / sm.counts[k]) * 1000) / 1000;
-      }
-      const t = sm.minute * 60_000;
-      sm.minute = minute;
-      sm.sums = {};
-      sm.counts = {};
-      if (Object.keys(v).length > 0) {
-        await apiClient
-          .request("/aquarium-history", { method: "POST", body: JSON.stringify({ aquariumNodeId: topology.aquariumNodeId, t, v }) })
-          .catch((err: Error) => logger.warn({ processId: process.id, err }, "failed to write aquarium history"));
-      }
-    }
+    metrics.values = sm.values;
   }
 
   function applyAction(st: ControlState, cfg: any, request: any, now: number, counter: number | null, messages: Msg[]) {
@@ -899,7 +918,7 @@ export function registerAquariumControl(register: any, ctx: any): void {
     switch (request.action) {
       case "filterCleaned":
         st.filterCleanedAt = now;
-        messages.push({ code: `filter_cleaned_${now}`, level: 1, text: "Bio-filter cleaned" });
+        messages.push({ code: `filter_cleaned_${now}`, level: 1, subject: "filtration", text: "Bio-filter cleaned" });
         break;
       case "calibrateFlow":
         st.calibration = { startedAt: now, sweepStartedAt: null, inLine: optionalFilterInLine(cfg), samples: [] };
@@ -913,12 +932,12 @@ export function registerAquariumControl(register: any, ctx: any): void {
         const c = cfg.cartridge.list[i];
         if (!c) break;
         st.cartridgeBaselinesL[i] = counter;
-        messages.push({ code: `cartridge_replaced_${i + 1}_${now}`, level: 1, text: `${c.name || `Cartridge ${i + 1}`} cartridge replaced` });
+        messages.push({ code: `cartridge_replaced_${i + 1}_${now}`, level: 1, subject: "waterExchange", text: `${c.name || `Cartridge ${i + 1}`} cartridge replaced` });
         break;
       }
       case "uvLampReplaced":
         st.uvLampHours = 0;
-        messages.push({ code: `uv_replaced_${now}`, level: 1, text: "UV lamp replaced" });
+        messages.push({ code: `uv_replaced_${now}`, level: 1, subject: "uv", text: "UV lamp replaced" });
         break;
     }
   }

@@ -1,5 +1,6 @@
 {
   "id": "device-light-power-target",
   "name": "Light power target",
-  "description": "Target power (Watts) for one main aquarium lighting channel - writable, ramps in firmware."
+  "description": "Target power (Watts) for one main aquarium lighting channel - writable, ramps in firmware.",
+  "auditAuto": "never"
 }

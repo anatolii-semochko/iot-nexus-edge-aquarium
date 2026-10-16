@@ -32,6 +32,15 @@ export const MessagesTabIcon = () => (
   </SubTabIcon>
 )
 
+// Logs: a recorded line over its axes.
+export const LogsTabIcon = () => (
+  <SubTabIcon>
+    <path d="M4 3.5v16.5h16.5" />
+    <path d="M7 15.5l3.5-4.5 3 2.5 5-6.5" />
+    <circle cx="18.5" cy="7" r="1.3" />
+  </SubTabIcon>
+)
+
 // Safety: a shield with a tick.
 export const SafetyTabIcon = () => (
   <SubTabIcon>

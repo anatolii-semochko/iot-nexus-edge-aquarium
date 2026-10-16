@@ -47,14 +47,16 @@ import {
   type SimParams,
   bottleCapacityMl,
 } from "./model.ts";
-import { createTopologyCache, createWindowTracker, deviceByRole, NODE_TYPES, readValues, type Topology } from "./context.ts";
+import { createTopologyCache, createWindowTracker, deviceByRole, NODE_TYPES, readValues, RECORD_TABLES, type Topology, whenChanged } from "./context.ts";
 import { bioFilterOf, filtersOf, internalFiltersOf, optionalFiltersOf, optionalFilterInLine } from "./controlConfig.ts";
 
 const SAVE_INTERVAL_MS = 30_000;
 const LIGHT_READ_INTERVAL_MS = 5_000;
 const MAX_CATCH_UP_S = 24 * 3600;
 const DEFAULT_PUBLISH_INTERVAL_S = 5;
-const RECORDS_INTERVAL_MS = 30_000; // manual tests / calibrations people entered
+// manual tests / calibrations people entered - re-read at once when one is
+// entered (change events), this interval the safety net
+const RECORDS_INTERVAL_MS = 10 * 60_000;
 // A tick gap longer than this = the orchestrator was down; the nodes'
 // default fail-safe timeout (node docs).
 const FAILSAFE_AFTER_S = 30;
@@ -100,6 +102,9 @@ export function registerAquariumSimulation(register: any, { apiClient, logger }:
   const topologies = createTopologyCache(apiClient);
   const windows = createWindowTracker();
   const runtimes = new Map<number, Runtime>();
+  whenChanged(RECORD_TABLES, () => {
+    for (const rt of runtimes.values()) rt.recordsReadAt = 0;
+  });
   const gaussian = () => {
     // Box-Muller, N(0,1)
     const u = 1 - Math.random();
@@ -183,7 +188,9 @@ export function registerAquariumSimulation(register: any, { apiClient, logger }:
     const publishEvery = (process.config?.publishIntervalSeconds ?? DEFAULT_PUBLISH_INTERVAL_S) * 1000;
     const analogDue = now - rt.lastPublishedAt >= publishEvery;
     const readings = readSensors(rt.state, inputs, eq, bio, sim, faults, gaussian);
-    const writes: Promise<unknown>[] = [];
+    // the changed readings - in ONE request (a core without the batch
+    // route - one request each; AGENTS_TO_DO.md 2026-10-16)
+    const changed: { id: number; value: unknown; role: string; node: string }[] = [];
     for (const node of topology.nodes) {
       if (!node.simulated) continue;
       for (const [role, device] of node.devices) {
@@ -192,15 +199,23 @@ export function registerAquariumSimulation(register: any, { apiClient, logger }:
         const value = readings[role];
         if (rt.written.get(device.id) === value) continue;
         rt.written.set(device.id, value);
-        writes.push(
-          apiClient.simulateDevice(device.id, value).catch((err: Error) => {
-            rt!.written.delete(device.id);
-            errors.push({ code: `write_${role}`, level: 1, text: `${node.name}: ${role}: ${err.message}` });
-          }),
-        );
+        changed.push({ id: device.id, value, role, node: node.name });
       }
     }
-    await Promise.all(writes);
+    const failed = (c: { id: number; role: string; node: string }, message: string) => {
+      rt!.written.delete(c.id);
+      errors.push({ code: `write_${c.role}`, level: 1, text: `${c.node}: ${c.role}: ${message}` });
+    };
+    if (changed.length > 0 && typeof apiClient.simulateDevices === "function") {
+      try {
+        const { results } = await apiClient.simulateDevices(changed.map(({ id, value }) => ({ id, value })));
+        for (const r of results) if (!r.ok) failed(changed.find((c) => c.id === r.id)!, r.error ?? "failed");
+      } catch (err) {
+        changed.forEach((c) => failed(c, (err as Error).message));
+      }
+    } else {
+      await Promise.all(changed.map((c) => apiClient.simulateDevice(c.id, c.value).catch((err: Error) => failed(c, err.message))));
+    }
 
     if (analogDue) {
       rt.lastPublishedAt = now;
@@ -224,7 +239,7 @@ export function registerAquariumSimulation(register: any, { apiClient, logger }:
 
     await apiClient.setCritical(process.id, errors.length > 0);
     await apiClient.syncMessages(process.id, "error", errors);
-  });
+  }, { intervalMs: 2000 }); // every 2 s - the model advances by the real elapsed time (AGENTS_TO_DO.md 2026-10-16)
 
   async function loadRuntime(processId: number, eq: Equipment, sim: SimParams, now: number): Promise<Runtime> {
     let state: ModelState | null = null;

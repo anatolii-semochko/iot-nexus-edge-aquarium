@@ -12,11 +12,12 @@
 
 import { duringMaintenance, inMaintenance, withLevels } from "./messages.ts";
 import { withControlDefaults } from "./controlConfig.ts";
-import { driveNodeSignaling, createTopologyCache, readValues, aquariumHoldMs, createMessageDebouncer } from "./context.ts";
+import { cachedFleet, driveNodeSignaling, createTopologyCache, readValues, aquariumHoldMs, createMessageDebouncer } from "./context.ts";
 import { GAUGE_DEFS, gaugeSettings, zoneOf } from "./gauges.ts";
 import { withWqDefaults } from "./wqConfig.ts";
 
-type Msg = { code: string; level: number; text: string };
+// `subject` - the service it is about (services.ts id); absent - the aquarium as a whole
+type Msg = { code: string; level: number; text: string; subject?: string };
 
 // metrics key -> calibratable probe (aquarium_calibrations.probe)
 const PROBE_OF: Record<string, string> = { o2: "do", o2mgl: "do", ec: "ec", no3: "no3", nh4: "nh4" };
@@ -40,7 +41,7 @@ export function registerAquariumWaterQuality(register: any, ctx: any): void {
   register("aquarium-water-quality", async (process: any) => {
     if (process.node_id == null) return;
     const now = Date.now();
-    const nodes = await apiClient.listNodes();
+    const { nodes } = await cachedFleet(apiClient);
     const self = nodes.find((n: any) => n.id === process.node_id);
     if (!self?.parent_id) {
       await apiClient.setWarning(process.id, true);
@@ -77,7 +78,7 @@ export function registerAquariumWaterQuality(register: any, ctx: any): void {
         const valid = raw !== undefined && raw !== null && Number.isFinite(n) && n >= p.min && n <= p.max;
         values[p.key] = valid ? n : null;
         if (!valid) {
-          if (p.key !== "o2mgl") errors.push({ code: `${p.key}_sensor`, level: 1, text: `${p.label} probe failed` });
+          if (p.key !== "o2mgl") errors.push({ code: `${p.key}_sensor`, level: 1, text: `${p.label} probe failed`, ...(p.key === "o2" ? { subject: "aeration" } : {}) });
           return;
         }
         // the node's LEDs follow the values' zones (no WEM here - see header)
@@ -109,5 +110,5 @@ export function registerAquariumWaterQuality(register: any, ctx: any): void {
     await apiClient.setWarning(process.id, shownWarnings.length > 0);
     await apiClient.syncMessages(process.id, "error", shownErrors);
     await apiClient.syncMessages(process.id, "warning", shownWarnings);
-  });
+  }, { intervalMs: 5000 }); // every 5 s - the probes report every few seconds (AGENTS_TO_DO.md 2026-10-16)
 }

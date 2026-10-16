@@ -82,12 +82,23 @@ export default function registerWeatherControl(register: any, { apiClient, logge
       return;
     }
 
+    // The tick's readings in ONE batch request (were five GET
+    // /devices/:id; AGENTS_TO_DO.md 2026-10-16, the Raspberry budget); an
+    // older core without the batch route - one request each.
+    const ids = [heartbeatDeviceId, temperatureDeviceId, humidityDeviceId, pressureDeviceId, lightDeviceId].filter((id): id is number => typeof id === "number");
+    const read = new Map<number, unknown>();
+    if (typeof apiClient.getDeviceValues === "function") {
+      const { values } = await apiClient.getDeviceValues([...new Set(ids)]);
+      for (const id of ids) if (values?.[id] && values[id].source !== "error") read.set(id, values[id].value);
+    } else {
+      await Promise.all(ids.map(async (id) => read.set(id, (await apiClient.getDevice(id)).value)));
+    }
+
     // Heartbeat: touch the node's own liveness only on an actual change -
     // see file header for why a same-value read must not count as
     // "fresh" (EdgeX's CAN transport caches "latest frame" with no
     // expiry).
-    const heartbeatDevice = await apiClient.getDevice(heartbeatDeviceId);
-    const heartbeat = Number(heartbeatDevice.value);
+    const heartbeat = Number(read.get(heartbeatDeviceId));
     if (Number.isFinite(heartbeat)) {
       const previous = lastHeartbeat.get(process.id);
       lastHeartbeat.set(process.id, heartbeat);
@@ -100,18 +111,17 @@ export default function registerWeatherControl(register: any, { apiClient, logge
     // one comes back non-numeric - nothing here computes anything from
     // temperature/humidity/pressure, WeatherControlPanel.jsx reads those
     // Devices directly.
-    if (temperatureDeviceId !== undefined && !Number.isFinite(Number((await apiClient.getDevice(temperatureDeviceId)).value))) {
+    if (temperatureDeviceId !== undefined && !Number.isFinite(Number(read.get(temperatureDeviceId)))) {
       logger.warn({ processId: process.id }, "weather-control: no valid Temperature reading");
     }
-    if (humidityDeviceId !== undefined && !Number.isFinite(Number((await apiClient.getDevice(humidityDeviceId)).value))) {
+    if (humidityDeviceId !== undefined && !Number.isFinite(Number(read.get(humidityDeviceId)))) {
       logger.warn({ processId: process.id }, "weather-control: no valid Humidity reading");
     }
-    if (pressureDeviceId !== undefined && !Number.isFinite(Number((await apiClient.getDevice(pressureDeviceId)).value))) {
+    if (pressureDeviceId !== undefined && !Number.isFinite(Number(read.get(pressureDeviceId)))) {
       logger.warn({ processId: process.id }, "weather-control: no valid Pressure reading");
     }
 
-    const lightDevice = await apiClient.getDevice(lightDeviceId);
-    const light = Number(lightDevice.value);
+    const light = Number(read.get(lightDeviceId));
     if (!Number.isFinite(light)) {
       logger.warn({ processId: process.id }, "weather-control: no valid Light reading");
       return;

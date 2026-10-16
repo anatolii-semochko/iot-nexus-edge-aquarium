@@ -86,6 +86,9 @@ export interface GaugeDef {
   values: ValueDef[]; // main first
   modes: { analog?: string[]; digital?: string[]; graph?: string[] };
   graphPeriod: string;
+  // the service its messages (zone, off target) belong to (services.ts id;
+  // absent - the aquarium as a whole)
+  service?: string;
 }
 
 const L = (min: number, max: number, errLow: number | null, warnLow: number | null, warnHigh: number | null, errHigh: number | null): Limits => ({
@@ -99,7 +102,7 @@ const WEM_OFF = { warning: null, error: null };
 
 export const GAUGE_DEFS: GaugeDef[] = [
   {
-    id: "temp", name: "Temperature", label: "Temp", scene: true, graphPeriod: "2d",
+    id: "temp", service: "heating", name: "Temperature", label: "Temp", scene: true, graphPeriod: "2d",
     modes: { analog: ["main"], graph: ["main", "heating"] },
     values: [
       { key: "main", unit: "°C", decimals: 1, module: "control", roles: ["water-temperature"], read: (s) => s.control?.waterTemp, limits: fixed(L(18, 34, 22, 24, 28, 30)), wem: WEM_ON },
@@ -115,7 +118,7 @@ export const GAUGE_DEFS: GaugeDef[] = [
     ],
   },
   {
-    id: "o2", name: "Oxygen", label: "O2", scene: true, graphPeriod: "2d",
+    id: "o2", service: "aeration", name: "Oxygen", label: "O2", scene: true, graphPeriod: "2d",
     modes: { analog: ["main"], graph: ["main", "aeration"] },
     values: [
       // the agreed O2 zones (red < 50 < yellow < 70 < green < 110 < yellow < 130 < red)
@@ -124,7 +127,7 @@ export const GAUGE_DEFS: GaugeDef[] = [
     ],
   },
   {
-    id: "ph", name: "pH", label: "pH", scene: true, graphPeriod: "2d",
+    id: "ph", service: "co2", name: "pH", label: "pH", scene: true, graphPeriod: "2d",
     modes: { analog: ["main"], graph: ["main", "supply"] },
     values: [
       { key: "main", unit: "", decimals: 2, module: "co2", roles: ["ph"], read: (s) => s.co2?.ph, limits: fixed(L(5.5, 8.5, 6.2, 6.4, 7.8, 8.2)), wem: WEM_ON },
@@ -132,7 +135,7 @@ export const GAUGE_DEFS: GaugeDef[] = [
     ],
   },
   {
-    id: "flow", name: "Flow", label: "Flow", scene: true, graphPeriod: "2d",
+    id: "flow", service: "filtration", name: "Flow", label: "Flow", scene: true, graphPeriod: "2d",
     modes: { analog: ["main", "power"], digital: ["main", "power"], graph: ["main", "power"] },
     values: [
       {
@@ -147,12 +150,12 @@ export const GAUGE_DEFS: GaugeDef[] = [
     ],
   },
   {
-    id: "clogging", name: "Bio-filter clogging", label: "Clogging", scene: true, graphPeriod: "1y",
+    id: "clogging", service: "filtration", name: "Bio-filter clogging", label: "Clogging", scene: true, graphPeriod: "1y",
     modes: { analog: ["main"], graph: ["main"] },
     values: [{ key: "main", unit: "%", decimals: 0, module: "control", roles: ["circulation-flow"], available: (s) => s.loopFilter !== false, read: (s) => s.control?.clogPercent, limits: fixed(L(0, 100, null, null, 60, 80)), wem: WEM_ON }],
   },
   {
-    id: "co2Days", name: "CO2 left", label: "CO2", title: "Left", scene: true, graphPeriod: "2d",
+    id: "co2Days", service: "co2", name: "CO2 left", label: "CO2", title: "Left", scene: true, graphPeriod: "2d",
     // analog: the cylinder pressure alone, + bubbles while CO2 is supplied
     modes: { analog: ["pressure", "bubbles"], digital: ["pressure", "main", "bubbles"], graph: ["pressure", "supply", "bubbles"] },
     values: [
@@ -176,7 +179,7 @@ export const GAUGE_DEFS: GaugeDef[] = [
   // 2026-10-10: the three cartridges carry their own liters and days -
   // sampleExtras / liveModel - the gauge keeps only the pressure).
   {
-    id: "supply", name: "Supply pressure", label: "Supply", scene: true, graphPeriod: "2d",
+    id: "supply", service: "waterExchange", name: "Supply pressure", label: "Supply", scene: true, graphPeriod: "2d",
     modes: { analog: ["main"], graph: ["main"] },
     values: [{ key: "main", unit: "bar", decimals: 1, module: "control", roles: ["fresh-water-pressure"], read: (s) => s.control?.supplyBar, limits: fixed(L(0, 6, 1, 1.5, 4.5, 5.5)), wem: WEM_OFF }],
   },

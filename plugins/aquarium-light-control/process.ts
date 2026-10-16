@@ -39,7 +39,7 @@ import { inQuietHours } from "../aquarium/messages.ts";
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- registry/apiClient/logger/alarm-policy types live in nexus-edge's own orchestrator package, not importable here (see file header) - keeping this file dependency-free is the point, not a shortcut.
 export default function registerAquariumLightControl(
   register: any,
-  { apiClient, logger, determineAlarmPlan, driveSoundOutput, silenceSoundOutput }: any,
+  { apiClient, logger, determineAlarmPlan, driveSoundOutput, silenceSoundOutput, onEntityChange }: any,
 ): void {
   // Per-process in-memory state - resets cleanly on orchestrator
   // restart, same defensive stance as every other process kind's own
@@ -71,9 +71,12 @@ export default function registerAquariumLightControl(
   // of their own - they just play whatever plan they're given each tick.
   // The quiet hours of the aquarium this light belongs to (its node's
   // parent - the Aquarium Control node; that process's config
-  // `signaling.quietHours`), refreshed every QUIET_TTL_MS; none without one.
-  const QUIET_TTL_MS = 60_000;
+  // `signaling.quietHours`); none without one. Re-read when a process or a
+  // node changes (change events - nexus-edge changeEvents.ts), QUIET_TTL_MS
+  // the safety net.
+  const QUIET_TTL_MS = 10 * 60_000;
   const quietCache = new Map<number, { at: number; quiet: any }>();
+  onEntityChange(["processes", "nodes"], () => quietCache.clear());
   async function aquariumQuietHours(nodeId: number | null): Promise<any> {
     if (nodeId == null) return undefined;
     const cached = quietCache.get(nodeId);
@@ -364,6 +367,23 @@ export default function registerAquariumLightControl(
     const idleTimeoutMs = (buttonIdleTimeoutMinutes ?? 5) * 60000;
     const now = Date.now();
 
+    // The tick's single reads - the two heartbeats and the button counters
+    // - in ONE batch request (were five GET /devices/:id a tick;
+    // AGENTS_TO_DO.md 2026-10-16, the Raspberry budget).
+    const singleIds = [lightHeartbeatDeviceId, panelHeartbeatDeviceId, button1CounterDeviceId, button2ShortCounterDeviceId, button2LongCounterDeviceId].filter(
+      (id): id is number => typeof id === "number",
+    );
+    const singles = new Map<number, unknown>();
+    if (singleIds.length > 0) {
+      if (typeof apiClient.getDeviceValues === "function") {
+        const { values } = await apiClient.getDeviceValues([...new Set(singleIds)]);
+        for (const id of singleIds) if (values?.[id] && values[id].source !== "error") singles.set(id, values[id].value);
+      } else {
+        // an older core without the batch route
+        await Promise.all(singleIds.map(async (id) => singles.set(id, (await apiClient.getDevice(id)).value)));
+      }
+    }
+
     // --- 1. Heartbeats for both physical nodes -------------------------
     const touchHeartbeat = async (
       nodeId: number,
@@ -371,8 +391,7 @@ export default function registerAquariumLightControl(
       lastSeen: Map<number, number>,
     ): Promise<void> => {
       if (deviceId === undefined) return;
-      const device = await apiClient.getDevice(deviceId);
-      const value = Number(device.value);
+      const value = Number(singles.get(deviceId));
       if (!Number.isFinite(value)) return;
       const previous = lastSeen.get(process.id);
       lastSeen.set(process.id, value);
@@ -417,8 +436,7 @@ export default function registerAquariumLightControl(
     // cycle, short/long press counted separately by firmware). --------
     const readCounter = async (deviceId: number | undefined): Promise<number | undefined> => {
       if (deviceId === undefined) return undefined;
-      const device = await apiClient.getDevice(deviceId);
-      const value = Number(device.value);
+      const value = Number(singles.get(deviceId));
       return Number.isFinite(value) ? value : undefined;
     };
 
@@ -723,7 +741,8 @@ export default function registerAquariumLightControl(
 
     await apiClient.setCritical(process.id, errorEntries.length > 0);
     await apiClient.setWarning(process.id, profileWarning);
-    await apiClient.syncMessages(process.id, "error", errorEntries);
+    // every message of this process is about the aquarium's light service (subject - nexus-edge migrations/1690000000063)
+    await apiClient.syncMessages(process.id, "error", errorEntries.map((m: any) => ({ ...m, subject: "light" })));
 
     // --- 6. External channels - WE blink reaction only, no template of
     // their own ("Для каналів Зовнішнього... немає зміни Потужності і
