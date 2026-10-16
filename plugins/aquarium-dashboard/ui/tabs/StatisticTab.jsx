@@ -59,7 +59,10 @@ const liveRows = (stats, live) => {
   const names = snap.dosing?.channels?.map((c) => c.name) ?? []
   const rows = []
   if (has('fresh-water-counter')) rows.push(['Water', 'Fresh water (water change)', 'L', stats.map((s) => s.counters.freshL ?? 0), 1])
-  if (snap.co2 && has('cylinder-pressure')) {
+  // a liquid cylinder's pressure doesn't fall with use - its CO2 from the bubbles counted
+  if (snap.co2 && snap.equipment.co2StorageType === 'liquid' && has('bubble-counter')) {
+    rows.push(['CO2', 'CO2 (from the bubbles)', 'g', stats.map((s) => ((s.counters.bubbles ?? 0) * snap.equipment.co2BubbleMg) / 1000), 0])
+  } else if (snap.co2 && has('cylinder-pressure')) {
     rows.push(['CO2', 'CO2 (from the storage pressure)', 'g', stats.map((s) => s.co2PressureDropBar * gramsPerBar), 0])
   }
   if (snap.dosing) {

@@ -196,13 +196,17 @@ const clock = (ms) => {
   return h > 0 ? `${h}:${mm}:${ss}` : `${mm}:${ss}`
 }
 
-// The services' state as Maintenance saves and restores it: ON/OFF of
-// each one present, AUTO of aeration and CO2 (their modes).
+// The state as Maintenance saves and restores it: ON/OFF of each service
+// present, AUTO of aeration and CO2 (their modes), and the devices switched
+// off in Service -> Devices (2026-10-16: one place for the whole normal
+// state - a device left off after the work counts as "not normal").
 const currentState = (view, cfg, live) => ({
   services: Object.fromEntries(view.filter((s) => s.installed).map((s) => [s.id, s.config.enabled])),
   aerationMode: cfg.control.aeration.mode,
   co2Mode: live.co2 ? cfg.co2.mode : null,
+  disabledRoles: [...(live.control?.config?.disabledRoles ?? [])].sort(),
 })
+const sameRoles = (a, b) => a.length === b.length && a.every((r, i) => r === b[i])
 
 // The Maintenance card (AGENTS_TO_DO.md 2026-10-14): save the normal state
 // of the services; Start a period of the chosen length - a countdown;
@@ -227,7 +231,9 @@ const MaintenanceCard = ({ m, current, onSaveNormal, onDuration, onStart, onRest
     m.normal &&
     (Object.entries(m.normal.services ?? {}).some(([id, on]) => id in current.services && current.services[id] !== on) ||
       m.normal.aerationMode !== current.aerationMode ||
-      (m.normal.co2Mode ?? null) !== (current.co2Mode ?? null))
+      (m.normal.co2Mode ?? null) !== (current.co2Mode ?? null) ||
+      // a normal state saved before the devices were part of it - not compared
+      (Array.isArray(m.normal.disabledRoles) && !sameRoles([...m.normal.disabledRoles].sort(), current.disabledRoles)))
   const status = !inPeriod
     ? m.normal
       ? differs

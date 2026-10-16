@@ -1,5 +1,6 @@
 import React from 'react'
 import { Svg } from './controlIcons'
+import { SUN_YELLOW } from './panelTheme'
 
 // The Service -> Control cards' small icons (AGENTS_TO_DO.md 2026-10-12) -
 // the control panel's line style (controlIcons.jsx: 32x32, one stroke,
@@ -80,7 +81,7 @@ export const MaintenanceIcon = () => (
 // in sky blue (a saturated shade for each theme) and cut out of the sun
 // by a ring of the card's color. Scene units: the sun's center at 0, 0;
 // draw it in an <svg> with DAILY_LIGHT_VIEW (tight bounds).
-const SUN = { r: 122, rayBase: 141, rayTip: 200, rayHalf: 21, color: '#fbbf0f' }
+const SUN = { r: 122, rayBase: 141, rayTip: 200, rayHalf: 21, color: SUN_YELLOW }
 const CLOCK = { x: 98, y: 62, r: 82, gap: 11 }
 const SKY = { light: '#1683d8', dark: '#5ab8ff' }
 const SKY_CSS = `.aq-sky-fill { fill: ${SKY.light}; } [data-coreui-theme='dark'] .aq-sky-fill { fill: ${SKY.dark}; }`

@@ -118,7 +118,13 @@ export const liveElements = (snap, gaugeConfig, { light, dosing, weather }) => {
     {
       id: 'strainer',
       name: 'Bio-filter',
-      state: has.control ? (typeof clog === 'number' && clogLimit != null && clog >= clogLimit ? 'error' : 'active') : 'absent',
+      // only with an external filter on the loop (Service -> Profile -> Filters, a pump)
+      state:
+        has.control && snap.loopFilter !== false
+          ? typeof clog === 'number' && clogLimit != null && clog >= clogLimit
+            ? 'error'
+            : 'active'
+          : 'absent',
     },
     { id: 'airPump', name: 'Air pump (O2)', state: onState(has.control && !off('aeration'), c?.aerationOn) },
     { id: 'co2', name: 'CO2 supply', state: onState(has.co2 && !off('co2-valve'), snap.co2?.valveOpen) },
@@ -175,6 +181,8 @@ export const liveElements = (snap, gaugeConfig, { light, dosing, weather }) => {
       state: !has.control || !x ? 'absent' : x.percent === null ? 'inactive' : x.zone === 'error' ? 'error' : 'active',
       value: x?.percent ?? null,
       leftL: x?.leftL ?? null,
+      // never set up here (a new aquarium) - the Maintenance list says replace it
+      setupNeeded: Boolean(x?.setupNeeded),
       daysLeft: x?.daysLeft ?? null,
       limits: { min: 0, max: 100, errLow: x?.errorPercent ?? null, warnLow: x?.warnPercent ?? null, warnHigh: null, errHigh: null },
     }

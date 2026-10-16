@@ -3,7 +3,7 @@ import { CAlert, CFormInput, CFormSelect, CFormSwitch, CFormTextarea, CInputGrou
 import { api, request } from 'src/api/client'
 import { formatSmartDateTime } from 'src/utils/format'
 import AuthorAvatar, { authorOf } from '../../../aquarium/ui/AuthorAvatar'
-import { roleMissing } from '../../../aquarium/gauges.ts'
+import { roleRegistered } from '../../../aquarium/gauges.ts'
 import { filterProblems, MAX_FILTERS, newFilter, withControlDefaults } from '../../../aquarium/controlConfig.ts'
 import { withDosingDefaults } from '../../../aquarium/dosingConfig.ts'
 import { DEFAULT_BIOLOGY, DEFAULT_EQUIPMENT } from '../../../aquarium/model.ts'
@@ -73,9 +73,13 @@ const toForm = (profile, live) => {
         'co2StorageL',
         'co2FullBar',
         'co2MinBar',
+        'co2FillKg',
+        'co2BubbleMg',
       ].map((f) => [f, eq[f] ?? '']),
     ),
     co2StorageType: eq.co2StorageType,
+    // the circulation loop's pump is optional equipment (2026-10-16)
+    circulationPump: eq.circulationPump !== false ? 'yes' : 'no',
     filters: cfg.filters.map((f) => ({ ...f, volumeL: f.volumeL ?? '' })),
     cartridges: cfg.cartridge.list.map((c) => c.name ?? ''),
     channels: channels.map((c, i) => ({ enabled: c.enabled !== false, name: c.name ?? '', bottleMl: eq.bottlesMl?.[i] ?? '' })),
@@ -117,7 +121,7 @@ const ProfileTab = ({ live }) => {
   if (!form) return <CSpinner size="sm" />
 
   // a group shows when its device is registered (switched off counts)
-  const registered = (role) => !roleMissing(snap, role) || (snap.disabledRoles ?? []).includes(role)
+  const registered = (role) => roleRegistered(snap, role)
   const shown = {
     equipment: Boolean(control),
     cartridges: Boolean(control) && registered('fresh-water-valve'),
@@ -131,8 +135,10 @@ const ProfileTab = ({ live }) => {
   const set = (field) => (e) => edit({ [field]: e.target.value })
   const setChannel = (i, changes) => edit({ channels: form.channels.map((c, j) => (j === i ? { ...c, ...changes } : c)) })
   const setFilter = (i, changes) => edit({ filters: form.filters.map((f, j) => (j === i ? { ...f, ...changes } : f)) })
+  // the circulation pump as the form says (its fields follow the choice at once)
+  const pumpShown = Boolean(control) && form.circulationPump === 'yes'
   // the powers of the devices the nodes register
-  const powers = POWERS.filter(([, , role]) => Boolean(control) && registered(role))
+  const powers = POWERS.filter(([, , role]) => Boolean(control) && (role === 'circulation-pump' ? pumpShown : registered(role)))
 
   const save = async () => {
     setBusy(true)
@@ -143,13 +149,19 @@ const ProfileTab = ({ live }) => {
       const sizes = [
         ...(shown.equipment ? TANK_FIELDS : []),
         ...powers.map(([f]) => f),
-        ...(registered('circulation-pump') ? ['pumpMaxLph'] : []),
+        ...(pumpShown ? ['pumpMaxLph'] : []),
         ...(shown.nutrients ? ['dosingPumpWatts', 'bottleMl'] : []),
-        ...(shown.co2 ? ['co2StorageL', 'co2FullBar', 'co2MinBar'] : []),
+        ...(shown.co2
+          ? ['co2StorageL', 'co2FullBar', 'co2MinBar', ...(form.co2StorageType === 'liquid' ? ['co2FillKg', 'co2BubbleMg'] : [])]
+          : []),
       ]
       if (sizes.some((f) => !(numOrNull(form[f]) > 0))) throw new Error('Sizes, power, flow and pressure must be positive numbers')
       if (shown.co2 && !(numOrNull(form.co2MinBar) < numOrNull(form.co2FullBar)))
-        throw new Error('CO2: the minimum pressure must be below the working one')
+        throw new Error(
+          form.co2StorageType === 'liquid'
+            ? 'CO2: the minimum pressure must be below the gauge maximum'
+            : 'CO2: the minimum pressure must be below the working one',
+        )
       const filters = form.filters.map((f) => ({
         ...f,
         name: f.name.trim(),
@@ -157,6 +169,8 @@ const ProfileTab = ({ live }) => {
         optional: f.type === 'external' && f.optional,
       }))
       const problems = shown.equipment ? filterProblems(filters) : []
+      if (shown.equipment && form.circulationPump === 'no' && filters.some((f) => f.type === 'external'))
+        problems.push('an external filter needs the circulation pump')
       if (problems.length > 0) throw new Error(`Filters: ${problems.join('; ')}`)
 
       if (name !== live.aquarium.name) await api.renameNode(nodeId, name)
@@ -177,6 +191,7 @@ const ProfileTab = ({ live }) => {
         })
         if (shown.nutrients) equipment.bottlesMl = form.channels.map((c) => numOrNull(c.bottleMl))
         if (shown.co2) equipment.co2StorageType = form.co2StorageType
+        equipment.circulationPump = form.circulationPump === 'yes'
         const biology = { ...(config.biology ?? {}) }
         BIOLOGY_FIELDS.forEach((f) => {
           const v = numOrNull(form[f])
@@ -320,7 +335,7 @@ const ProfileTab = ({ live }) => {
               aria-label="Number of filters"
               style={{ maxWidth: '6rem' }}
             >
-              {Array.from({ length: MAX_FILTERS }, (_, i) => i + 1).map((n) => (
+              {Array.from({ length: MAX_FILTERS + 1 }, (_, i) => i).map((n) => (
                 <option key={n} value={n}>
                   {n}
                 </option>
@@ -392,8 +407,17 @@ const ProfileTab = ({ live }) => {
         </FormCard>
       )}
 
-      {powers.length + (registered('circulation-pump') ? 1 : 0) + (shown.nutrients ? 1 : 0) > 0 && (
+      {shown.equipment && (
         <FormCard title="Equipment" note="Electric power for the heating model and the energy statistics; the pump's rated flow.">
+          <Field
+            label="Circulation pump"
+            hint="The pump of the circulation loop (an external filter, a flow-through heater). None - the pump and its flow meter are not used, the aquarium runs without the loop."
+          >
+            <CFormSelect value={form.circulationPump} onChange={set('circulationPump')} aria-label="Circulation pump">
+              <option value="yes">Installed</option>
+              <option value="no">None</option>
+            </CFormSelect>
+          </Field>
           {powers.map(([f, label]) => (
             <Field key={f} label={label}>
               <Unit unit="W">
@@ -401,7 +425,7 @@ const ProfileTab = ({ live }) => {
               </Unit>
             </Field>
           ))}
-          {registered('circulation-pump') && (
+          {pumpShown && (
             <Field
               label="Circulation pump, rated max flow"
               hint="The datasheet value - real pumps give less. The flow scale and the flow control use it (the calibrated curve's maximum later)."
@@ -442,13 +466,15 @@ const ProfileTab = ({ live }) => {
         <FormCard title="CO2" note="The storage - for the days-left estimate and the consumption statistics.">
           <Field
             label="Storage"
-            hint="Gas cylinders up to ~30 bar: the pressure falls with what is left - the days left come from its trend."
+            hint={
+              form.co2StorageType === 'liquid'
+                ? 'A liquid high-pressure cylinder: its pressure stays at the vapour pressure (~57 bar at 20 C) until nearly empty - what is left is counted from the bubbles.'
+                : 'Gas cylinders up to ~30 bar: the pressure falls with what is left - the days left come from its trend.'
+            }
           >
             <CFormSelect value={form.co2StorageType} onChange={set('co2StorageType')} aria-label="CO2 storage">
               <option value="gas">Gas, up to 30 bar</option>
-              <option value="liquid" disabled>
-                Liquid, high pressure - not supported yet
-              </option>
+              <option value="liquid">Liquid, high pressure (demo)</option>
             </CFormSelect>
           </Field>
           <Field label="Cylinder volume">
@@ -456,7 +482,28 @@ const ProfileTab = ({ live }) => {
               <CFormInput type="number" min={0.1} step="any" value={form.co2StorageL} onChange={set('co2StorageL')} />
             </Unit>
           </Field>
-          <Field label="Working pressure (full cylinder)">
+          {form.co2StorageType === 'liquid' && (
+            <>
+              <Field label="CO2 in a full cylinder" hint="The fill by weight - as on the cylinder's label.">
+                <Unit unit="kg">
+                  <CFormInput type="number" min={0.1} step="any" value={form.co2FillKg} onChange={set('co2FillKg')} />
+                </Unit>
+              </Field>
+              <Field label="CO2 per bubble" hint="What one counted bubble takes from the cylinder - the 'left' estimate counts with it.">
+                <Unit unit="mg">
+                  <CFormInput type="number" min={0.01} step="any" value={form.co2BubbleMg} onChange={set('co2BubbleMg')} />
+                </Unit>
+              </Field>
+            </>
+          )}
+          <Field
+            label={form.co2StorageType === 'liquid' ? 'Gauge maximum' : 'Working pressure (full cylinder)'}
+            hint={
+              form.co2StorageType === 'liquid'
+                ? 'The top of the Cylinder scale - above the vapour pressure of a warm room (~72 bar at 30 C).'
+                : undefined
+            }
+          >
             <Unit unit="bar">
               <CFormInput type="number" min={1} step="any" value={form.co2FullBar} onChange={set('co2FullBar')} />
             </Unit>

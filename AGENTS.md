@@ -6752,8 +6752,8 @@ After the user's `images/AQUARIUM V5.png` (replaces the V4 layout above):
   plugin can't import react-router). The demo element table still shows
   under it then.
 - **Light panel on top** (`LightPanel.jsx`, was the Main Light tab): the
-  light process's own Control tab with `frameOnly` (no template /
-  fast-test row) - the same component as the process page. Shown /
+  light process's own Control tab with `controls="none"` (no template /
+  fast-test row; Processes shows it with `controls="fastTest"`) - the same component as the process page. Shown /
   hidden by the Light icon (`aquarium.dashboard.lightPanel`); the icon is
   disabled when no light is attached.
 - **Cabinet** (`AquariumCabinet.jsx`) under the tank: a square top board
@@ -7168,14 +7168,16 @@ logs one round of "no device with name ..." until EdgeX has them.
 
 - **Filters - one list** `filters: FilterDef[]` in the control config
   (`controlConfig.ts`): `{type: "internal" | "external", name, volumeL,
-  efficiency, optional}`, 1-4 rows (`MAX_FILTERS`, 4 since 2026-10-15). Internal - in the
-  tank with its own pump, not controlled; external inline - on the
-  circulation loop: at most one permanent (the bio-filter) and one
-  optional (with a bypass, its own flow curve) - `filterProblems`.
+  efficiency, optional}`, 0-4 rows (`MAX_FILTERS`; none - a bare tank).
+  Internal - in the tank with its own pump, not controlled; external
+  inline - on the circulation loop (needs the circulation pump): at most
+  one permanent (the bio-filter) and any optional ones - one pack,
+  switched together, one flow curve with them in line (2026-10-15) -
+  `filterProblems`.
   `withControlDefaults` always gives the list: until the profile saves
   one it is derived (`filtersOf`) from the old `mainFilter` /
   `optionalFilter` fields and `biology.biofilterL`. Helpers:
-  `bioFilterOf`, `optionalFilterOf`, `internalFiltersOf`,
+  `bioFilterOf`, `optionalFiltersOf`, `optionalPackName`, `internalFiltersOf`, `hasLoopFilter`,
   `optionalFilterInLine(cfg)` (an optional row exists, Devices `present`,
   `inLine`) - control.ts and the simulation use it, so a filter switched
   off in Devices is out of the water's path. `optionalFilter` keeps only
@@ -7184,15 +7186,17 @@ logs one round of "no device with name ..." until EdgeX has them.
   shows the optional filter's card only when there is an optional row.
   Internal filters as Control services / Devices cards need their relay
   roles (logic step 6.12).
-- Profile cards: Filters (the number 1-5, a row: kind / name / volume /
+- Profile cards: Filters (the number 0-4, a row: kind / name / volume /
   efficiency / permanent-optional - external only); **Equipment** (the
-  powers of the registered devices - heater, circulation pump at 100 %,
+  circulation pump installed / none - `equipment.circulationPump`, see
+  "one availability rule" below; the powers of the registered devices - heater, circulation pump at 100 %,
   air compressor, UV, the fertilizer pump `dosingPumpWatts` (new, not
   read by the statistics yet) - and the pump's rated `pumpMaxLph`);
   **Fresh-water filter** (the cartridge names, `cartridge.list[i].name`;
   the resource is entered at a replacement); CO2: the storage
   `equipment.co2StorageType` - "gas" (up to ~30 bar, pressure falls with
-  what is left; a liquid cylinder - not supported, shown disabled);
+  what is left) or "liquid" (demo, 2026-10-16: the fill kg and the CO2
+  per bubble; see "Photos, liquid CO2 ..." below);
   Nutrients: the typical bottle `bottleMl`.
 - The process settings page (AquariumControlSettingsSection) no longer
   edits the bio-filter volume or the optional filter's name.
@@ -7286,13 +7290,14 @@ logs one round of "no device with name ..." until EdgeX has them.
   reload came after its save. Owners: control, co2, dosing,
   waterQuality, light.
 - **Service -> Control**: the cards without the calendar and gear (ON /
-  AUTO only). **Settings** sub-tabs (`tabs/InnerTabs.jsx`,
-  `tabs/settings/*`): Parameters (gauges, CO2 mode, TDS factor, the
-  light's daily energy `whDay`), Schedules (every service - Edit opens
-  ScheduleModal; the light -> Main Light), Parents (service x parent
-  matrix, loops disabled / red), Supplies (bottles, cartridges, manual
-  tests), Messages. **System** sub-tabs: Safety, Advanced (+ CO2
-  days-left trend).
+  AUTO only). **Settings** sub-tabs (core `SubTabs`, `tabs/settings/*`;
+  as of 2026-10-15): Parameters (manual test intervals, the light's
+  daily energy `whDay`, the supplies - bottles, cartridges, the CO2
+  cylinder -, gauges, CO2 mode, TDS factor), Schedules (every service -
+  Edit opens ScheduleModal; the light -> Main Light), Messages.
+  **System** sub-tabs: Safety, Parents (service x parent matrix, loops
+  disabled / red; `tabs/ParentsPane.jsx`), Advanced (+ CO2 days-left
+  trend).
 - **Every WEM level in Settings -> Messages**: a value's zone - the gauge
   settings' `wem`; the rest - `plugins/aquarium/messages.ts`
   (MESSAGE_KINDS: safety rules, equipment, supplies, reminders, each with
@@ -7340,23 +7345,23 @@ technical part: its Message Groups and its node's LEDs
 The light's settings popup keeps its hardware (channels, devices,
 buzzer); the simulation's - its parameters (a development tool). The
 process panels are status views (the control panel's maintenance
-buttons moved to the dashboard; the dosing panel keeps the calibration
-wizards - shared with Service -> Calibration).
+buttons moved to the dashboard; since 2026-10-15 the dosing panel has no
+calibration wizards - Service -> Calibration runs them - and the light
+shows its control frame with the fast test only).
 
 | Setting | Where |
 |---|---|
-| Tank, fish / plants, filters, powers, pump max flow, cartridge names, CO2 storage (type, volume, pressures), fertilizer channels / bottles | Profile |
-| Devices on / off, the optional filter present | Devices |
+| Tank, fish / plants, filters, circulation pump installed, powers, pump max flow, cartridge names, CO2 storage (gas / liquid, volume, pressures, fill, CO2 per bubble), fertilizer channels / bottles | Profile |
+| Devices on / off, the optional pack present (part of Maintenance's normal state) | Devices |
 | Services ON / OFF, AUTO, maintenance period | Control |
-| Targets + hysteresis, scales, zones, stale / off-target alerts, probe intervals + tolerances, CO2 mode, TDS factor, light Wh a day | Settings -> Parameters |
+| Targets + hysteresis, scales, zones, stale / off-target alerts, probe intervals + tolerances, CO2 mode, TDS factor, light Wh a day; bottle reserve, cartridge thresholds, CO2 cylinder zones, manual test intervals | Settings -> Parameters |
 | Schedules (filtration, heating, aeration, water change, CO2 window, dosing time, UV) | Settings -> Schedules |
-| Parent services | Settings -> Parents |
-| Bottle reserve, cartridge thresholds, manual test intervals | Settings -> Supplies |
+| Parent services | System -> Parents |
 | Every WEM level, quiet hours | Settings -> Messages |
 | Water change amount / pressure / flow, fertilizer daily doses, pause | Dosing |
 | Safety rules + thresholds; tuning (leaks, catch-up, baseline age, bubble settle, valve lease, CO2 trend, dosing checks, pump current) | System |
 | Flow curve (sweep, lag), probes, bottle levels, pump rates (pulse / pause) | Calibration |
-| Cartridge / UV lamp resource (at a replacement), filter cleaned | MAINTENANCE labels |
+| Cartridge / UV lamp resource (at a replacement - a new aquarium's are "not set up", due now), filter cleaned, CO2 cylinder replaced | MAINTENANCE labels |
 | Light program (profiles, curves, spectra) | Main Light |
 | Message Groups, node LEDs | Processes -> settings |
 
@@ -7542,3 +7547,62 @@ package with the access rights of the whole Nexus Edge (AGENTS_TO_DO.md,
   and, in place of the original's warning badge, a simplified clock face
   in sky blue (a shade per theme), cut out by a ring of the card's color;
   as tall as the row's fields (`SupplyRow`, like the supplies).
+
+## Photos, liquid CO2, optional equipment, the test fleet (2026-10-16)
+
+- Scene: the internal filters' rotors spin at 0.3 s a turn (`.aq-spin-fast`);
+  the lamp's power fill is `SUN_YELLOW` (panelTheme.js; the daily-light
+  sun too).
+- Photo gallery (PhotoGallery.jsx, the popup one size narrower): the name
+  as text; actions - delete and the standard expand toggle; the expanded
+  row - the photo (medium) and its details (the name's input, added, by,
+  source, file, size, the AI analysis - `data.ai`, else static demo data
+  marked "demo"), side by side on a wide screen. A click on a photo -
+  `PhotoViewer` (full screen: wheel zoom at the cursor, drag, double
+  click fit / zoom, buttons and keys + - 0 1). The upload keeps
+  `data.file {name, mimeType, sizeBytes}`.
+- Liquid CO2 (`equipment.co2StorageType: "liquid"`, Profile -> CO2): model.ts
+  `co2CylinderBar` - the vapour pressure at the room's temperature
+  (`co2VapourBar`) while liquid is left, then the gas law; `co2FillKg`,
+  `co2BubbleMg`; `co2FullBar` - the Cylinder gauge's top. co2.ts counts
+  the CO2 used from the bubbles (`usedKg`), the left share and the days
+  left (average daily bubbles); a new cylinder - the pressure jump or
+  `actionRequest cylinderReplaced` (the CO2 maintenance popup's button).
+  Statistic: CO2 from the bubbles. The simulation clamps the cylinder to
+  the new full on a switch.
+- One availability rule (controlConfig.ts): `profileAbsentRoles` - the
+  equipment the profile says isn't there (`equipment.circulationPump:
+  false` - the pump and its flow meter; Profile -> Equipment ->
+  Circulation pump) - joins `disabledRoles` in the topology
+  (`unavailableRoles`) and the snapshot (`absentRoles`); `hasLoopFilter` -
+  an external filter on the loop: without it no clogging (control.ts,
+  the gauge's `available`) and no bio-filter on the scene; the
+  simulation has no loop media. `roleRegistered` (gauges.ts) - one
+  helper for "the aquarium has it, switched off counts" (was six copies).
+  Devices shows a profile-absent device "None in the profile". A profile
+  may have no filter (a bare tank); an external filter needs the pump.
+- No false failures: control.ts `has(role)` - a missing reading of a
+  device the aquarium hasn't got isn't a failure (flow, temperatures, the
+  flow calibration); the heater's and CO2's no-flow rules need the flow
+  meter; a heater without a temperature sensor is kept off with a
+  warning. A parent service without its device holds nothing (control.ts
+  `working`, serviceModel `serviceInstalled`). The water change and the
+  dosing / calibration tabs only with their devices.
+- Maintenance's normal state holds the devices switched off too
+  (`normal.disabledRoles`; compared and restored; an older saved state
+  without them - not compared).
+- New consumables (2026-10-16): a cartridge / UV lamp never replaced here
+  is "not set up" (no auto-baseline, `uvLampHours: null`) - the warning and
+  a NOW item in the Maintenance list (replace it and enter its resource -
+  the existing popups); a dosing module's missing calibrations - one
+  warning per kind and a NOW item "Fertilizer channels".
+- The test fleet: 10 aquariums - 01 Planted Tank (full + light, gas CO2),
+  02 Simple Tank, 03-10 from `migrations/038` + `extra-res/devices/
+  aquarium-NN-devices.yaml`, generated by `scripts/gen-aquarium-fleet.py`
+  (devices cloned from the -01 seed rows by role): Bare Tank (no
+  devices), Betta Bowl (an internal filter), Shrimp Cube (an aerator),
+  Nano Planted (no pump), Community Tank (the whole base), Low-tech
+  Planted (no pump + liquid CO2), Discus Tank (an optional pack of two,
+  WQ, dosing), Dutch Aquascape (the full kit without a light, liquid
+  CO2). A second light node isn't cloned (its process refers to its
+  device ids) - the light is the Planted Tank's.

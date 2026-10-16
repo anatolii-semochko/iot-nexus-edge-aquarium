@@ -4,9 +4,9 @@ import { CalibrationHistory, ManualTests } from '../../aquarium/ui/TestsAndCalib
 import DashboardModal from './DashboardModal'
 import PhotoGallery from './PhotoGallery'
 import ControlTab from './tabs/ControlTab'
-import CalibrationTab from './tabs/CalibrationTab'
+import CalibrationTab, { hasCalibration } from './tabs/CalibrationTab'
 import DevicesTab from './tabs/DevicesTab'
-import DosingTab from './tabs/DosingTab'
+import DosingTab, { hasDosing } from './tabs/DosingTab'
 import ProfileTab from './tabs/ProfileTab'
 import SystemTab from './tabs/SystemTab'
 import BackupTab from './tabs/BackupTab'
@@ -52,8 +52,17 @@ export const SERVICE_TABS = [
   { key: 'system', label: 'System' },
   { key: 'backup', label: 'Backup' },
 ]
-// Main Light only with a light attached.
-const serviceTabs = (live) => (live && !live.light ? SERVICE_TABS.filter((t) => t.key !== 'mainLight') : SERVICE_TABS)
+// Main Light only with a light attached; Dosing / Calibration only with
+// something to dose / calibrate (2026-10-16 - a bare tank has neither).
+const serviceTabs = (live) =>
+  live
+    ? SERVICE_TABS.filter(
+        (t) =>
+          (t.key !== 'mainLight' || live.light) &&
+          (t.key !== 'dosing' || hasDosing(live)) &&
+          (t.key !== 'calibration' || hasCalibration(live)),
+      )
+    : SERVICE_TABS
 // What needs a real aquarium (records of its own).
 const NoAquarium = () => <CAlert color="info">Available for a real aquarium, not in the demo.</CAlert>
 
@@ -134,7 +143,7 @@ const DashboardPopups = ({
     >
       {(tab) => serviceTab(tab, { live, settingsElements, onValueChange, setPrefs })}
     </DashboardModal>
-    <DashboardModal visible={popup === 'photos'} onClose={onClose} title={`${name} - Photos`}>
+    <DashboardModal visible={popup === 'photos'} onClose={onClose} title={`${name} - Photos`} narrow>
       {live ? <PhotoGallery aquariumNodeId={live.aquarium.id} onChanged={onPhotosChanged} /> : <NoAquarium />}
     </DashboardModal>
   </>

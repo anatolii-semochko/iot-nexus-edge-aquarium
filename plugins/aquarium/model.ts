@@ -53,11 +53,16 @@ export interface Equipment {
   aeratorWatts: number;
   uvWatts: number;
   dosingPumpWatts: number; // one fertilizer pump while it runs
-  // the CO2 storage (AGENTS_TO_DO.md 2026-10-13): "gas" - cylinders up to
-  // ~30 bar without a liquid phase, the pressure falls with what is left
-  // (the days-left estimate relies on it); a liquid high-pressure cylinder
-  // (pressure ~constant until nearly empty) is not supported yet
-  co2StorageType: "gas";
+  // the CO2 storage (AGENTS_TO_DO.md 2026-10-13/16): "gas" - cylinders up
+  // to ~30 bar without a liquid phase, the pressure falls with what is left
+  // (the days-left estimate relies on it); "liquid" - a high-pressure
+  // cylinder: the pressure is the vapour pressure of CO2 at the room's
+  // temperature (~57 bar at 20 C) while liquid is left, then falls - what
+  // is left comes from the mass used (the bubbles), not the pressure.
+  // For "liquid" `co2FullBar` is the Cylinder gauge's top only.
+  co2StorageType: "gas" | "liquid";
+  co2FillKg: number; // liquid: the CO2 in a full cylinder, kg
+  co2BubbleMg: number; // liquid: CO2 one counted bubble takes from the cylinder, mg
 }
 
 export interface Biology {
@@ -112,6 +117,9 @@ export const DEFAULT_EQUIPMENT: Equipment = {
   uvWatts: 11,
   dosingPumpWatts: 4,
   co2StorageType: "gas",
+  co2FillKg: 2,
+  // the simulation's own bubble: co2InjectMgPerH / 70 % reactor efficiency / (bubblesPerMin * 60)
+  co2BubbleMg: 2,
 };
 
 // T8 (AGENTS_TO_DO.md): an empty Biology section runs on these, marked
@@ -218,7 +226,26 @@ const R_CO2 = 188.9; // J/(kg K)
 const WATER_HEAT_CAPACITY = 4186; // J/(kg K), 1 L ~ 1 kg
 
 export function co2FullKg(eq: Equipment): number {
+  if (eq.co2StorageType === "liquid") return eq.co2FillKg;
   return (eq.co2FullBar * 1e5 * (eq.co2StorageL / 1000)) / (R_CO2 * 293);
+}
+
+/** The vapour pressure of CO2, bar, at `tempC` (fitted 0-31 C: 34.9 bar at 0, 57.3 at 20, 64.3 at 25). */
+export function co2VapourBar(tempC: number): number {
+  return 34.85 * Math.exp(0.0249 * Math.min(31, tempC));
+}
+
+/**
+ * The cylinder's pressure, bar: a gas cylinder - in proportion to what is
+ * left; a liquid one - the vapour pressure while liquid is left (more CO2
+ * than the cylinder's volume holds as gas at it), then the gas law.
+ */
+export function co2CylinderBar(eq: Equipment, kg: number, tempC: number): number {
+  if (eq.co2StorageType !== "liquid") return (kg / co2FullKg(eq)) * eq.co2FullBar;
+  const T = tempC + 273.15;
+  const vapour = co2VapourBar(tempC);
+  const gasOnlyKg = (vapour * 1e5 * (eq.co2StorageL / 1000)) / (R_CO2 * T);
+  return kg >= gasOnlyKg ? vapour : (kg * R_CO2 * T) / (eq.co2StorageL / 1000) / 1e5;
 }
 
 export function initialState(eq: Equipment, sim: SimParams): ModelState {
@@ -301,7 +328,8 @@ export function derive(
     supplyBar > 0.5 && valveFlowing
       ? (inputs.freshValveOpen ? sim.freshWaterLpm : 0.3) * Math.sqrt(supplyBar / sim.supplyBar)
       : 0;
-  const co2Bar = (state.co2GasKg / co2FullKg(eq)) * eq.co2FullBar;
+  const roomTemp = roomTemperature(sim, inputs.hourOfDay);
+  const co2Bar = co2CylinderBar(eq, state.co2GasKg, roomTemp);
   const dosingMlPerSec = inputs.dosingRunning.map((running, i) => {
     if (!running || state.bottleMl[i] <= 0 || faults.dosingPumpJammed?.[i]) return 0;
     return (sim.dosingMlPerSec[i] ?? 1) * (faults.dosingHoseClogged?.[i] ? 0.3 : 1);
@@ -314,7 +342,7 @@ export function derive(
   });
   return {
     flowLph,
-    roomTemp: roomTemperature(sim, inputs.hourOfDay),
+    roomTemp,
     supplyBar,
     freshInflowLpm,
     co2Bar,

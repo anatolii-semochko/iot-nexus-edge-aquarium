@@ -103,6 +103,9 @@ export default async function (app: FastifyInstance, { pool, requireAuth, logCom
         {
           services,
           aeration: { ...(control.config.aeration ?? {}), ...(normal.aerationMode ? { mode: normal.aerationMode } : {}) },
+          // the devices switched off (Service -> Devices) as they were - a
+          // normal state saved before 2026-10-16 has none: left as they are
+          ...(Array.isArray(normal.disabledRoles) ? { disabledRoles: normal.disabledRoles } : {}),
           maintenance: { ...control.config.maintenance, startedAt: null, endsAt: null },
         },
       ],
@@ -489,9 +492,11 @@ export default async function (app: FastifyInstance, { pool, requireAuth, logCom
       }
       const title = request.query.title ?? file.filename.replace(/\.[^.]*$/, "");
       const userId = sessionUserId(request);
+      // the uploaded file itself - the gallery's details (2026-10-16)
+      const fileInfo = { name: file.filename, mimeType: file.mimetype, sizeBytes: buffer.length };
       const inserted = await pool.query(
-        `INSERT INTO aquarium_photos (aquarium_node_id, media_id, title, source, author_user_id) VALUES ($1, $2, $3, 'upload', $4) RETURNING id`,
-        [aquariumNodeId, mediaId, title, userId],
+        `INSERT INTO aquarium_photos (aquarium_node_id, media_id, title, source, author_user_id, data) VALUES ($1, $2, $3, 'upload', $4, $5::jsonb) RETURNING id`,
+        [aquariumNodeId, mediaId, title, userId, JSON.stringify({ file: fileInfo })],
       );
       return (await pool.query(`${PHOTO_SELECT} WHERE p.id = $1`, [inserted.rows[0].id])).rows[0];
     },

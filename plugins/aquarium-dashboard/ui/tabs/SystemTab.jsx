@@ -14,7 +14,7 @@ import {
   CTableRow,
 } from '@coreui/react'
 import { api } from 'src/api/client'
-import { roleMissing } from '../../../aquarium/gauges.ts'
+import { roleRegistered } from '../../../aquarium/gauges.ts'
 import { DEFAULT_CO2_CONFIG, withCo2Defaults } from '../../../aquarium/co2Config.ts'
 import { DEFAULT_CONTROL_CONFIG, withControlDefaults } from '../../../aquarium/controlConfig.ts'
 import { DEFAULT_DOSING_CONFIG, withDosingDefaults } from '../../../aquarium/dosingConfig.ts'
@@ -97,7 +97,7 @@ const SystemTab = ({ live }) => {
 
   if (!live.control) return <CAlert color="info">This aquarium has no control process.</CAlert>
   const snap = live.snap
-  const registered = (role) => !roleMissing(snap, role) || (snap.disabledRoles ?? []).includes(role)
+  const registered = (role) => roleRegistered(snap, role)
   const processOf = { control: live.control, co2: live.co2, dosing: live.dosing }
   // the services a safety rule acts on (not e.g. the light)
   const services = servicesView(live).filter(

@@ -3,7 +3,7 @@ import { CAlert, CButton, CCard, CCardBody, CFormInput, CProgress } from '@coreu
 import { api, request } from 'src/api/client'
 import { formatSmartDateTime } from 'src/utils/format'
 import AuthorAvatar, { authorOf } from '../../../aquarium/ui/AuthorAvatar'
-import { roleMissing } from '../../../aquarium/gauges.ts'
+import { roleRegistered } from '../../../aquarium/gauges.ts'
 import { optionalFiltersOf, optionalPackName, withControlDefaults } from '../../../aquarium/controlConfig.ts'
 import { BottleLevelCalibration, PumpCalibration, useDosingCalibration } from '../../../aquarium/ui/DosingPanel'
 import { sendAction } from '../../../aquarium/ui/fields'
@@ -206,6 +206,12 @@ const DosingCalibration = ({ process, kind }) => {
   )
 }
 
+/** Whether the aquarium has anything to calibrate: a probe, the flow loop, dosing (the Service popup shows the tab only then). */
+export const hasCalibration = (live) =>
+  (live.control?.metrics?.services?.probes ?? []).length > 0 ||
+  (Boolean(live.control) && roleRegistered(live.snap, 'circulation-flow') && roleRegistered(live.snap, 'circulation-pump')) ||
+  (Boolean(live.dosing) && Boolean(live.snap.dosing))
+
 // `live` - useAquariumLive's result (a real aquarium only).
 const CalibrationTab = ({ live }) => {
   const root = useRef(null)
@@ -219,7 +225,7 @@ const CalibrationTab = ({ live }) => {
   }, [live.aquarium.id, reload])
 
   const snap = live.snap
-  const registered = (role) => !roleMissing(snap, role) || (snap.disabledRoles ?? []).includes(role)
+  const registered = (role) => roleRegistered(snap, role)
   const services = live.control?.metrics?.services
   const probes = Object.keys(PROCEDURES).filter((p) => (services?.probes ?? []).includes(p))
   const calDue = new Set(services?.calibrationDue ?? [])

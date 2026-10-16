@@ -315,11 +315,17 @@ export function registerAquariumNutrientDosing(register: any, ctx: any): void {
       }
     }
 
-    // --- reserve and setup warnings
+    // --- reserve and setup warnings; the calibrations missing - one warning
+    // of each kind for all their channels (a new dosing module has them all
+    // missing - five lines each said nothing more)
+    const enabled = idx.filter((i) => cfg.channels[i].enabled);
+    const levelMissing = enabled.filter((i) => !st.levelTables[i]).map(channelName);
+    const pumpMissing = enabled.filter((i) => !st.pumpRates[i]).map(channelName);
+    if (levelMissing.length > 0)
+      warnings.push({ code: "level_uncal_", level: 1, text: `Bottle level sensors not calibrated: ${levelMissing.join(", ")} - calibrate, then fill the bottles` });
+    if (pumpMissing.length > 0) warnings.push({ code: "pump_uncal_", level: 1, text: `Pumps not calibrated: ${pumpMissing.join(", ")}` });
     for (const i of idx) {
       if (!cfg.channels[i].enabled) continue;
-      if (!st.levelTables[i]) warnings.push({ code: `level_uncal_${i + 1}`, level: 1, text: `${channelName(i)}: bottle level sensor not calibrated` });
-      if (!st.pumpRates[i]) warnings.push({ code: `pump_uncal_${i + 1}`, level: 1, text: `${channelName(i)}: pump not calibrated` });
       const m = ml[i];
       if (m !== null && m < (bottleCapacityMl(eq, i) * cfg.reserve.errorPercent) / 100) {
         errors.push({ code: `reserve_${i + 1}`, level: 1, text: `${channelName(i)}: ${m.toFixed(0)} ml left - the bottle is almost empty` });

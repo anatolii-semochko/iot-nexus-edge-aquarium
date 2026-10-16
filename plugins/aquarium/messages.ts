@@ -41,7 +41,7 @@ export const MESSAGE_KINDS: MessageKind[] = [
   { id: "flowSensor", name: "Flow meter failed", service: "filtration", types: ["error"], codes: ["flow_sensor"], role: "circulation-flow" },
   { id: "clogStep", name: "Clogging step (the water's path changed)", service: "filtration", types: ["warning"], codes: ["clog_step"], role: "circulation-flow" },
   { id: "flowControl", name: "Flow not reached / not calibrated", service: "filtration", types: ["warning"], codes: ["flow_unreachable", "flow_uncalibrated"], role: "circulation-flow" },
-  { id: "heaterBlocked", name: "Heater held off", service: "heating", types: ["warning"], codes: ["heater_blocked"], role: "heater" },
+  { id: "heaterBlocked", name: "Heater held off", service: "heating", types: ["warning"], codes: ["heater_blocked", "heater_no_sensor"], role: "heater" },
   { id: "aerationFallback", name: "Aeration on its schedule (O2 unknown)", service: "aeration", types: ["warning"], codes: ["aeration_fallback"], role: "aeration" },
   { id: "waterValveLeak", name: "Fresh-water valve leaks", service: "waterExchange", types: ["error"], codes: ["valve_leak"], role: "fresh-water-valve" },
   { id: "waterDose", name: "Water change dose failed", service: "waterExchange", types: ["error", "warning"], codes: ["dose_no_meter", "dose_no_pressure", "dose_timeout", "dose_skipped"], role: "fresh-water-valve" },

@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react'
 import { CAlert, CFormInput } from '@coreui/react'
 import { api } from 'src/api/client'
-import { roleMissing } from '../../../aquarium/gauges.ts'
+import { roleRegistered } from '../../../aquarium/gauges.ts'
 import { withControlDefaults } from '../../../aquarium/controlConfig.ts'
 import { withDosingDefaults } from '../../../aquarium/dosingConfig.ts'
 import { bottleCapacityMl, DEFAULT_EQUIPMENT } from '../../../aquarium/model.ts'
@@ -38,6 +38,10 @@ const Num = ({ value, onChange, label, step = 'any', min = 0 }) => (
   />
 )
 
+/** Whether the aquarium has anything to dose (the Service popup shows the tab only then). */
+export const hasDosing = (live) =>
+  (Boolean(live.control) && roleRegistered(live.snap, 'fresh-water-valve')) || (Boolean(live.dosing) && Boolean(live.snap.dosing))
+
 // `live` - useAquariumLive's result (a real aquarium only).
 const DosingTab = ({ live }) => {
   const { snap } = live
@@ -49,7 +53,7 @@ const DosingTab = ({ live }) => {
   // eslint-disable-next-line react-hooks/set-state-in-effect
   useEffect(() => setForm(toForm(live)), [live.aquarium.id]) // eslint-disable-line react-hooks/exhaustive-deps
 
-  const registered = (role) => !roleMissing(snap, role) || (snap.disabledRoles ?? []).includes(role)
+  const registered = (role) => roleRegistered(snap, role)
   const shown = {
     water: Boolean(live.control) && registered('fresh-water-valve'),
     nutrients: Boolean(live.dosing) && Boolean(snap.dosing),

@@ -65,7 +65,17 @@ const liveItems = (control) => {
   const m = control?.metrics ?? {}
   const cfg = withControlDefaults(control?.config ?? {})
   const items = []
-  if (typeof m.uvLampHoursLeft === 'number') {
+  // a consumable never set up here (a new aquarium): due now (2026-10-16)
+  if (m.uvLampSetupNeeded) {
+    items.push({
+      id: 'uvLamp',
+      title: 'UV lamp',
+      detail: 'Not set up - replace it and enter its life',
+      days: 0,
+      zone: 'error',
+      popup: true,
+    })
+  } else if (typeof m.uvLampHoursLeft === 'number') {
     const hoursPerDay = cfg.uv.windows.reduce((sum, w) => {
       const [a, b] = [w.on, w.off].map((t) => Number(t.slice(0, 2)) + Number(t.slice(3, 5)) / 60)
       return sum + (b > a ? b - a : 24 - a + b)
@@ -111,10 +121,21 @@ const liveItems = (control) => {
 }
 
 // `cloggingRate` - % a day (cloggingPerDay), null - not known.
-const maintenanceItems = (el, control, cloggingRate) => {
+const maintenanceItems = (el, control, cloggingRate, dosing) => {
   const items = control ? liveItems(control) : [...MAINTENANCE_STUBS]
   ;['1', '2', '3'].forEach((n) => {
     const c = el[`cartridge${n}`]
+    if (c && c.state !== 'absent' && c.setupNeeded) {
+      items.push({
+        id: `cartridge${n}`,
+        title: `Water filter: ${c.name} cartridge`,
+        detail: 'Not set up - replace it and enter its resource',
+        days: 0,
+        zone: 'error',
+        popup: true,
+      })
+      return
+    }
     if (!c || c.state === 'absent' || c.daysLeft == null) return
     items.push({
       id: `cartridge${n}`,
@@ -165,6 +186,18 @@ const maintenanceItems = (el, control, cloggingRate) => {
       popup: true,
     })
   })
+  // the fertilizer channels not calibrated (a new dosing module): calibrate the
+  // bottle levels, then fill them, and the pumps (Service -> Calibration)
+  const uncalibrated = (dosing?.metrics?.channels ?? []).filter((c) => c.enabled !== false && (!c.levelCalibrated || !c.mlPerSec))
+  if (uncalibrated.length > 0) {
+    items.push({
+      id: 'dosingSetup',
+      title: 'Fertilizer channels',
+      detail: `Calibrate (Service -> Calibration), then fill: ${uncalibrated.map((c) => c.name).join(', ')}`,
+      days: 0,
+      zone: 'error',
+    })
+  }
   // an item without a date yet (the clogging trend unknown) keeps its place last
   return items.filter((i) => i.days != null || i.popup).sort((a, b) => (a.days ?? Infinity) - (b.days ?? Infinity))
 }
@@ -235,7 +268,7 @@ const ControlPanel = ({ elements, live, name, onSelectAquarium, lightShown, ligh
   const hour = Math.floor(Date.now() / HOUR_MS) * HOUR_MS
   const clogging =
     el.clogging && el.clogging.state !== 'absent' ? source('clogging.main', el.clogging, { start: hour - 30 * DAY_MS, end: hour }) : null
-  const items = maintenanceItems(el, live?.control, cloggingPerDay(clogging, live?.control?.metrics?.filterCleanedAt))
+  const items = maintenanceItems(el, live?.control, cloggingPerDay(clogging, live?.control?.metrics?.filterCleanedAt), live?.dosing)
   return (
     // fills the row the photo sets; only the list under the title scrolls
     // a light surface (CABINET.panel) in either page theme - its text and

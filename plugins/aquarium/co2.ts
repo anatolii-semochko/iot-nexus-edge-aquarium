@@ -17,9 +17,15 @@
  * - bubbles: rate from the counter over the last minute; while open and
  *   settled - the warning/error band ("adjust the dosing regulator");
  *   while closed and settled - any bubbles = the valve leaks/sticks;
- * - storage: % between `co2MinBar` and `co2FullBar` (equipment of the
- *   aquarium), daily pressure + bubbles kept 60 days, days left from the
- *   pressure trend;
+ * - storage: a gas cylinder - % between `co2MinBar` and `co2FullBar`
+ *   (equipment of the aquarium), days left from the pressure trend; a
+ *   liquid one (2026-10-16) - its pressure says nothing of what is left
+ *   until nearly empty: the CO2 used is counted from the bubbles
+ *   (`co2BubbleMg` each) against `co2FillKg`, days left from the average
+ *   daily bubbles; daily pressure + bubbles kept 60 days;
+ * - a refill / a new cylinder: the pressure jumping up, or recorded by
+ *   hand (`config.actionRequest {id, action: "cylinderReplaced"}` - a
+ *   liquid cylinder's pressure barely changes);
  * - the node's status LEDs show this process's worst state.
  */
 
@@ -56,6 +62,11 @@ interface Co2State {
   refillAt: number | null;
   refillDate: string | null;
   ratePerDay: number | null;
+  // liquid storage: the CO2 used since the refill, kg, and the counter's
+  // last reading it was counted to
+  usedKg: number;
+  lastCount: number | null;
+  lastActionId: number | null;
 }
 
 const freshState = (): Co2State => ({
@@ -68,6 +79,9 @@ const freshState = (): Co2State => ({
   leaseValue: 0,
   leaseWrittenAt: 0,
   refillAt: null,
+  usedKg: 0,
+  lastCount: null,
+  lastActionId: null,
   refillDate: null,
   ratePerDay: null,
 });
@@ -162,6 +176,7 @@ export function registerAquariumCo2Control(register: any, ctx: any): void {
     const count = validNumber(countRaw, 0, Number.MAX_SAFE_INTEGER);
     const o2 = validNumber(o2Raw, 0, 250);
     const flow = validNumber(flowRaw, 0, 100_000);
+    const flowMeter = ids[READS.findIndex(([role]) => role === "circulation-flow")] !== undefined;
     const lowLevel = levelLowRaw === false;
     const date = new Date(now);
     const minute = date.getHours() * 60 + date.getMinutes();
@@ -188,6 +203,26 @@ export function registerAquariumCo2Control(register: any, ctx: any): void {
     bubbleSamples.set(process.id, samples);
     const span = samples.length > 1 ? (samples[samples.length - 1].t - samples[0].t) / 60_000 : 0;
     const bpm = span > 0.5 ? (samples[samples.length - 1].count - samples[0].count) / span : null;
+
+    // --- the CO2 used, counted from the bubbles (the liquid storage's
+    // "what is left"); a counter that went back (replaced) restarts the count
+    const liquid = eq.co2StorageType === "liquid";
+    if (count !== null) {
+      if (st.lastCount !== null && count >= st.lastCount) st.usedKg += ((count - st.lastCount) * eq.co2BubbleMg) / 1e6;
+      st.lastCount = count;
+    }
+    const refilled = (text: string) => {
+      st.refillAt = now;
+      st.refillDate = today;
+      st.usedKg = 0;
+      messages.push({ code: `refill_${now}`, level: 1, text });
+    };
+    // a new / refilled cylinder recorded by hand (Service: the CO2 storage's maintenance)
+    const request = process.config?.actionRequest;
+    if (request?.id !== undefined && request.id !== st.lastActionId) {
+      st.lastActionId = request.id;
+      if (request.action === "cylinderReplaced" && now - request.id < 10 * 60_000) refilled("CO2 cylinder replaced / refilled");
+    }
 
     // --- the CO2 window
     const period = await lightPeriod(topology);
@@ -264,7 +299,8 @@ export function registerAquariumCo2Control(register: any, ctx: any): void {
     const blocks: [boolean, Msg][] = [
       [ph !== null && ph < cfg.safety.phMin, { code: "ph_min", level: 1, text: `pH ${ph?.toFixed(2)} below the minimum ${cfg.safety.phMin} - CO2 closed` }],
       [o2 !== null && o2 < cfg.safety.o2Min, { code: "o2_min", level: 1, text: `O2 ${o2?.toFixed(0)} % below ${cfg.safety.o2Min} % - CO2 closed` }],
-      [cfg.safety.stopOnNoFlow && (flow === null || flow < withControlDefaults(control).safety.noFlowLph), { code: "no_flow", level: 1, text: "No circulation flow - CO2 closed" }],
+      // the no-flow rule needs the aquarium's flow meter (a tank without a loop)
+      [cfg.safety.stopOnNoFlow && flowMeter && (flow === null || flow < withControlDefaults(control).safety.noFlowLph), { code: "no_flow", level: 1, text: "No circulation flow - CO2 closed" }],
       [cfg.safety.stopOnLowLevel && lowLevel, { code: "low_level", level: 1, text: "Low water level - CO2 closed" }],
     ];
     for (const [hit, msg] of blocks) {
@@ -286,8 +322,16 @@ export function registerAquariumCo2Control(register: any, ctx: any): void {
       open = false;
       reason = gate.reason ?? "service off";
     }
-    const storagePercent =
-      bar !== null ? Math.max(0, Math.min(100, ((bar - eq.co2MinBar) / (eq.co2FullBar - eq.co2MinBar)) * 100)) : null;
+    // a gas cylinder - by its pressure; a liquid one - by the CO2 used (and
+    // empty once the pressure is down at the minimum)
+    const leftKg = Math.max(0, eq.co2FillKg - st.usedKg);
+    const storagePercent = liquid
+      ? bar !== null && bar <= eq.co2MinBar
+        ? 0
+        : Math.max(0, Math.min(100, (leftKg / eq.co2FillKg) * 100))
+      : bar !== null
+        ? Math.max(0, Math.min(100, ((bar - eq.co2MinBar) / (eq.co2FullBar - eq.co2MinBar)) * 100))
+        : null;
     // the warning / error - the Cylinder gauge's zones (Service -> Settings)
     const storageLimits = valueLimits(control.gauges, "co2Days", "pressure");
     if (storagePercent !== null && storagePercent <= 0) {
@@ -348,9 +392,7 @@ export function registerAquariumCo2Control(register: any, ctx: any): void {
       trail.push({ t: now, v: bar });
       const lowest = Math.min(...trail.map((p) => p.v));
       if (bar - lowest >= cfg.storage.refillBar) {
-        st.refillAt = now;
-        st.refillDate = today;
-        messages.push({ code: `refill_${now}`, level: 1, text: `CO2 refilled: ${lowest.toFixed(1)} -> ${bar.toFixed(1)} bar` });
+        refilled(`CO2 refilled: ${lowest.toFixed(1)} -> ${bar.toFixed(1)} bar`);
         barTrail.set(process.id, [{ t: now, v: bar }]);
       } else {
         barTrail.set(process.id, trail);
@@ -365,7 +407,13 @@ export function registerAquariumCo2Control(register: any, ctx: any): void {
       const perDay = ((trend[0].bar as number) - (trend[trend.length - 1].bar as number)) / (trend.length - 1);
       if (perDay > 0.001) st.ratePerDay = perDay;
     }
-    if (bar !== null && st.ratePerDay !== null && st.ratePerDay > 0.001) daysLeft = Math.max(0, Math.floor((bar - eq.co2MinBar) / st.ratePerDay));
+    if (!liquid && bar !== null && st.ratePerDay !== null && st.ratePerDay > 0.001) daysLeft = Math.max(0, Math.floor((bar - eq.co2MinBar) / st.ratePerDay));
+    // liquid: the average CO2 of the last full days' bubbles
+    if (liquid) {
+      const full = st.daily.filter((d) => d.date !== today).slice(-cfg.storage.trendDays);
+      const kgPerDay = full.length > 0 ? (full.reduce((sum, d) => sum + d.bubbles, 0) / full.length) * (eq.co2BubbleMg / 1e6) : 0;
+      daysLeft = kgPerDay > 0 ? Math.max(0, Math.floor(leftKg / kgPerDay)) : null;
+    }
 
     // what is raised (and shown on LEDs) - after its hold time (createMessageDebouncer)
     // levels from Service -> Settings -> Messages (null - not raised)
@@ -395,6 +443,9 @@ export function registerAquariumCo2Control(register: any, ctx: any): void {
       bubbleCount: count,
       storageBar: bar,
       storagePercent: storagePercent === null ? null : round(storagePercent, 1),
+      storageType: eq.co2StorageType,
+      // liquid: the CO2 left by the bubbles counted, kg
+      storageKgLeft: liquid ? round(leftKg, 3) : null,
       daysLeft,
       // the last refill (the pressure jumped up), ms
       refillAt: st.refillAt,

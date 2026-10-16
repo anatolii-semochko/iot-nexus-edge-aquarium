@@ -37,7 +37,7 @@ export const DEFAULT_CONTROL_CONFIG = {
   },
   uv: { windows: [{ on: "12:00", off: "14:00" }], lampLifeHours: 9000 },
   // The filters (Service -> Profile, AGENTS_TO_DO.md 2026-10-14/15): one
-  // list, 1-4 rows (FilterDef) - null until the profile is saved (then
+  // list, 0-4 rows (FilterDef) - null until the profile is saved (then
   // derived from the old mainFilter / optionalFilter fields, filtersOf).
   // At most one external permanent filter (the bio-filter on the
   // circulation loop); external optional ones (in series, with a bypass)
@@ -146,10 +146,30 @@ export const internalFiltersOf = (filters: FilterDef[]) => filters.filter((f) =>
 /** What is wrong with a filter list (empty - fine). */
 export function filterProblems(filters: FilterDef[]): string[] {
   const out: string[] = [];
-  if (filters.length < 1 || filters.length > MAX_FILTERS) out.push(`1 to ${MAX_FILTERS} filters`);
+  // none is a bare tank (a bowl, an air-driven sponge) - allowed
+  if (filters.length > MAX_FILTERS) out.push(`${MAX_FILTERS} filters at most`);
   if (filters.filter((f) => f.type === "external" && !f.optional).length > 1) out.push("one external permanent filter (the bio-filter) at most");
   return out;
 }
+
+/**
+ * The equipment the profile says the aquarium doesn't have (Service ->
+ * Profile, AGENTS_TO_DO.md 2026-10-16): its device roles count as not
+ * installed - for the processes and the dashboard alike - besides the
+ * ones switched off in Service -> Devices (`disabledRoles`). No
+ * circulation pump (`equipment.circulationPump: false`) - no pump and no
+ * flow on its loop.
+ */
+export function profileAbsentRoles(config: Record<string, any>): string[] {
+  return config?.equipment?.circulationPump === false ? ["circulation-pump", "circulation-flow"] : [];
+}
+/** Every role the aquarium can't use now: switched off or not in its profile. */
+export const unavailableRoles = (config: Record<string, any>): string[] => [
+  ...new Set([...(config?.disabledRoles ?? []), ...profileAbsentRoles(config)]),
+];
+/** An external filter is on the circulation loop (its clogging is measured): the bio-filter or the optional pack. */
+export const hasLoopFilter = (config: Record<string, any>): boolean =>
+  config?.equipment?.circulationPump !== false && filtersOf(config).some((f) => f.type === "external");
 
 /** The optional pack is in the water's path now: there is one, it is switched on and not bypassed. */
 export const optionalFilterInLine = (config: Record<string, any>): boolean =>

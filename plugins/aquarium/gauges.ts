@@ -13,6 +13,7 @@
  * keep their own copies.
  */
 import { DEFAULT_EQUIPMENT, type Equipment } from "./model.ts";
+import { hasLoopFilter, profileAbsentRoles } from "./controlConfig.ts";
 
 
 export type Module = "control" | "co2" | "waterQuality" | "dosing" | "light";
@@ -37,6 +38,11 @@ export interface AquariumSnapshot {
   waterChangeDailyPercent: number;
   // device roles switched off (the control config's `disabledRoles`)
   disabledRoles: string[];
+  // device roles the profile says aren't there (controlConfig.ts
+  // profileAbsentRoles) - not installed, nothing to switch on
+  absentRoles: string[];
+  // an external filter on the circulation loop (its clogging is measured)
+  loopFilter: boolean;
   // device roles the aquarium has and uses (the control process's
   // topology); null while not known yet - then only modules count
   installedRoles: string[] | null;
@@ -63,6 +69,8 @@ export interface ValueDef {
   wem?: { warning: number | null; error: number | null };
   // the stale-reading default, minutes (null - not checked); else by module
   staleMin?: number | null;
+  // the value needs more than its devices (e.g. the clogging - a filter on the loop)
+  available?: (s: AquariumSnapshot) => boolean;
   // a process that checks this value's zones itself, with its own messages
   // (e.g. the bubbles only while the valve is open) - the base process's
   // zone messages leave it out; the limits stay one setting (Settings)
@@ -141,7 +149,7 @@ export const GAUGE_DEFS: GaugeDef[] = [
   {
     id: "clogging", name: "Bio-filter clogging", label: "Clogging", scene: true, graphPeriod: "1y",
     modes: { analog: ["main"], graph: ["main"] },
-    values: [{ key: "main", unit: "%", decimals: 0, module: "control", roles: ["circulation-flow"], read: (s) => s.control?.clogPercent, limits: fixed(L(0, 100, null, null, 60, 80)), wem: WEM_ON }],
+    values: [{ key: "main", unit: "%", decimals: 0, module: "control", roles: ["circulation-flow"], available: (s) => s.loopFilter !== false, read: (s) => s.control?.clogPercent, limits: fixed(L(0, 100, null, null, 60, 80)), wem: WEM_ON }],
   },
   {
     id: "co2Days", name: "CO2 left", label: "CO2", title: "Left", scene: true, graphPeriod: "2d",
@@ -268,12 +276,26 @@ export function moduleInstalled(s: AquariumSnapshot, m: Module): boolean {
 
 /** A device role is missing: switched off, or not on any of the aquarium's nodes. */
 export function roleMissing(s: AquariumSnapshot, role: string): boolean {
-  return s.disabledRoles.includes(role) || (s.installedRoles !== null && !s.installedRoles.includes(role));
+  return (
+    s.disabledRoles.includes(role) ||
+    (s.absentRoles ?? []).includes(role) ||
+    (s.installedRoles !== null && !s.installedRoles.includes(role))
+  );
+}
+
+/**
+ * A device role the aquarium has on its nodes - in use or switched off in
+ * Service -> Devices (its settings still apply), not one the profile says
+ * isn't there.
+ */
+export function roleRegistered(s: AquariumSnapshot, role: string): boolean {
+  if ((s.absentRoles ?? []).includes(role)) return false;
+  return !roleMissing(s, role) || s.disabledRoles.includes(role);
 }
 
 /** A value is there when its module is and none of its devices is missing. */
-export function valueInstalled(s: AquariumSnapshot, v: Pick<ValueDef, "module" | "roles">): boolean {
-  return moduleInstalled(s, v.module) && !(v.roles ?? []).some((r) => roleMissing(s, r));
+export function valueInstalled(s: AquariumSnapshot, v: Pick<ValueDef, "module" | "roles" | "available">): boolean {
+  return moduleInstalled(s, v.module) && !(v.roles ?? []).some((r) => roleMissing(s, r)) && (!v.available || v.available(s));
 }
 
 export function zoneOf(value: number, l: Limits): "ok" | "warning" | "error" {
@@ -332,6 +354,8 @@ export function snapshotFrom(
     equipment: { ...DEFAULT_EQUIPMENT, ...(cfg.equipment ?? {}) },
     waterChangeDailyPercent: cfg.waterChange?.dailyPercent ?? 10,
     disabledRoles: cfg.disabledRoles ?? [],
+    absentRoles: profileAbsentRoles(cfg),
+    loopFilter: hasLoopFilter(cfg),
     installedRoles: Array.isArray(control?.metrics?.installedRoles) ? control.metrics.installedRoles : null,
   };
 }

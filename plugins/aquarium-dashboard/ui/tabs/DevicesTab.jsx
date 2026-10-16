@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react'
 import { CAlert, CCard, CCardBody, CFormSwitch, CSpinner } from '@coreui/react'
 import { api, request } from 'src/api/client'
-import { filtersOf, internalFiltersOf, optionalFiltersOf, optionalPackName } from '../../../aquarium/controlConfig.ts'
+import { filtersOf, internalFiltersOf, optionalFiltersOf, optionalPackName, profileAbsentRoles } from '../../../aquarium/controlConfig.ts'
 import { DEVICE_ICONS } from '../deviceIcons'
 import GroupTitle from '../GroupTitle'
 import { STATE_COLORS } from '../panelTheme'
@@ -126,6 +126,8 @@ const DevicesTab = ({ live }) => {
   const control = live.control
   const config = control?.config ?? {}
   const disabled = new Set(config.disabledRoles ?? [])
+  // the equipment the profile says isn't there - shown greyed, nothing to switch
+  const notInProfile = new Set(profileAbsentRoles(config))
   const dosingNames = live.dosing?.config?.channels ?? []
   // the internal filter rows - a card only for an existing row, named by it
   const internalRows = internalFiltersOf(filtersOf(config))
@@ -148,7 +150,8 @@ const DevicesTab = ({ live }) => {
   const cardOf = (entry) => {
     const node = nodes.find((n) => n.type === entry.module)
     const roles = node ? (node.devices ?? []).map((d) => d.capabilities?.role).filter((r) => entry.roles.includes(r)) : []
-    const installed = roles.length > 0
+    const absent = roles.length > 0 && roles.every((r) => notInProfile.has(r))
+    const installed = roles.length > 0 && !absent
     const on = installed && !roles.some((r) => disabled.has(r))
     const channel =
       entry.key.startsWith('dosingPump') || entry.key.startsWith('bottle') ? dosingNames[Number(entry.key.slice(-1)) - 1]?.name : null
@@ -166,7 +169,7 @@ const DevicesTab = ({ live }) => {
         name={name}
         module={entry.module}
         status={!installed ? 'absent' : on ? 'active' : 'off'}
-        note={!installed ? 'Not installed' : null}
+        note={absent ? 'None in the profile' : !installed ? 'Not installed' : null}
         switchable={installed && Boolean(control)}
         on={on}
         busy={busy}

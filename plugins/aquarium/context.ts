@@ -15,6 +15,7 @@
  * TOPOLOGY_TTL_MS so a 1 Hz tick doesn't refetch nodes every second.
  */
 
+import { unavailableRoles } from "./controlConfig.ts";
 import { snapshotFrom, staleMsOfRole } from "./gauges.ts";
 import { audibleLevels, type QuietHours } from "./messages.ts";
 
@@ -60,9 +61,10 @@ export function createTopologyCache(apiClient: any) {
     const [nodes, processes] = await Promise.all([apiClient.listNodes(), apiClient.listProcesses()]);
     const members = nodes.filter((n: any) => n.id === aquariumNodeId || n.parent_id === aquariumNodeId);
     // Devices switched off on the dashboard (Service -> Devices): left out
-    // here, so every process treats them as not installed.
+    // here, so every process treats them as not installed ...
     const controlConfig = processes.find((p: any) => p.kind === NODE_TYPES.control && p.node_id === aquariumNodeId)?.config ?? {};
-    const disabled = new Set<string>(controlConfig.disabledRoles ?? []);
+    // ... and the equipment the profile says isn't there (controlConfig.ts)
+    const disabled = new Set<string>(unavailableRoles(controlConfig));
     members.sort((a: any, b: any) => (a.id === aquariumNodeId ? -1 : b.id === aquariumNodeId ? 1 : a.id - b.id));
     const withDevices: TopologyNode[] = await Promise.all(
       members.map(async (n: any) => {

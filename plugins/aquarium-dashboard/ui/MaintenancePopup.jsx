@@ -167,9 +167,22 @@ const MaintenancePopup = ({ visible, item, live, elements, onClose }) => {
       <>
         <Stat label="Cylinder pressure">{pressure?.value != null ? `${formatValue(pressure)} bar` : '-'}</Stat>
         <Stat label="Days left">{el.co2Days?.value != null ? Math.round(el.co2Days.value) : '-'}</Stat>
+        {live.co2?.metrics?.storageKgLeft != null && <Stat label="CO2 left">{`${live.co2.metrics.storageKgLeft} kg`}</Stat>}
         <Stat label="Last refill">{live.co2?.metrics?.refillAt ? formatSmartDateTime(live.co2.metrics.refillAt) : 'not seen yet'}</Stat>
         <div className="small text-body-secondary mt-3">
-          Refill or replace the cylinder. A refill - partial or full - is recognized by the pressure rising.
+          {live.co2?.metrics?.storageType === 'liquid'
+            ? "Replace or refill the cylinder, then record it - a liquid cylinder's pressure barely changes, the CO2 left is counted again from full."
+            : 'Refill or replace the cylinder. A refill - partial or full - is recognized by the pressure rising; or record it here.'}
+        </div>
+        <div className="d-flex justify-content-end mt-3">
+          <CButton
+            color="primary"
+            disabled={busy || !live.co2}
+            onClick={() => run(() => sendAction(live.co2.id, 'cylinderReplaced'), 'Cylinder replacement recorded')}
+            title="Record a new or refilled cylinder - the CO2 left starts from full"
+          >
+            Cylinder replaced
+          </CButton>
         </div>
       </>
     )

@@ -2,7 +2,7 @@ import React from 'react'
 import { CCard, CCardBody, CFormSelect, CFormSwitch, CInputGroup, CInputGroupText } from '@coreui/react'
 import { formatSmartDateTime } from 'src/utils/format'
 import AuthorAvatar from '../../../../aquarium/ui/AuthorAvatar'
-import { roleMissing } from '../../../../aquarium/gauges.ts'
+import { roleRegistered } from '../../../../aquarium/gauges.ts'
 import { bandToTarget, targetOf, targetToBand } from '../../../../aquarium/targets.ts'
 import { gaugeValues } from '../../gaugeModel'
 import { CaliperIcon, DAILY_LIGHT_VIEW, DailyLightDrawing, ScheduleIcon } from '../../serviceIcons'
@@ -399,7 +399,7 @@ const LightTargetRow = ({ edits }) => (
 // `services` - servicesView; `users` - id -> user (the authors).
 const ParametersPane = ({ elements, onValueChange, live, edits, services, users }) => {
   const snap = live?.snap
-  const registered = (role) => Boolean(snap) && (!roleMissing(snap, role) || (snap.disabledRoles ?? []).includes(role))
+  const registered = (role) => Boolean(snap) && roleRegistered(snap, role)
   const ctx = {
     control: edits.config('control'),
     co2: edits.config('co2'),

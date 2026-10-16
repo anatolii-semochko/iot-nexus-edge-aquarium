@@ -13,7 +13,7 @@ import {
   CTableHeaderCell,
   CTableRow,
 } from '@coreui/react'
-import { roleMissing } from '../../../../aquarium/gauges.ts'
+import { roleRegistered } from '../../../../aquarium/gauges.ts'
 import { kindLevels, MESSAGE_KINDS } from '../../../../aquarium/messages.ts'
 import { SAFETY_RULES } from '../../../../aquarium/safety.ts'
 import { TimeInput } from '../../../../aquarium/ui/fields'
@@ -95,7 +95,7 @@ const LevelsTable = ({ rows, levels, head }) => (
 const MessagesPane = ({ elements, onValueChange, live, edits, services }) => {
   const levels = useMessageLevels()
   const snap = live?.snap
-  const registered = (role) => Boolean(snap) && (!roleMissing(snap, role) || (snap.disabledRoles ?? []).includes(role))
+  const registered = (role) => Boolean(snap) && roleRegistered(snap, role)
   // "aquarium" - the aquarium as a whole (reminders, the water level)
   const installed = (id) => id === 'aquarium' || services.some((s) => s.id === id && s.installed)
 

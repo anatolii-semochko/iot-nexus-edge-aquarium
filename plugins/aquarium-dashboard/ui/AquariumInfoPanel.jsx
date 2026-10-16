@@ -222,7 +222,7 @@ const AquariumInfoPanel = ({ elements, onConfigureGauge, storageKey }) => {
         @keyframes aq-rain-b { 0% { transform: translateY(0); } 50% { transform: translateY(-23px); } 100% { transform: translateY(0); } }
         .aq-spin { animation: aq-spin 1.6s linear infinite; }
         /* the internal filters' pumps run faster than the dosing pumps (2026-10-15) */
-        .aq-spin-fast { animation: aq-spin 0.6s linear infinite; }
+        .aq-spin-fast { animation: aq-spin 0.3s linear infinite; }
         @keyframes aq-spin { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
         .aq-flicker { animation: aq-flicker 0.25s steps(1, end) infinite; }
         @keyframes aq-flicker { 0% { opacity: 1; } 50% { opacity: 0.3; } 100% { opacity: 1; } }

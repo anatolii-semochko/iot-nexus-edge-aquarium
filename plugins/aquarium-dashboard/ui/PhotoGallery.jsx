@@ -1,11 +1,8 @@
 import React, { useEffect, useState } from 'react'
 import {
+  CBadge,
   CFormInput,
   CFormSelect,
-  CModal,
-  CModalBody,
-  CModalHeader,
-  CModalTitle,
   CTable,
   CTableBody,
   CTableDataCell,
@@ -14,9 +11,9 @@ import {
   CTableRow,
   CSpinner,
 } from '@coreui/react'
-import { cilZoom } from '@coreui/icons'
 import FileUploadButton from 'src/components/files/FileUploadButton'
-import IconButton from 'src/components/IconButton'
+import ExpandToggleButton from 'src/components/table/ExpandToggleButton'
+import { useExpandableRows } from 'src/hooks/useExpandableRows'
 import TablePagination from 'src/components/table/TablePagination'
 import TableSearchInput from 'src/components/table/TableSearchInput'
 import { useServerPaginatedList } from 'src/hooks/useServerPaginatedList'
@@ -24,14 +21,20 @@ import { formatSmartDateTime } from 'src/utils/format'
 import AuthorAvatar, { authorOf } from '../../aquarium/ui/AuthorAvatar'
 import ConfirmDeleteButton from '../../aquarium-light-control/ui/ConfirmDeleteButton'
 import { photoUrl, photosApi } from './photosApi'
+import PhotoViewer from './PhotoViewer'
 
 // The aquarium's photo gallery (AGENTS_TO_DO.md 2026-10-11, AQUARIUM V5) -
 // the content of the photo block's popup: every photo of the aquarium,
 // newest first, with search (by name) and a source filter. A row: the
-// thumbnail (opens the photo), its name (edited in place), when it was
-// added, who added it, and its actions. Photos are uploaded here by a
-// person or added automatically (a camera, later); each has its own
-// record (migrations/030) with free JSON data, e.g. its AI analysis.
+// thumbnail, its name, when it was added, who added it, and its actions
+// (delete, the standard expand toggle). The expanded row (2026-10-16):
+// the photo in a medium size and its details - the name (edited there),
+// the file, the size, the AI analysis - side by side on a wide screen,
+// one under the other on a narrow one. A click on a photo opens it as
+// large as the screen, with zoom (PhotoViewer). Photos are uploaded here
+// by a person or added automatically (a camera, later); each has its own
+// record (migrations/030) with free JSON data: `file` (the upload), `ai`
+// (its analysis).
 
 const SOURCES = [
   ['', 'All sources'],
@@ -39,10 +42,29 @@ const SOURCES = [
   ['camera', 'Camera'],
 ]
 const IMAGE_TYPES = 'image/jpeg,image/png,image/webp'
-const THUMB = { width: '6rem', height: '4rem', objectFit: 'cover', borderRadius: '0.25rem', cursor: 'pointer', display: 'block' }
+const THUMB = { width: '6rem', height: '4rem', objectFit: 'cover', borderRadius: '0.25rem', cursor: 'zoom-in', display: 'block' }
+const MEDIUM = { width: '100%', maxHeight: '22rem', objectFit: 'contain', borderRadius: '0.375rem', cursor: 'zoom-in', display: 'block' }
+
+// The AI analysis shown until a photo has its own (`data.ai`) - static
+// base data of the demo: what an analysis will tell.
+const DEMO_ANALYSIS = {
+  demo: true,
+  summary: 'Healthy planted tank, clear water, light algae on the front glass.',
+  items: [
+    ['Water clarity', 'clear'],
+    ['Plants', 'healthy, dense growth in the background'],
+    ['Algae', 'low - green spots on the glass'],
+    ['Fish', '14 counted, behaviour normal'],
+    ['Substrate', 'clean, no debris'],
+  ],
+  advice: ['Clean the front glass', 'Trim the background stems within a week'],
+}
+
+const sizeText = (bytes) =>
+  typeof bytes !== 'number' ? null : bytes >= 1048576 ? `${(bytes / 1048576).toFixed(1)} MB` : `${Math.round(bytes / 1024)} KB`
 
 // The name, saved when the field is left or Enter pressed.
-const NameCell = ({ photo, onSave }) => {
+const NameField = ({ photo, onSave }) => {
   const [text, setText] = useState(photo.title)
   // eslint-disable-next-line react-hooks/set-state-in-effect
   useEffect(() => setText(photo.title), [photo.title])
@@ -51,7 +73,6 @@ const NameCell = ({ photo, onSave }) => {
   }
   return (
     <CFormInput
-      size="sm"
       value={text}
       placeholder="Untitled"
       title="Photo name - edit to rename it"
@@ -59,6 +80,75 @@ const NameCell = ({ photo, onSave }) => {
       onBlur={save}
       onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()}
     />
+  )
+}
+
+const Detail = ({ label, children }) => (
+  <div className="d-flex gap-3 py-1 border-bottom">
+    <span className="text-body-secondary flex-shrink-0" style={{ width: '7rem' }}>
+      {label}
+    </span>
+    <span className="text-break">{children}</span>
+  </div>
+)
+
+// The expanded row: the photo (medium) and its details.
+const PhotoDetails = ({ photo, onOpen, onRename }) => {
+  const [pixels, setPixels] = useState(null)
+  const ai = photo.data?.ai ?? DEMO_ANALYSIS
+  return (
+    <div className="d-flex flex-column flex-lg-row gap-3 p-2">
+      <div className="flex-shrink-0" style={{ flexBasis: '45%' }}>
+        <img src={photoUrl(photo, 'preview')} alt={photo.title} style={MEDIUM} title="Open the photo" onClick={onOpen} />
+        {/* the original's own size (the preview is smaller) */}
+        <img
+          src={photoUrl(photo)}
+          alt=""
+          className="d-none"
+          onLoad={(e) => setPixels(`${e.currentTarget.naturalWidth} x ${e.currentTarget.naturalHeight}`)}
+        />
+      </div>
+      <div className="flex-grow-1 d-flex flex-column gap-2" style={{ minWidth: 0 }}>
+        <NameField photo={photo} onSave={onRename} />
+        <div className="small">
+          <Detail label="Added">{formatSmartDateTime(photo.created_at)}</Detail>
+          <Detail label="By">
+            <AuthorCell photo={photo} />
+          </Detail>
+          <Detail label="Source">{photo.source === 'camera' ? 'Camera' : 'Uploaded'}</Detail>
+          {photo.data?.file?.name && <Detail label="File">{photo.data.file.name}</Detail>}
+          {(pixels || photo.data?.file?.sizeBytes) && (
+            <Detail label="Size">{[pixels, sizeText(photo.data?.file?.sizeBytes)].filter(Boolean).join(', ')}</Detail>
+          )}
+        </div>
+        <div className="border rounded p-2 small">
+          <div className="d-flex align-items-center gap-2 mb-1">
+            <span className="fw-semibold">AI analysis</span>
+            {ai.demo && (
+              <CBadge color="secondary" title="Static base data - the photo is not analysed yet">
+                demo
+              </CBadge>
+            )}
+          </div>
+          {ai.summary && <div className="mb-2">{ai.summary}</div>}
+          {(ai.items ?? []).map(([label, value]) => (
+            <Detail key={label} label={label}>
+              {value}
+            </Detail>
+          ))}
+          {ai.advice?.length > 0 && (
+            <div className="mt-2">
+              <div className="text-body-secondary">Advice</div>
+              <ul className="mb-0 ps-3">
+                {ai.advice.map((a) => (
+                  <li key={a}>{a}</li>
+                ))}
+              </ul>
+            </div>
+          )}
+        </div>
+      </div>
+    </div>
   )
 }
 
@@ -80,6 +170,10 @@ const PhotoGallery = ({ aquariumNodeId, onChanged }) => {
   const [source, setSource] = useState('')
   const [error, setError] = useState(null)
   const [open, setOpen] = useState(null)
+  const [expandedIds, setExpandedIds] = useState([])
+  const { isExpanded, toggleOne } = useExpandableRows(expandedIds, setExpandedIds)
+  const view = (photo) =>
+    setOpen({ src: photoUrl(photo), title: `${photo.title || 'Untitled'} - ${formatSmartDateTime(photo.created_at)}` })
   const list = useServerPaginatedList(
     (page, pageSize) => photosApi.list(aquariumNodeId, { search, source, offset: (page - 1) * pageSize, limit: pageSize }),
     [aquariumNodeId, search, source],
@@ -127,7 +221,7 @@ const PhotoGallery = ({ aquariumNodeId, onChanged }) => {
             <CTableHeaderCell>Name</CTableHeaderCell>
             <CTableHeaderCell style={{ width: '12rem' }}>Added</CTableHeaderCell>
             <CTableHeaderCell style={{ width: '14rem' }}>Author</CTableHeaderCell>
-            <CTableHeaderCell style={{ width: '6rem' }} className="text-end">
+            <CTableHeaderCell style={{ width: '6.5rem' }} className="text-end">
               Actions
             </CTableHeaderCell>
           </CTableRow>
@@ -136,33 +230,61 @@ const PhotoGallery = ({ aquariumNodeId, onChanged }) => {
           {list.items.length === 0 && (
             <CTableRow>
               <CTableDataCell colSpan={5} className="text-body-secondary text-center py-4">
-                {list.loading ? <CSpinner size="sm" /> : search || source ? 'No photos match the filter' : 'No photos yet - add the first one'}
+                {list.loading ? (
+                  <CSpinner size="sm" />
+                ) : search || source ? (
+                  'No photos match the filter'
+                ) : (
+                  'No photos yet - add the first one'
+                )}
               </CTableDataCell>
             </CTableRow>
           )}
           {list.items.map((photo) => (
-            <CTableRow key={photo.id}>
-              <CTableDataCell>
-                <img src={photoUrl(photo, 'preview')} alt="" loading="lazy" style={THUMB} title="Open the photo" onClick={() => setOpen(photo)} />
-              </CTableDataCell>
-              <CTableDataCell>
-                <NameCell photo={photo} onSave={(p, title) => run(() => photosApi.rename(p.id, title))} />
-              </CTableDataCell>
-              <CTableDataCell className="text-nowrap">{formatSmartDateTime(photo.created_at)}</CTableDataCell>
-              <CTableDataCell>
-                <AuthorCell photo={photo} />
-              </CTableDataCell>
-              <CTableDataCell className="text-end text-nowrap">
-                <span className="d-inline-flex gap-1">
-                  <IconButton icon={cilZoom} size="sm" center title="Open the photo" ariaLabel="Open the photo" onClick={() => setOpen(photo)} />
-                  <ConfirmDeleteButton
-                    title="Delete the photo"
-                    itemLabel={photo.title || 'this photo'}
-                    onConfirm={() => run(() => photosApi.remove(photo.id))}
+            <React.Fragment key={photo.id}>
+              <CTableRow>
+                <CTableDataCell className={isExpanded(photo.id) ? 'border-bottom-0' : undefined}>
+                  <img
+                    src={photoUrl(photo, 'preview')}
+                    alt=""
+                    loading="lazy"
+                    style={THUMB}
+                    title="Open the photo"
+                    onClick={() => view(photo)}
                   />
-                </span>
-              </CTableDataCell>
-            </CTableRow>
+                </CTableDataCell>
+                <CTableDataCell className={isExpanded(photo.id) ? 'border-bottom-0' : undefined}>
+                  {photo.title || <span className="text-body-secondary">Untitled</span>}
+                </CTableDataCell>
+                <CTableDataCell className={`text-nowrap${isExpanded(photo.id) ? ' border-bottom-0' : ''}`}>
+                  {formatSmartDateTime(photo.created_at)}
+                </CTableDataCell>
+                <CTableDataCell className={isExpanded(photo.id) ? 'border-bottom-0' : undefined}>
+                  <AuthorCell photo={photo} />
+                </CTableDataCell>
+                <CTableDataCell className={`text-end text-nowrap${isExpanded(photo.id) ? ' border-bottom-0' : ''}`}>
+                  <span className="d-inline-flex gap-1">
+                    <ConfirmDeleteButton
+                      title="Delete the photo"
+                      itemLabel={photo.title || 'this photo'}
+                      onConfirm={() => run(() => photosApi.remove(photo.id))}
+                    />
+                    <ExpandToggleButton expanded={isExpanded(photo.id)} onClick={() => toggleOne(photo.id)} />
+                  </span>
+                </CTableDataCell>
+              </CTableRow>
+              {isExpanded(photo.id) && (
+                <CTableRow>
+                  <CTableDataCell colSpan={5} className="p-0">
+                    <PhotoDetails
+                      photo={photo}
+                      onOpen={() => view(photo)}
+                      onRename={(p, title) => run(() => photosApi.rename(p.id, title))}
+                    />
+                  </CTableDataCell>
+                </CTableRow>
+              )}
+            </React.Fragment>
           ))}
         </CTableBody>
       </CTable>
@@ -174,12 +296,7 @@ const PhotoGallery = ({ aquariumNodeId, onChanged }) => {
         onPageSizeChange={list.setPageSize}
       />
 
-      <CModal visible={Boolean(open)} onClose={() => setOpen(null)} size="xl" alignment="center">
-        <CModalHeader>
-          <CModalTitle>{open ? `${open.title || 'Untitled'} - ${formatSmartDateTime(open.created_at)}` : ''}</CModalTitle>
-        </CModalHeader>
-        <CModalBody>{open && <img src={photoUrl(open)} alt={open.title} style={{ width: '100%', borderRadius: '0.25rem' }} />}</CModalBody>
-      </CModal>
+      <PhotoViewer photo={open} onClose={() => setOpen(null)} />
     </div>
   )
 }

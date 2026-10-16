@@ -26,6 +26,8 @@ export const STROKE_THIN = 3
 // Fixed-color extras.
 export const BUBBLE_COLOR = '#3f8fcf' // O2/CO2 bubbles - natural blue, a bit darker for contrast
 export const ZONE_COLORS = { red: '#e55353', yellow: '#f9b115', green: '#2eb85c' }
+// sunny yellow - the light's own color: the lamp's power fill, the daily-light sun (2026-10-16)
+export const SUN_YELLOW = '#fbbf0f'
 export const INK = '#2b2f36' // gauge rim, needle, text
 
 // Elements whose own drawing is solid black (CO2 cylinder, 2026-10-01):

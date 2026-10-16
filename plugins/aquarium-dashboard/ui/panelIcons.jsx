@@ -1,5 +1,5 @@
 import React, { useId } from 'react'
-import { BUBBLE_COLOR, INK, STATE_COLORS, STROKE_THIN, ZONE_COLORS, line } from './panelTheme'
+import { BUBBLE_COLOR, INK, STATE_COLORS, STROKE_THIN, SUN_YELLOW, ZONE_COLORS, line } from './panelTheme'
 import tapBodyUrl from './tap-body.png?inline'
 import tapWaterUrl from './tap-water.png?inline'
 import co2Url from './co2-cylinder.png?inline'
@@ -151,7 +151,8 @@ export const Lamp = ({ x, y, state, powerW, maxW, whDay }) => {
   const sheenId = useId()
   const on = state === 'active' || state === 'error'
   const share = on && maxW > 0 ? Math.min(1, Math.max(0, (powerW ?? 0) / maxW)) : 0
-  const fill = state === 'error' ? ZONE_COLORS.red : STATE_COLORS.active
+  // the power share in sunny yellow (2026-10-16; was green)
+  const fill = state === 'error' ? ZONE_COLORS.red : SUN_YELLOW
   const label = on
     ? [`${(powerW ?? 0).toFixed(1)}W`, maxW > 0 ? `${Math.round(share * 100)}%` : null, whDay != null ? `${Math.round(whDay)}Wh/D` : null]
         .filter(Boolean)

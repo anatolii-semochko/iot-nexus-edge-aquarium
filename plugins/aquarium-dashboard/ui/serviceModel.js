@@ -121,12 +121,26 @@ export function scheduleOf(id, cfg, live) {
  * light's period isn't known here - not checked. `rowConflicts` - {row
  * index: reason} for the schedule form.
  */
+/**
+ * A service's device is on the aquarium (switched off counts - its settings
+ * still apply): a parent that isn't holds nothing (AGENTS_TO_DO.md
+ * 2026-10-16 - a tank without filtration has heating waiting for its flow).
+ */
+export function serviceInstalled(id, live) {
+  if (id === LIGHT_PARENT) return Boolean(live.light)
+  const s = SERVICES.find((x) => x.id === id)
+  if (!s || (s.module && !live.snap?.[s.module])) return false
+  if (s.internal !== undefined) return s.internal < internalFiltersOf(withControlDefaults(live.control?.config ?? {}).filters).length
+  const disabled = new Set(live.snap?.disabledRoles ?? [])
+  return s.roles.length === 0 || s.roles.some((r) => !roleMissing(live.snap, r) || disabled.has(r))
+}
+
 export function scheduleConflicts(id, schedule, cfg, live) {
   const gaps = []
   const rowConflicts = {}
   if (!schedule.minutes) return { gaps, rowConflicts }
   for (const parent of cfg.services[id].parents) {
-    if (parent === LIGHT_PARENT || !cfg.services[parent]?.enabled) continue
+    if (parent === LIGHT_PARENT || !cfg.services[parent]?.enabled || !serviceInstalled(parent, live)) continue
     const theirs = scheduleOf(parent, cfg, live).minutes
     if (!theirs) continue
     scheduleGaps(schedule.minutes, theirs).forEach((g) => gaps.push({ parent, ...g }))
@@ -226,7 +240,9 @@ export function servicesView(live) {
     const { gaps } = scheduleConflicts(s.id, schedule, cfg, live)
     const lock = lockedBy(cfg.services, s.id)
     const holding =
-      svc.enabled && !lock ? svc.parents.filter((p) => (p === LIGHT_PARENT ? live.light : cfg.services[p]) && !working(p, live)) : []
+      svc.enabled && !lock
+        ? svc.parents.filter((p) => (p === LIGHT_PARENT ? live.light : cfg.services[p]) && serviceInstalled(p, live) && !working(p, live))
+        : []
     return {
       ...s,
       name: s.internal !== undefined ? internal[s.internal].name || s.name : s.name,

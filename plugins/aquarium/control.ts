@@ -48,7 +48,7 @@ import { targetBand, targetOf } from "./targets.ts";
 import { withCo2Defaults } from "./co2Config.ts";
 import { DEFAULT_EQUIPMENT } from "./model.ts";
 import { gateOf, INTERNAL_FILTER_IDS, internalFilterRole, RUN_SPAN_MIN, SERVICE_IDS, withServiceDefaults, type Gate } from "./services.ts";
-import { internalFiltersOf, optionalFilterInLine, withControlDefaults } from "./controlConfig.ts";
+import { hasLoopFilter, internalFiltersOf, optionalFilterInLine, withControlDefaults } from "./controlConfig.ts";
 
 const SAVE_INTERVAL_MS = 30_000;
 const REASSERT_MS = 60_000;
@@ -82,9 +82,13 @@ interface ControlState {
   // samples = [seconds since the sweep started, flow]
   calibration: { startedAt: number; sweepStartedAt: number | null; inLine: boolean; samples: number[][] } | null;
   pumpPower: number | null;
-  uvLampHours: number;
+  // null - the lamp in it is not known (a new aquarium): replace it and
+  // enter its life (2026-10-16; was taken as new)
+  uvLampHours: number | null;
   filterCleanedAt: number | null; // the bio-filter's last cleaning (the Maintenance popup)
-  cartridgeBaselinesL: (number | null)[]; // meter reading at each cartridge's replacement
+  // meter reading at each cartridge's replacement; none - the cartridge in
+  // it is not known (a new aquarium): replace it and enter its resource
+  cartridgeBaselinesL: (number | null)[];
   slotsDone: Record<string, string>; // "HH:MM" -> local date it ran
   dose: { slot: string; startL: number; doseL: number; startedAt: number; windowMs: number } | null;
   closedSince: { counterL: number; at: number } | null;
@@ -97,7 +101,7 @@ const freshState = (): ControlState => ({
   curves: {},
   calibration: null,
   pumpPower: null,
-  uvLampHours: 0,
+  uvLampHours: null,
   filterCleanedAt: null,
   cartridgeBaselinesL: [],
   slotsDone: {},
@@ -250,6 +254,10 @@ export function registerAquariumControl(register: any, ctx: any): void {
     const messages: Msg[] = [];
 
     const dev = (role: string) => deviceByRole(topology, role, NODE_TYPES.control)?.id;
+    // a device the aquarium has (on its node, switched on, in its profile) -
+    // a missing reading of one it hasn't got is no failure (AGENTS_TO_DO.md
+    // 2026-10-16: the fleet run - a bare tank reported "sensors failed")
+    const has = (role: string) => dev(role) !== undefined;
     // every sensor of this tick in ONE batch read
     const SENSORS: [string, string][] = [
       ["water-temperature", NODE_TYPES.control],
@@ -308,14 +316,15 @@ export function registerAquariumControl(register: any, ctx: any): void {
       switch (p) {
         case "filtration":
           return flow !== null ? flow >= cfg.safety.noFlowLph : undefined;
+        // a parent without its device isn't there - holds nothing (undefined)
         case "heating":
-          return lastOn("heater");
+          return has("heater") ? lastOn("heater") : undefined;
         case "aeration":
-          return lastOn("aeration");
+          return has("aeration") ? lastOn("aeration") : undefined;
         case "uv":
-          return lastOn("uv");
+          return has("uv") ? lastOn("uv") : undefined;
         case "waterExchange":
-          return st.dose !== null;
+          return has("fresh-water-valve") ? st.dose !== null : undefined;
         case "light":
           return snapNow?.light ? Number(snapNow.light.totalPowerW) > 0 : undefined;
         case "co2":
@@ -324,7 +333,7 @@ export function registerAquariumControl(register: any, ctx: any): void {
           return snapNow?.dosing ? Boolean(snapNow.dosing.running) : undefined;
         default:
           // an internal filter: its relay as last written
-          if (p.startsWith("internalFilter")) return lastOn(internalFilterRole(p));
+          if (p.startsWith("internalFilter")) return has(internalFilterRole(p)) ? lastOn(internalFilterRole(p)) : undefined;
           return undefined;
       }
     };
@@ -407,7 +416,8 @@ export function registerAquariumControl(register: any, ctx: any): void {
         // (almost) nothing moves at real power: not clogging - the pump
         // failed or the loop is blocked/closed
         errors.push({ code: "no_flow", level: 1, text: `No flow at ${Math.round(pumpPower)} % pump power - pump failed or the loop is blocked` });
-      } else if (expected > 50) {
+      } else if (expected > 50 && hasLoopFilter(cfg)) {
+        // the clogging of a filter on the loop - none there, nothing clogs
         clogPercent = Math.max(0, Math.round((1 - flow / expected) * 1000) / 10);
       }
     }
@@ -428,28 +438,31 @@ export function registerAquariumControl(register: any, ctx: any): void {
     }
     const pathStep = clogStep.get(process.id);
     if (pathStep && now < pathStep.until) warnings.push({ code: "clog_step", level: 1, text: pathStep.text });
-    if (flow === null) errors.push({ code: "flow_sensor", level: 1, text: "Flow sensor failed - pump holds its power" });
-    if (!curve) warnings.push({ code: "flow_uncalibrated", level: 1, text: `Flow not calibrated${inLine ? " for the optional filter" : ""} - run the flow calibration` });
+    if (flow === null && has("circulation-flow")) errors.push({ code: "flow_sensor", level: 1, text: "Flow sensor failed - pump holds its power" });
+    if (!curve && has("circulation-pump") && has("circulation-flow")) warnings.push({ code: "flow_uncalibrated", level: 1, text: `Flow not calibrated${inLine ? " for the optional filter" : ""} - run the flow calibration` });
     await write(dev("circulation-pump"), Math.round(pumpPower * 10) / 10, now);
 
     // --- heater
     let heaterOn = (written.get(dev("heater") ?? -1)?.value as boolean) ?? false;
     let heaterBlocked: string | null = null;
-    if (temp === null) heaterBlocked = "water temperature sensor failed";
+    if (temp === null) heaterBlocked = has("water-temperature") ? "water temperature sensor failed" : "no water temperature sensor";
     // the service itself: switched off / locked / off its schedule / a parent idle
     else if (!gates.heating.allowed) heaterBlocked = gates.heating.reason;
-    else if (cfg.heater.stopOnNoFlow && (flow === null || flow < cfg.safety.noFlowLph)) heaterBlocked = "no flow";
+    // the no-flow rule needs the flow meter (an immersion heater without a loop runs alone)
+    else if (cfg.heater.stopOnNoFlow && has("circulation-flow") && (flow === null || flow < cfg.safety.noFlowLph)) heaterBlocked = "no flow";
     else if (cfg.heater.stopOnLowLevel && low) heaterBlocked = "low water level";
     if (heaterBlocked || !gates.heating.allowed) heaterOn = false;
     else if (temp !== null && temp < cfg.heater.onBelow) heaterOn = true;
     else if (temp !== null && temp > cfg.heater.offAbove) heaterOn = false;
-    if (temp === null) errors.push({ code: "temp_sensor", level: 1, text: "Water temperature sensor failed - heater off" });
+    if (temp === null && has("water-temperature")) errors.push({ code: "temp_sensor", level: 1, text: "Water temperature sensor failed - heater off" });
+    else if (temp === null && has("heater"))
+      warnings.push({ code: "heater_no_sensor", level: 1, text: "Heater kept off - the aquarium has no water temperature sensor" });
     // held off by a safety rule or an idle parent - said; switched off, locked or off its schedule - by the user's choice, not said
-    else if (heaterBlocked && (gates.heating.allowed || gates.heating.why === "parent"))
+    else if (heaterBlocked && has("heater") && (gates.heating.allowed || gates.heating.why === "parent"))
       warnings.push({ code: "heater_blocked", level: 1, text: `Heater off: ${heaterBlocked}` });
     if (temp !== null && temp > cfg.heater.offAbove + cfg.safety.overheatC)
       errors.push({ code: "overheat", level: 1, text: `Water ${temp.toFixed(1)} C - above the heater's off point by more than ${cfg.safety.overheatC} C` });
-    if (room === null) warnings.push({ code: "room_sensor", level: 1, text: "Room temperature sensor failed" });
+    if (room === null && has("room-temperature")) warnings.push({ code: "room_sensor", level: 1, text: "Room temperature sensor failed" });
     await write(dev("heater"), heaterOn, now);
 
     // --- aeration
@@ -558,8 +571,11 @@ export function registerAquariumControl(register: any, ctx: any): void {
       // each cartridge its own thresholds (Service -> Settings), the shared ones before them
       const warnPercent = c.warnPercent ?? cfg.cartridge.warnPercent;
       const errorPercent = c.errorPercent ?? cfg.cartridge.errorPercent;
-      if (counter !== null && (st.cartridgeBaselinesL[i] ?? null) === null) st.cartridgeBaselinesL[i] = counter;
       const base = st.cartridgeBaselinesL[i] ?? null;
+      // never replaced here - what is left is not known
+      const setupNeeded = has("fresh-water-counter") && base === null;
+      if (setupNeeded)
+        warnings.push({ code: `cartridge_${i + 1}`, level: 1, text: `${c.name || `Cartridge ${i + 1}`} cartridge: not set up - replace it and enter its resource` });
       const leftL = counter !== null && base !== null ? Math.round(c.capacityL - (counter - base)) : null;
       const percent = leftL !== null && c.capacityL > 0 ? Math.round(Math.max(0, Math.min(100, (leftL / c.capacityL) * 100)) * 10) / 10 : null;
       const zone = percent === null ? null : percent <= errorPercent ? "error" : percent <= warnPercent ? "warning" : "ok";
@@ -569,6 +585,7 @@ export function registerAquariumControl(register: any, ctx: any): void {
       return {
         name: c.name,
         capacityL: c.capacityL,
+        setupNeeded,
         leftL,
         percent,
         zone,
@@ -581,9 +598,12 @@ export function registerAquariumControl(register: any, ctx: any): void {
     // --- UV
     let uvOn = inWindows(cfg.uv.windows, minuteOfDay);
     if (lowStops("uv") || !gates.uv.allowed) uvOn = false;
-    if (uvOn) st.uvLampHours += 1 / 3600;
-    const lampLeft = cfg.uv.lampLifeHours - st.uvLampHours;
-    if (lampLeft < cfg.uv.lampLifeHours * 0.05) {
+    if (uvOn && st.uvLampHours !== null) st.uvLampHours += 1 / 3600;
+    const uvSetupNeeded = has("uv") && st.uvLampHours === null;
+    const lampLeft = st.uvLampHours === null ? null : cfg.uv.lampLifeHours - st.uvLampHours;
+    if (uvSetupNeeded) {
+      warnings.push({ code: "uv_lamp", level: 1, text: "UV lamp: not set up - replace it and enter its life" });
+    } else if (has("uv") && lampLeft !== null && lampLeft < cfg.uv.lampLifeHours * 0.05) {
       warnings.push({ code: "uv_lamp", level: 1, text: `UV lamp: ${Math.max(0, Math.round(lampLeft))} h left - replace it` });
     }
     await write(dev("uv"), uvOn, now);
@@ -634,14 +654,16 @@ export function registerAquariumControl(register: any, ctx: any): void {
       aerationOn,
       aerationBy,
       uvOn,
-      uvLampHoursLeft: Math.round(lampLeft),
+      uvLampHoursLeft: has("uv") && lampLeft !== null ? Math.round(lampLeft) : null,
+      uvLampSetupNeeded: uvSetupNeeded,
       filterCleanedAt: st.filterCleanedAt ?? null,
       level: overflow ? "overflow" : low ? "low" : "normal",
       supplyBar: supply,
       freshTotalL: counter,
       cartridges,
       dose: st.dose ? { slot: st.dose.slot, doseL: st.dose.doseL } : null,
-      dosePerSlotL: Math.round(dosePerSlot * 10) / 10,
+      // the water change only with its valve (none - nothing is dosed, nothing to show)
+      dosePerSlotL: has("fresh-water-valve") ? Math.round(dosePerSlot * 10) / 10 : null,
       // today's water change so far vs. the day's plan (Service -> Control)
       waterChangeToday: {
         doneL: st.waterToday.date === localDate(now) ? Math.round(st.waterToday.liters * 10) / 10 : 0,

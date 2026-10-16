@@ -133,7 +133,8 @@ export function registerAquariumSimulation(register: any, { apiClient, logger }:
     const packL = optionalFilterInLine(control)
       ? optionalFiltersOf(filters).reduce((sum, f) => sum + volumeOf(f, sim.filterDefaultL) * efficiency(f), 0)
       : 0;
-    bio.biofilterL = volumeOf(bioRow, bio.biofilterL) * efficiency(bioRow) + packL;
+    // no bio-filter row (only internal filters, or none) - no media on the loop
+    bio.biofilterL = (bioRow ? volumeOf(bioRow, bio.biofilterL) * efficiency(bioRow) : 0) + packL;
     const faults: Faults = process.config?.faults ?? {};
 
     let rt = runtimes.get(process.id);
@@ -143,6 +144,9 @@ export function registerAquariumSimulation(register: any, { apiClient, logger }:
     }
 
     applyAction(rt, process.config?.actionRequest, eq);
+    // the storage switched (Profile -> CO2: gas / liquid) - what the
+    // cylinder holds can't exceed its new full
+    if (rt.state.co2GasKg > co2FullKg(eq)) rt.state.co2GasKg = co2FullKg(eq);
     if (now - rt.recordsReadAt >= RECORDS_INTERVAL_MS) {
       rt.recordsReadAt = now;
       const q = `aquariumNodeId=${topology.aquariumNodeId}`;
