@@ -291,7 +291,13 @@ const ControlPanel = ({ elements, live, name, onSelectAquarium, lightShown, ligh
         className="d-flex align-items-center justify-content-between gap-2 px-3 border-bottom flex-shrink-0"
         style={{ height: ROW_HEIGHT, '--aq-icon-size': ICON_SIZE }}
       >
-        <Nameplate name={name} aquariums={live?.aquariums} currentId={live?.aquarium?.id} onSelect={onSelectAquarium} />
+        {/* no chooser when the dashboard shows one fixed aquarium (onSelectAquarium null) */}
+        <Nameplate
+          name={name}
+          aquariums={onSelectAquarium ? live?.aquariums : null}
+          currentId={live?.aquarium?.id}
+          onSelect={onSelectAquarium}
+        />
         <div className="d-flex align-items-center flex-shrink-0" style={{ gap: 'clamp(0.5rem, 1.5cqw, 1.4rem)' }}>
           <IconToggle
             title={

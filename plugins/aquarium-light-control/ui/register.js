@@ -5,6 +5,7 @@
 // `src/` alias (vite.config.mjs, nexus-edge core) resolves back into
 // core's own apps/ui/src/ so this file can reach processTypeRegistry
 // despite living outside that package.
+import { dashboardRegistry } from 'src/dashboardRegistry'
 import { processTypeRegistry } from 'src/processTypeRegistry'
 import { AquariumLightControlProcessPanel } from './AquariumLightControlPanel'
 import AquariumLightControlSettingsSection from './AquariumLightControlSettingsSection'
@@ -21,3 +22,13 @@ processTypeRegistry.registerSettingsSection(
   AquariumLightControlSettingsSection,
   '*',
 )
+
+// a Dashboard card per light (dashboardRegistry, 2026-10-16): its control
+// frame and the fast test - as in Processes
+dashboardRegistry.registerComponent({
+  key: 'light.control',
+  title: 'Light control',
+  description: "The light's mode, power and day curves, the fast test",
+  processKind: 'aquarium-light-control',
+  Component: AquariumLightControlProcessPanel,
+})

@@ -7606,3 +7606,13 @@ package with the access rights of the whole Nexus Edge (AGENTS_TO_DO.md,
   WQ, dosing), Dutch Aquascape (the full kit without a light, liquid
   CO2). A second light node isn't cloned (its process refers to its
   device ids) - the light is the Planted Tank's.
+
+## Dashboard cards: the aquarium's components (2026-10-16)
+
+Through the core's card tree (nexus-edge AGENTS.md "Dashboard cards"),
+one per aquarium (its Aquarium Control process): `aquarium.dashboard` -
+the whole dashboard of that aquarium (`AquariumDashboard aquariumId=...`:
+no nameplate chooser, no demo; its preview - the scene), `aquarium.scene`
+- the scene alone (`part="scene"`); per light process - `light.control`
+(its control frame and fast test). `register(AquariumDashboard)` stays -
+the page while the tree is empty.

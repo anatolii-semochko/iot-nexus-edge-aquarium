@@ -97,7 +97,11 @@ const useDemoParam = () => {
   return on
 }
 
-const AquariumDashboard = () => {
+// `aquariumId` - this aquarium only (a Dashboard card of one aquarium,
+// 2026-10-16): no chooser, no demo; without it the aquarium chosen on
+// the nameplate. `part` - "all" or "scene" (the tank scene alone - its own
+// card and the dashboard's preview).
+const AquariumDashboard = ({ aquariumId: fixedId = null, part = 'all' }) => {
   // `lightPanel` - the light panel shown; `<popup>Tab` - a popup's open tab
   const [prefs, setPrefs] = usePersistedState('aquarium.dashboard', {
     aquariumId: null,
@@ -110,11 +114,11 @@ const AquariumDashboard = () => {
   const [popup, setPopup] = useState(null)
   const [maintenanceItem, setMaintenanceItem] = useState(null)
   const [photosChanged, setPhotosChanged] = useState(0)
-  const live = useAquariumLive(prefs.aquariumId)
+  const live = useAquariumLive(fixedId ?? prefs.aquariumId)
   const [demoElements, setDemoElements] = useState(DEMO_ELEMENTS)
   // the demo on purpose (kept for videos and the site, no button for it)
   const demoMode = useDemoParam()
-  const demo = demoMode || (!live.loading && !live.aquarium)
+  const demo = !fixedId && (demoMode || (!live.loading && !live.aquarium))
   const frames = useMemo(() => (demoMode ? buildDemoFrames(demoElements) : []), [demoMode, demoElements])
   const demoFrame = useDemoFrame(demoMode, frames)
   // gauge settings saved but not yet back from the next reload
@@ -170,10 +174,16 @@ const AquariumDashboard = () => {
   }
   const shown = demoFrame ?? elements
   if (live.loading && !demoMode) return <CSpinner size="sm" />
+  if (fixedId && !live.aquarium) return <div className="text-body-secondary small">This aquarium is not there.</div>
   const storageKey = demo ? DEMO_STORAGE_KEY : `aquarium.${live.aquarium.id}`
   const liveShown = demo ? null : live
   const name = demo ? 'Aquarium (demo)' : live.aquarium.name
   const lightAvailable = demo || Boolean(live.light)
+
+  if (part === 'scene') {
+    const scene = <AquariumInfoPanel elements={shown} storageKey={storageKey} />
+    return demo ? scene : <LiveSeriesProvider aquariumNodeId={live.aquarium.id}>{scene}</LiveSeriesProvider>
+  }
 
   const content = (
     // container of the `cqw` sizes (the cabinet, the panel's title row)
@@ -193,7 +203,7 @@ const AquariumDashboard = () => {
               elements={shown}
               live={liveShown}
               name={name}
-              onSelectAquarium={(aquariumId) => setPrefs({ aquariumId })}
+              onSelectAquarium={fixedId ? null : (aquariumId) => setPrefs({ aquariumId })}
               lightShown={prefs.lightPanel}
               lightAvailable={lightAvailable}
               onToggleLight={() => setPrefs({ lightPanel: !prefs.lightPanel })}
