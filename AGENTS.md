@@ -7860,3 +7860,23 @@ and `photo` (the aquarium's newest photo covering the block,
 `aquarium-dashboard/ui/PhotoAvatar.jsx`); the demo (`aquarium.demo`) - its
 scene.
 
+
+
+## AI Assistant (2026-10-17)
+
+`plugins/aquarium/plugin.json` - the aquarium's AI manifest: the instance is
+the base process (aquarium-control - the whole aquarium), the standard work
+types plus its own Tank Health and Plant Growth (`plugins/aquarium/prompts/`),
+scheduled - status analysis and tank health. `plugins/aquarium-light-control/
+plugin.json` - the light control's (no scheduled work). The project's
+AGENTS.md / README are mounted into the api (/workspace/project-docs) for the
+assistant's documentation search, with the plugins' node docs.
+
+The assistant itself is the core's (nexus-edge AGENTS.md "AI Assistant").
+Here: an aquarium instance's tools cover its group - the base process and
+its modules (CO2, water quality, dosing, light) by the node tree; its
+scheduled runs report in `AI_SCHEDULED_LANGUAGE` (Ukrainian in `.env`);
+the node types' `node.yaml` `devices` (roles) let a person (Library ->
+"Add node") or the assistant (Install) register an aquarium or a module at
+run time, virtual by default - the same roles the seed migrations clone
+(038, 042). The test fleet still comes from the seeds.

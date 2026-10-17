@@ -1,0 +1,8 @@
+{
+  "version": "0",
+  "description": "Aquarium light control: multi-channel spectrum, daily / weekly / monthly / yearly programs, the control panel",
+  "ai": {
+    "kinds": ["aquarium-light-control"],
+    "workTypes": ["help", "status-analysis", "wem-analysis", "config", "control-tasks", "available-tests", "analysis-proposals", "other"]
+  }
+}

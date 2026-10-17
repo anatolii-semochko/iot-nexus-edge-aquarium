@@ -135,6 +135,10 @@ services:
       - api-system-stamps:${SYSTEM_STAMPS_DIR}
       - ./plugins:/workspace/plugins:ro
       - ./migrations:/workspace/migrations-extra:ro
+      # the project's documentation the AI Assistant searches (nexus-edge
+      # apps/api/src/ai/docs.ts, source "project")
+      - ./AGENTS.md:/workspace/project-docs/AGENTS.md:ro
+      - ./README.md:/workspace/project-docs/README.md:ro
       # Service->Commands (AGENTS_TO_DO.md, 2026-08-30) - lets systemCommands.ts
       # call org.freedesktop.login1 (systemd-logind) on the HOST bus to
       # power off/reboot the actual machine this stack runs on. Harmless

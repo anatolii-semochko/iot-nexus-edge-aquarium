@@ -1,0 +1,22 @@
+{
+  "version": "0",
+  "description": "Aquarium: the base module (heating, filtration, aeration, water change, UV, levels), CO2, water quality, fertilizer dosing, the simulation, the dashboard",
+  "ai": {
+    "kinds": ["aquarium-control"],
+    "workTypes": [
+      "help",
+      "status-analysis",
+      "wem-analysis",
+      "config",
+      "control-rules",
+      "automated-control-rules",
+      "control-tasks",
+      "available-tests",
+      "analysis-proposals",
+      { "key": "tank-health", "title": "Tank Health", "description": "The tank's state from its readings, tests and photos" },
+      { "key": "plant-growth", "title": "Plant Growth", "description": "How the plants grow and what limits them" },
+      "other"
+    ],
+    "scheduledTypes": ["status-analysis", "tank-health"]
+  }
+}
