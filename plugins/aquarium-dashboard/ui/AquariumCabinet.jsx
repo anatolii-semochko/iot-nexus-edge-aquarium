@@ -1,20 +1,26 @@
 import React from 'react'
 import { CABINET } from './panelTheme'
 
-// The aquarium's cabinet under the tank (AGENTS_TO_DO.md 2026-10-11,
-// AQUARIUM V5.png): a top board as wide as the tank, square, outlined on
-// all four sides; under it the body - four boards around an opening,
-// rounded inside and out, outlined along both contours - standing on two
-// black rubber feet. Both are one piece each with a slightly slanted
-// grain (GRAIN_DEG). The opening holds `children` (the photo and the
-// control panel). Sizes follow the mockup as shares of the cabinet's
-// width (container units of the dashboard, `cqw`), so the drawing keeps
-// its proportions at any width.
+// The aquarium's cabinet under the tank (AQUARIUM V5.png 2026-10-11,
+// V20.png 2026-10-19): a top board as wide as the tank, square, outlined
+// on all four sides - it carries the tank and is the body's top too; under
+// it the body - its sides and bottom around the opening, square on top,
+// rounded outside at the bottom, outlined along both contours - standing
+// on two black rubber feet. Six radii in all: the body's two bottom
+// corners and the opening's four. Each piece is one board with a slightly
+// slanted grain (GRAIN_DEG). The opening is split by thin vertical posts
+// into one part per child (the photo, the control panel), side by side by
+// their `columns` shares: a post is square at both ends, outlined, its
+// grain along it; the parts share the width left by the posts by their
+// shares, so each keeps its width / height ratio. Sizes follow the mockup
+// as shares of the cabinet's width (container units of the dashboard,
+// `cqw`), so the drawing keeps its proportions at any width.
 
-// Shares of the width (mockup px / 931 px).
+// Shares of the width (mockup px / mockup cabinet width px).
 const SIZE = {
   board: '2.5cqw', // top board thickness
   frame: '2.4cqw', // body boards
+  post: '1cqw', // the opening's dividing posts
   outerRadius: '3.4cqw',
   innerRadius: '1.2cqw',
   footWidth: '3.2cqw',
@@ -26,12 +32,13 @@ const OUTLINE = `1.5px solid ${CABINET.outline}`
 // Wood: broad soft bands, long fine dark streaks, rarer darker fibers and
 // lighter streaks - stretched fractal noise in the grain / shine colors
 // (the noise sets only where they show) over the wood color. One seamless
-// tile, its grain horizontal.
+// tile, its grain horizontal - or vertical, for an upright board (the
+// layer turned by ~90 degrees would have to be far larger than the board).
 const TILE = [640, 160]
-const woodTile = () => {
+const woodTile = (vertical = false) => {
   const rgb = (hex) => [1, 3, 5].map((i) => (parseInt(hex.slice(i, i + 2), 16) / 255).toFixed(3))
   // [along, across] the grain -> the noise's [x, y] frequencies
-  const freq = (along, across) => `${along} ${across}`
+  const freq = (along, across) => (vertical ? `${across} ${along}` : `${along} ${across}`)
   // noise -> one color whose alpha follows the noise (`slope`, `offset`)
   const layer = (id, color, f, octaves, seed, slope, offset) => {
     const [r, g, b] = rgb(color)
@@ -42,7 +49,7 @@ const woodTile = () => {
     </filter>
     <rect width='100%' height='100%' filter='url(#${id})'/>`
   }
-  const [w, h] = TILE
+  const [w, h] = vertical ? [TILE[1], TILE[0]] : TILE
   const svg = `<svg xmlns='http://www.w3.org/2000/svg' width='${w}' height='${h}'>
     <rect width='100%' height='100%' fill='${CABINET.wood}'/>
     ${layer('bands', CABINET.grain, freq(0.0015, 0.03), 3, 11, 3.4, -1.1)}
@@ -58,40 +65,67 @@ const woodTile = () => {
   }
 }
 const WOOD = woodTile()
+const WOOD_UPRIGHT = woodTile(true)
 
 // Grain angles (2026-10-11), degrees below the horizontal:
 // positive slants from the top left down to the right, negative up to
-// the right. Each piece is one board without joints; the (horizontal)
-// tile is drawn on a layer much larger than the piece, turned and
-// clipped by the piece (and its rounding).
-const GRAIN_DEG = { board: 1, body: 3 }
+// the right; the post's - off its vertical, positive clockwise. Each piece
+// is one board without joints; the tile is drawn on a layer much larger
+// than the piece, turned and clipped by the piece (and its rounding).
+const GRAIN_DEG = { board: 1, body: 3, post: 2 }
 
-const SlantedGrain = ({ deg }) => (
-  <div style={{ ...WOOD, position: 'absolute', inset: '-100%', transform: `rotate(${deg}deg)` }} />
+const SlantedGrain = ({ deg, wood = WOOD }) => (
+  <div style={{ ...wood, position: 'absolute', inset: '-100%', transform: `rotate(${deg}deg)` }} />
 )
 
-const AquariumCabinet = ({ children }) => (
-  <div>
-    <div style={{ position: 'relative', overflow: 'hidden', height: SIZE.board, border: OUTLINE }}>
-      <SlantedGrain deg={GRAIN_DEG.board} />
-    </div>
-    <div style={{ ...WOOD, position: 'relative', overflow: 'hidden', border: OUTLINE, borderRadius: SIZE.outerRadius, padding: SIZE.frame }}>
-      <SlantedGrain deg={GRAIN_DEG.body} />
-      <div style={{ position: 'relative', border: OUTLINE, borderRadius: SIZE.innerRadius, overflow: 'hidden', background: 'var(--cui-body-bg)' }}>
-        {children}
+// `columns` - each child's share of the openings' width (default: equal).
+const AquariumCabinet = ({ children, columns }) => {
+  const openings = React.Children.toArray(children)
+  const template = openings.map((_, i) => `minmax(0, ${columns?.[i] ?? 1}fr)`).join(` ${SIZE.post} `)
+  const last = openings.length - 1
+  // the opening's own corners are rounded, never the ones at a post
+  const r = SIZE.innerRadius
+  const radius = (i) => `${i === 0 ? r : 0} ${i === last ? r : 0} ${i === last ? r : 0} ${i === 0 ? r : 0}`
+  return (
+    <div>
+      <div style={{ position: 'relative', overflow: 'hidden', height: SIZE.board, border: OUTLINE }}>
+        <SlantedGrain deg={GRAIN_DEG.board} />
+      </div>
+      {/* the body: no top of its own - the board above covers it, their
+          joint is the board's bottom outline, the opening's top too */}
+      <div style={{ ...WOOD, position: 'relative', overflow: 'hidden', border: OUTLINE, borderTop: 'none', borderRadius: `0 0 ${SIZE.outerRadius} ${SIZE.outerRadius}`, padding: `0 ${SIZE.frame} ${SIZE.frame}` }}>
+        <SlantedGrain deg={GRAIN_DEG.body} />
+        <div style={{ position: 'relative', display: 'grid', gridTemplateColumns: template, marginTop: '-1.5px' }}>
+          {openings.map((child, i) => (
+            <React.Fragment key={i}>
+              {/* a post: its sides are the parts' outlines, its top the board's,
+                  its bottom joint with the body outlined */}
+              {i > 0 && (
+                <div style={{ position: 'relative', overflow: 'hidden', borderTop: OUTLINE, borderBottom: OUTLINE }}>
+                  <SlantedGrain deg={GRAIN_DEG.post} wood={WOOD_UPRIGHT} />
+                </div>
+              )}
+              {/* a part - a positioning context: a child may fill it absolutely
+                  (the control panel fills the height the photo sets) */}
+              <div style={{ position: 'relative', border: OUTLINE, borderRadius: radius(i), overflow: 'hidden', background: 'var(--cui-body-bg)' }}>
+                {child}
+              </div>
+            </React.Fragment>
+          ))}
+        </div>
+      </div>
+      {/* rubber feet: dark on a light page, a little lighter than a dark page */}
+      <style>{`
+        .aq-cabinet-foot { background: ${CABINET.feet}; }
+        [data-coreui-theme='dark'] .aq-cabinet-foot { background: ${CABINET.feetOnDark}; }
+      `}</style>
+      <div className="d-flex justify-content-between" style={{ padding: `0 ${SIZE.footInset}` }}>
+        {[0, 1].map((i) => (
+          <div key={i} className="aq-cabinet-foot" style={{ width: SIZE.footWidth, height: SIZE.footHeight, border: `1px solid ${CABINET.feetOutline}`, borderTop: 'none', borderRadius: '0 0 3px 3px' }} />
+        ))}
       </div>
     </div>
-    {/* rubber feet: dark on a light page, a little lighter than a dark page */}
-    <style>{`
-      .aq-cabinet-foot { background: ${CABINET.feet}; }
-      [data-coreui-theme='dark'] .aq-cabinet-foot { background: ${CABINET.feetOnDark}; }
-    `}</style>
-    <div className="d-flex justify-content-between" style={{ padding: `0 ${SIZE.footInset}` }}>
-      {[0, 1].map((i) => (
-        <div key={i} className="aq-cabinet-foot" style={{ width: SIZE.footWidth, height: SIZE.footHeight, border: `1px solid ${CABINET.feetOutline}`, borderTop: 'none', borderRadius: '0 0 3px 3px' }} />
-      ))}
-    </div>
-  </div>
-)
+  )
+}
 
 export default AquariumCabinet

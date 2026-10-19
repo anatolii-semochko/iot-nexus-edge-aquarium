@@ -582,6 +582,9 @@ const HOUSING_TOP = 50
 const HOUSING_BOTTOM = 183
 // back plate y 4..50 -> lines at its middle
 export const FILTER_INLET = { x: 211, y: 27 }
+// The drawing's outer edges incl. the outlines: the back plate's left / top /
+// right, the housings' bottom.
+export const WATER_FILTER_BOX = { left: 2 - FILTER_STROKE / 2, top: 4 - FILTER_STROKE / 2, right: 210 + FILTER_STROKE / 2, bottom: HOUSING_BOTTOM + FILTER_STROKE / 2 }
 const housingPath = (c) =>
   `M${c - HOUSING_HALF} ${HOUSING_TOP} V${HOUSING_BOTTOM - 9} Q${c - HOUSING_HALF} ${HOUSING_BOTTOM} ${c - HOUSING_HALF + 9} ${HOUSING_BOTTOM} ` +
   `H${c + HOUSING_HALF - 9} Q${c + HOUSING_HALF} ${HOUSING_BOTTOM} ${c + HOUSING_HALF} ${HOUSING_BOTTOM - 9} V${HOUSING_TOP} Z`

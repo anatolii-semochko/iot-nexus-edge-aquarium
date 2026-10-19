@@ -60,26 +60,22 @@ const AquariumView = ({
         </div>
       )}
       <AquariumInfoPanel elements={elements} onConfigureGauge={setConfigId} storageKey={storageKey} />
-      <AquariumCabinet>
-        {/* the photo sets the row height; the panel fills it */}
-        <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 3fr) minmax(0, 2fr)' }}>
-          <PhotoBlock aquariumNodeId={live?.aquarium?.id ?? null} reloadToken={photosChanged} onOpen={() => setPopup('photos')} />
-          <div style={{ position: 'relative' }}>
-            <ControlPanel
-              elements={elements}
-              live={live}
-              name={name}
-              onSelectAquarium={onSelectAquarium}
-              lightShown={prefs.lightPanel}
-              lightAvailable={lightAvailable}
-              onToggleLight={() => setPrefs({ lightPanel: !prefs.lightPanel })}
-              onOpen={(next, item) => {
-                setPopup(next)
-                setMaintenanceItem(item ?? null)
-              }}
-            />
-          </div>
-        </div>
+      {/* the photo sets the row height; the panel fills its part of the opening */}
+      <AquariumCabinet columns={[3, 2]}>
+        <PhotoBlock aquariumNodeId={live?.aquarium?.id ?? null} reloadToken={photosChanged} onOpen={() => setPopup('photos')} />
+        <ControlPanel
+          elements={elements}
+          live={live}
+          name={name}
+          onSelectAquarium={onSelectAquarium}
+          lightShown={prefs.lightPanel}
+          lightAvailable={lightAvailable}
+          onToggleLight={() => setPrefs({ lightPanel: !prefs.lightPanel })}
+          onOpen={(next, item) => {
+            setPopup(next)
+            setMaintenanceItem(item ?? null)
+          }}
+        />
       </AquariumCabinet>
       <DashboardPopups
         popup={popup}

@@ -14,6 +14,7 @@ import {
   SpiralHeater,   UV_GLASS_TOP,
   UV_WIDTH,
   UvSterilizer,
+  WATER_FILTER_BOX,
   WaterFilter,
   WaterPump,
 } from './panelEquipment'
@@ -84,7 +85,8 @@ const PITCH = (CENTER_X - TEMP_X) / 2
 const ROW_1 = 366
 const ROW_2 = 581
 const CO2_GAUGE_X = 857 + CO2_SHIFT
-const SUPPLY_GAUGE = { x: 1056, y: 485 }
+// AQUARIUM V15.png (2026-10-19): a little up and left, under the larger filter
+const SUPPLY_GAUGE = { x: 1053, y: 477.5 }
 // [id, x, y, r] - all SimpleRoundGauge.
 const GAUGES = [
   ['temp', TEMP_X, ROW_1, 92],
@@ -112,10 +114,26 @@ const GROUP_AXIS = 1308
 const TAP_X = GROUP_AXIS - TAP_STREAM_AXIS
 const TAP_Y = 46
 
+// The fresh-water filter (AQUARIUM V15.png, 2026-10-19): its bottom-left
+// corner stays where V3 put it; it grows, keeping its proportions, until
+// its top is level with the large gauges' top.
+const FILTER_CORNER = { left: 1138.7, bottom: 554.5 }
+const FILTER_ASPECT = 1.33 / 1.355 // drawing scales x / y
+const FILTER_SY = (FILTER_CORNER.bottom - gaugeTop('temp')) / (WATER_FILTER_BOX.bottom - WATER_FILTER_BOX.top)
+const FILTER_SX = FILTER_SY * FILTER_ASPECT
+// The refill line's bend down to the filter and its straight run into the
+// filter's inlet.
+const REFILL_BEND = 30
+const REFILL_RUN = 12
+
 const LAYOUT = {
   lamp: { x: 492.7, y: 54.9 },
-  filter: { x: 1138, y: 304.5, sx: 1.33, sy: 1.355 },
-  refillPipeX: 1484, // vertical run of the refill line
+  filter: {
+    x: FILTER_CORNER.left - WATER_FILTER_BOX.left * FILTER_SX,
+    y: gaugeTop('temp') - WATER_FILTER_BOX.top * FILTER_SY,
+    sx: FILTER_SX,
+    sy: FILTER_SY,
+  },
   heater: { x: 205 - 36, y: 469 },
   pump: { x: 109, y: 819.3, s: 0.86 },
   // bio-filter incl. its hose adapter ~95 high (REFACTORING-3.png), bottom
@@ -139,6 +157,8 @@ const LAYOUT = {
 // Where the refill line enters the filter head.
 const FILTER_INLET_X = LAYOUT.filter.x + FILTER_INLET.x * LAYOUT.filter.sx
 const FILTER_INLET_Y = LAYOUT.filter.y + FILTER_INLET.y * LAYOUT.filter.sy
+// the refill line's vertical run, right of the filter
+const REFILL_PIPE_X = FILTER_INLET_X + REFILL_RUN + REFILL_BEND
 // Gas lines: from each diffuser's nozzle down and across to the compressor
 // outlet / the cylinder valve.
 const O2_X = LAYOUT.o2Diffuser.x + 14.5
@@ -269,7 +289,7 @@ const AquariumInfoPanel = ({ elements, onConfigureGauge, storageKey }) => {
       <path
         // starts 1.5 inside the tap's cut inlet tail: an exact butt joint
         // showed a hairline anti-aliasing seam
-        d={`M${TAP_X + TAP_INLET.x - 1.5} ${TAP_Y + TAP_INLET.y} H${LAYOUT.refillPipeX - 30} A30 30 0 0 1 ${LAYOUT.refillPipeX} ${TAP_Y + TAP_INLET.y + 30} V${FILTER_INLET_Y - 30} A30 30 0 0 1 ${LAYOUT.refillPipeX - 30} ${FILTER_INLET_Y} H${FILTER_INLET_X}`}
+        d={`M${TAP_X + TAP_INLET.x - 1.5} ${TAP_Y + TAP_INLET.y} H${REFILL_PIPE_X - REFILL_BEND} A${REFILL_BEND} ${REFILL_BEND} 0 0 1 ${REFILL_PIPE_X} ${TAP_Y + TAP_INLET.y + REFILL_BEND} V${FILTER_INLET_Y - REFILL_BEND} A${REFILL_BEND} ${REFILL_BEND} 0 0 1 ${REFILL_PIPE_X - REFILL_BEND} ${FILTER_INLET_Y} H${FILTER_INLET_X}`}
         fill="none"
         stroke={STATE_COLORS[st('tap')]}
         strokeWidth={TAP_INLET.height}

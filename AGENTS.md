@@ -6809,16 +6809,25 @@ After the user's `images/AQUARIUM V5.png` (replaces the V4 layout above):
   fast-test row; Processes shows it with `controls="fastTest"`) - the same component as the process page. Shown /
   hidden by the Light icon (`aquarium.dashboard.lightPanel`); the icon is
   disabled when no light is attached.
-- **Cabinet** (`AquariumCabinet.jsx`) under the tank: a square top board
-  as wide as the tank, the body (rounded inside and out) on two black
-  rubber feet. One wood color for both (`panelTheme.js` `CABINET`), a
-  seamless SVG noise grain (bands, streaks, rare darker fibers, lighter
-  streaks) and thin darker outlines. Both pieces are one board each
-  with a slightly slanted grain (`GRAIN_DEG`: top board 1 degree, body
-  3 degrees, both down to the right; chosen after the mitred side boards
-  of commit dfeaea9 showed too much grain at the joints). Sizes are shares of the
-  width in container units (`cqw`, the dashboard root is the container),
-  taken from the mockup.
+- **Cabinet** (`AquariumCabinet.jsx`) under the tank (V5, reworked by
+  `images/AQUARIUM V20.png` 2026-10-19): a square top board as wide as
+  the tank - it carries the tank and is the body's top too (the body has
+  no top board of its own: square on top, rounded outside only at the
+  bottom); the body's sides and bottom around one opening, on two black
+  rubber feet. Six radii in all: the body's two bottom corners and the
+  opening's four. One wood color (`panelTheme.js` `CABINET`), a seamless
+  SVG noise grain (bands, streaks, rare darker fibers, lighter streaks)
+  and thin darker outlines. Each piece is one board with a slightly
+  slanted grain (`GRAIN_DEG`: top board 1 degree, body 3, both down to
+  the right; chosen after the mitred side boards of commit dfeaea9
+  showed too much grain at the joints). The opening is split by thin
+  vertical **posts** (`SIZE.post` 1cqw, the body's boards 2.4cqw) into one
+  part per child, side by side by `columns` shares (`[3, 2]` - photo,
+  control panel): a post is square at both ends, outlined, its grain
+  along it (a vertical tile, `woodTile(true)`, 2 degrees off); the parts
+  share the width left by the posts, so each keeps its width / height
+  ratio. Sizes are shares of the width in container units (`cqw`, the
+  dashboard root is the container), taken from the mockups.
 - In the cabinet: the **photo** (`PhotoBlock.jsx`, fixed 516:228 crop of
   the newest photo; none - a light-grey "no photo, click to add" note;
   the demo shows the bundled sample) and the **control panel**
@@ -6836,7 +6845,12 @@ After the user's `images/AQUARIUM V5.png` (replaces the V4 layout above):
   (`historyTab`, `tasksTab`).
 - The water filter has no top bar any more (`images/filter-1.png`); both
   lines (supply gauge on the left, refill pipe on the right) join the
-  head at the back plate's mid-height (`FILTER_INLET.y`).
+  head at the back plate's mid-height (`FILTER_INLET.y`). V15
+  (2026-10-19): the filter is larger - its bottom-left corner fixed
+  (`FILTER_CORNER`), its scale (proportions kept) computed so its top
+  (`WATER_FILTER_BOX`) is level with the large gauges' top; the supply
+  gauge a little up and left; the refill pipe's vertical run follows the
+  filter's right side (`REFILL_RUN` + `REFILL_BEND` from the inlet).
 - **Photo gallery** (`PhotoGallery.jsx`, `photosApi.js`): search by name,
   source filter (uploaded / camera), upload, a row per photo: thumbnail
   (opens it), name edited in place, date, author avatar, open / delete

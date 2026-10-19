@@ -99,7 +99,6 @@ const ControlPanel = ({ elements, live, name, onSelectAquarium, lightShown, ligh
         position: 'absolute',
         inset: 0,
         color: 'var(--cui-body-color)',
-        borderLeft: '1px solid var(--cui-border-color)',
         background: CABINET.panel,
       }}
     >
