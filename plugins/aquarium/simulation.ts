@@ -55,6 +55,12 @@ const SAVE_INTERVAL_MS = 30_000;
 const LIGHT_READ_INTERVAL_MS = 5_000;
 const MAX_CATCH_UP_S = 24 * 3600;
 const DEFAULT_PUBLISH_INTERVAL_S = 5;
+// An unchanged reading is written again this often (config
+// `refreshIntervalSeconds`): a real sensor reports its value even when it
+// doesn't change - without it a counter with no events (the bubble counter,
+// the CO2 valve closed) or a switch at rest goes "stale" and is treated as a
+// failed sensor (2026-10-19, the demo).
+const DEFAULT_REFRESH_INTERVAL_S = 60;
 // manual tests / calibrations people entered - re-read at once when one is
 // entered (change events), this interval the safety net
 const RECORDS_INTERVAL_MS = 10 * 60_000;
@@ -92,6 +98,7 @@ interface Runtime {
   lastPublishedAt: number;
   lastActionId: number | null;
   written: Map<number, number | boolean>; // deviceId -> last written value
+  writtenAt: Map<number, number>; // deviceId -> when it was last written (ms)
   lightWatts: number;
   lightReadAt: number;
   recordsReadAt: number;
@@ -188,6 +195,7 @@ export function registerAquariumSimulation(register: any, { apiClient, logger }:
     const errors: { code: string; level: number; text: string }[] = [];
     const publishEvery = (process.config?.publishIntervalSeconds ?? DEFAULT_PUBLISH_INTERVAL_S) * 1000;
     const analogDue = now - rt.lastPublishedAt >= publishEvery;
+    const refreshEvery = (process.config?.refreshIntervalSeconds ?? DEFAULT_REFRESH_INTERVAL_S) * 1000;
     const readings = readSensors(rt.state, inputs, eq, bio, sim, faults, gaussian);
     // the changed readings - in ONE request (a core without the batch
     // route - one request each; AGENTS_TO_DO.md 2026-10-16)
@@ -198,13 +206,16 @@ export function registerAquariumSimulation(register: any, { apiClient, logger }:
         if (!device.readOnly || !(role in readings)) continue;
         if (!analogDue && !IMMEDIATE_ROLES.has(role)) continue;
         const value = readings[role];
-        if (rt.written.get(device.id) === value) continue;
+        const fresh = now - (rt.writtenAt.get(device.id) ?? 0) < refreshEvery;
+        if (rt.written.get(device.id) === value && fresh) continue;
         rt.written.set(device.id, value);
+        rt.writtenAt.set(device.id, now);
         changed.push({ id: device.id, value, role, node: node.name });
       }
     }
     const failed = (c: { id: number; role: string; node: string }, message: string) => {
       rt!.written.delete(c.id);
+      rt!.writtenAt.delete(c.id);
       errors.push({ code: `write_${c.role}`, level: 1, text: `${c.node}: ${c.role}: ${message}` });
     };
     if (changed.length > 0 && typeof apiClient.simulateDevices === "function") {
@@ -264,6 +275,7 @@ export function registerAquariumSimulation(register: any, { apiClient, logger }:
       lastPublishedAt: 0,
       lastActionId: null,
       written: new Map(),
+      writtenAt: new Map(),
       lightWatts: 0,
       lightReadAt: 0,
       recordsReadAt: 0,

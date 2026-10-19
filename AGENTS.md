@@ -4954,7 +4954,8 @@ template resolves to a conflict today (not for conflicts elsewhere in
 the library - confirmed with the user: "Турбуємо користувача тільки
 тоді, коли він такий темплейт застосовує"); (4) a dynamic Y-axis
 ceiling for Control tab's own diagram ONLY (`referenceCeiling =
-maxWatts_native × (maxTotalWh / totalWh)`, i.e. the native curve peak
+nativePeak × (maxTotalWh / totalWh)` - the native channel-sum peak since
+2026-10-19, see "recalcAll" below; i.e. the native curve peak
 scaled by `scaleHeadroom` - touches 100% by construction at WHDAY =
 the ACTIVE leaf's own `max_total_wh`, computed from whichever specific
 leaf `/dmctw` resolves for today, not a container's own MIN-aggregated
@@ -5910,7 +5911,28 @@ from them (`sampleRows`). Chart and output are therefore the same curve
 by construction (verified: max |rows - chart| = 0.0000 W). `mpt.ts`
 integrates with `cellEnergyHours` for each row's own `calc_method`;
 `recalcAll()` restores every stored MPT/conflict bottom-up once at API
-start (stored values otherwise refresh only on save).
+start (stored values otherwise refresh only on save) and again after the
+project migrations applied some (nexus-edge `onProjectMigrationsApplied` -
+they run after the api's start, so a project built on this one, e.g. the
+demo, may seed profiles the start-time pass predated; on a fresh database
+the start pass finds no tables yet and is skipped quietly).
+
+2026-10-19 - the Control tab's ceiling (`referenceCeilingFor`) is now
+today's native channel-sum peak (each channel clamped to its max, as the
+MPT totals are) x `max_total_wh / total_wh`, no longer the leaf's stored
+`max_watts` x that ratio: `max_watts` is the curve's DECLARED ceiling,
+equal to the channels' sum only when a period's spectrum adds up to
+exactly 100% - the seeded templates don't (Sunny Day 305%, Moonlight
+45%), and the chart's peak overshot its 100% line (drawn as a cut-off
+plateau). `plant` - the same, from the Plant channels.
+
+2026-10-19 - the AI Assistant's `light.plan` tool (`api.ts`, nexus-edge
+`registerAiTool`): today's plan of a light process - the active profile
+(type, name), Total/Day and its max, the peak (time, W), the energy, the
+power hour by hour, the Day Profile's periods with their spectrum
+templates, the over-budget / conflict flags. `GET /dmctw` and the tool
+share one computation (`dmctwFor`). Before it the assistant had no view of
+the plan (config only) and answered "the schedule is not available".
 
 UI: `ui/curvePaths.js` `buildCurvePaths()` turns cells into SVG
 stroke/fill (smooth via `shapeSegmentsFor`, raw staircase) - used by
@@ -6302,7 +6324,10 @@ them in sync):
   - advances the model by real elapsed time (a gap is fast-forwarded,
     max 24 h);
   - writes sensors of SIMULATED nodes only, when changed (analog every
-    `publishIntervalSeconds`, switches immediately).
+    `publishIntervalSeconds`, switches immediately), and an unchanged one
+    again every `refreshIntervalSeconds` (default 60 - a real sensor
+    reports at rest too; without it the bubble counter with the CO2 valve
+    closed went "stale" = a failed sensor, 2026-10-19).
   Runs while ON and while at least one node of the aquarium is
   simulated. Publishes the model snapshot as process metrics.
 - `config.params` = SimParams (room range, tap water, KH, CO2 injection,

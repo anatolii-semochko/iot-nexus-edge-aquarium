@@ -114,11 +114,11 @@ export interface DmctwResult {
   chartCellUnits: number;
   /** Item 4 (AGENTS_TO_DO.md 2026-09-20) - Control tab's own dynamic
    * Y-axis ceiling, so the chart's peak touches exactly 100% at WHDAY =
-   * the ACTIVE leaf's own `max_total_wh` - `maxWatts_native x
-   * (maxTotalWh / totalWh)`, i.e. the native curve's own peak scaled by
-   * the exact same `scaleHeadroom` ratio `max_total_wh` is built from
+   * the ACTIVE leaf's own `max_total_wh` - `nativePeak x
+   * (maxTotalWh / totalWh)`, i.e. today's native channel-sum peak scaled
+   * by the exact same `scaleHeadroom` ratio `max_total_wh` is built from
    * (uniform scaling preserves proportions, so the new peak after that
-   * scale is exactly `maxWatts * scaleHeadroom`). Read from whichever
+   * scale is exactly `nativePeak * scaleHeadroom`). Read from whichever
    * SPECIFIC leaf (`resolved.leafType`/`leafId`) resolves for TODAY,
    * not the container's own persisted MIN-aggregated-across-ALL-
    * children number - AGENTS.md's own "Item 3" analysis: those are a
@@ -409,28 +409,51 @@ function sampleRows(
 
 // Item 4's own reference ceiling - see `DmctwResult.referenceCeiling`'s
 // own comment for the full "why the leaf's own MPT, not the container's"
-// reasoning. `totalWh > 0` guards both a genuine divide-by-zero AND the
-// `totalWh === 0` "nothing to scale" case zeroResult already treats as
-// "no ceiling" elsewhere in this file.
-async function referenceCeilingFor(pool: Pool, resolved: ResolvedDay): Promise<{ common: number | null; plant: number | null }> {
+// reasoning. The peak is today's native cells' own channel sum (each
+// channel clamped to its max, as MPT's totals are), not the leaf's stored
+// `max_watts`: that one is the curve's DECLARED ceiling (mpt.ts header),
+// equal to the channels' sum only when a period's spectrum adds up to
+// exactly 100% - the seeded templates don't (Sunny Day 305%, Moonlight
+// 45%), and the chart then drew its peak far above its own 100% line
+// (2026-10-19, the demo's light). The scale is the leaf's MPT headroom
+// (`max_total_wh / total_wh`); `totalWh > 0` guards both a genuine
+// divide-by-zero AND the "nothing to scale" case zeroResult already
+// treats as "no ceiling" elsewhere in this file.
+async function referenceCeilingFor(
+  pool: Pool,
+  resolved: ResolvedDay,
+  nativeCells: { channelWatts: number[] }[],
+  mainChannels: MainChannel[],
+): Promise<{ common: number | null; plant: number | null }> {
   const table = TABLE_BY_TYPE[resolved.leafType];
   const r = await pool.query<{
-    max_watts: number | null;
     total_wh: number | null;
     max_total_wh: number | null;
-    plant_max_watts: number | null;
     plant_wh: number | null;
     plant_max_total_wh: number | null;
-  }>(`SELECT max_watts, total_wh, max_total_wh, plant_max_watts, plant_wh, plant_max_total_wh FROM ${table} WHERE id = $1`, [
-    resolved.leafId,
-  ]);
+  }>(`SELECT total_wh, max_total_wh, plant_wh, plant_max_total_wh FROM ${table} WHERE id = $1`, [resolved.leafId]);
   const row = r.rows[0];
   if (!row) return { common: null, plant: null };
-  const scale = (maxWatts: number | null, totalWh: number | null, maxTotalWh: number | null) =>
-    maxWatts !== null && totalWh !== null && totalWh > 0 && maxTotalWh !== null ? maxWatts * (maxTotalWh / totalWh) : null;
+  let peak = 0;
+  let plantPeak = 0;
+  for (const cell of nativeCells) {
+    let total = 0;
+    let plant = 0;
+    mainChannels.forEach((ch, i) => {
+      if (!ch.enabled) return;
+      const native = cell.channelWatts[i] ?? 0;
+      const watts = ch.maxPowerWatts !== undefined ? Math.min(native, ch.maxPowerWatts) : native;
+      total += watts;
+      if (ch.isPlant) plant += watts;
+    });
+    peak = Math.max(peak, total);
+    plantPeak = Math.max(plantPeak, plant);
+  }
+  const scale = (peakWatts: number, totalWh: number | null, maxTotalWh: number | null) =>
+    totalWh !== null && totalWh > 0 && maxTotalWh !== null ? peakWatts * (maxTotalWh / totalWh) : null;
   return {
-    common: scale(row.max_watts, row.total_wh, row.max_total_wh),
-    plant: scale(row.plant_max_watts, row.plant_wh, row.plant_max_total_wh),
+    common: scale(peak, row.total_wh, row.max_total_wh),
+    plant: scale(plantPeak, row.plant_wh, row.plant_max_total_wh),
   };
 }
 
@@ -504,7 +527,7 @@ export async function computeDmctw(
     channelWatts,
   }));
   const chartCellUnits = cellUnits;
-  const referenceCeiling = await referenceCeilingFor(pool, resolved);
+  const referenceCeiling = await referenceCeilingFor(pool, resolved, nativeCells, mainChannels);
 
   const periods = resolved.kind === "spectrum" ? resolved.periods.map((p) => ({ start: p.start, end: p.end })) : [];
 

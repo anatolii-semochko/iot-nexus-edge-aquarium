@@ -390,13 +390,37 @@ function isValidPeriods(periods: LightProgramPeriod[]): boolean {
 
 export default async function (
   app: FastifyInstance,
-  { pool, triggerUrgentBroadcast }: { pool: Pool; triggerUrgentBroadcast: (reason: string) => void },
+  {
+    pool,
+    triggerUrgentBroadcast,
+    onProjectMigrationsApplied,
+    registerAiTool,
+  }: {
+    pool: Pool;
+    triggerUrgentBroadcast: (reason: string) => void;
+    onProjectMigrationsApplied?: (fn: () => Promise<void>) => void;
+    registerAiTool?: (tool: {
+      name: string;
+      description: string;
+      input: Record<string, unknown>;
+      run(input: Record<string, unknown>, ctx: { instance: { processId: number | null } }): Promise<unknown>;
+    }) => void;
+  },
 ): Promise<void> {
   // Stored MPT (Total/Max Total Wh in every table) is otherwise refreshed
   // only when a row is saved - bring every row up to date with the
-  // current calculation once per start. Not awaited: routes don't
-  // depend on it, and a failure must not block the API.
-  recalcAll(pool).catch((err) => app.log.error({ err }, "aquarium-light-control: MPT recalculation failed"));
+  // current calculation once per start, and again after project
+  // migrations (they run once the api is up and may add profiles - e.g.
+  // a project built on this one seeding its own). Not awaited at start:
+  // routes don't depend on it, and a failure must not block the API.
+  const recalc = () =>
+    recalcAll(pool).catch((err) => {
+      // a fresh database: this plugin's tables come with the migrations - the hook recalculates then
+      if ((err as { code?: string }).code === "42P01") return;
+      app.log.error({ err }, "aquarium-light-control: MPT recalculation failed");
+    });
+  void recalc();
+  onProjectMigrationsApplied?.(recalc);
 
   app.get("/light-templates", async () => {
     const result = await pool.query<LightTemplateRow>(
@@ -1155,43 +1179,17 @@ export default async function (
     return reply.code(204).send();
   });
 
-  // DMCTW ("Daily Minute-Channel Table of Watts", dmctw.ts's own header
-  // comment) - the orchestrator's own AUTO-mode tick (process.ts) calls
-  // this via `apiClient.request()` every tick (same escape-hatch
-  // pattern it already uses for `/light-templates`, since process.ts
-  // runs in a different container/process entirely and can't import
-  // this plugin's own TS modules directly). Reads the currently active
-  // (type, id) + WHDAY straight off the process's own config - no
-  // request body/params needed, "today" is always the server's own
-  // current date.
-  // `profileType`/`profileId`/`whDay` query params (Test/Stop epic,
-  // AGENTS_TO_DO.md 2026-09-21) - OPTIONAL override of whichever
-  // (type, id) the process's own config says is currently active,
-  // falling back to that when absent (unchanged behavior for the
-  // Control tab's own live diagram, the only caller before this).
-  // process.ts's own accelerated Test playback uses this to fetch an
-  // ARBITRARY profile's per-minute table (e.g. a Day Curve/Day Profile
-  // row a user is previewing) WITHOUT touching the process's persisted
-  // `activeProfileType`/`activeProfileId` - `computeDmctw` itself was
-  // already parameterized on these, only this route hardcoded reading
-  // them from config.
-  app.get<{
-    Querystring: {
-      processId?: string;
-      profileType?: ProfileType;
-      profileId?: string;
-      whDay?: string;
-      spectrumOverrideId?: string;
-    };
-  }>(
-    "/dmctw",
-    async (request, reply) => {
+  // The per-minute plan of a light process (DMCTW - dmctw.ts) with the
+  // active profile's budget / conflict flags: GET /dmctw and the AI tool
+  // `light.plan` below. `query` - an optional other (type, id) / WHDAY /
+  // spectrum override, as the route's own query.
+  const dmctwFor = async (
+    processId: number,
+    query: { profileType?: ProfileType; profileId?: string; whDay?: string; spectrumOverrideId?: string } = {},
+  ) => {
     // Addressed by process id, never "the one aquarium-light-control
     // process" - several light nodes (one per aquarium of a fleet) each
     // have their own process with their own channels and active profile.
-    if (request.query.processId === undefined) {
-      return reply.code(400).send({ error: "processId is required" });
-    }
     const processResult = await pool.query<{
       config: {
         mainChannels?: { enabled?: boolean; isPlant?: boolean; maxPowerWatts?: number }[];
@@ -1199,20 +1197,18 @@ export default async function (
         activeProfileId?: number;
         whDay?: number;
       };
-    }>("SELECT config FROM processes WHERE id = $1 AND kind = 'aquarium-light-control'", [request.query.processId]);
+    }>("SELECT config FROM processes WHERE id = $1 AND kind = 'aquarium-light-control'", [processId]);
     const config = processResult.rows[0]?.config;
-    if (!config) {
-      return reply.code(404).send({ error: "aquarium-light-control process not found" });
-    }
+    if (!config) return { status: 404 as const, error: "aquarium-light-control process not found" };
 
-    const activeProfileType = request.query.profileType ?? config.activeProfileType;
+    const activeProfileType = query.profileType ?? config.activeProfileType;
     const activeProfileId =
-      request.query.profileId !== undefined ? Number(request.query.profileId) : config.activeProfileId;
+      query.profileId !== undefined ? Number(query.profileId) : config.activeProfileId;
     if (activeProfileType === undefined || activeProfileId === undefined) {
-      return reply.code(409).send({ error: "aquarium-light-control process has no active profile configured yet" });
+      return { status: 409 as const, error: "aquarium-light-control process has no active profile configured yet" };
     }
     const mainChannels = config.mainChannels ?? [];
-    const whDay = request.query.whDay !== undefined ? Number(request.query.whDay) : (config.whDay ?? 0);
+    const whDay = query.whDay !== undefined ? Number(query.whDay) : (config.whDay ?? 0);
 
     // lightProfile has no `calc_method` column (constant power, no
     // curve to interpolate) - the value is never read for that type,
@@ -1252,7 +1248,7 @@ export default async function (
     const warning = overBudget || activeHasConflict;
 
     const spectrumOverrideId =
-      request.query.spectrumOverrideId !== undefined ? Number(request.query.spectrumOverrideId) : undefined;
+      query.spectrumOverrideId !== undefined ? Number(query.spectrumOverrideId) : undefined;
     const result = await computeDmctw(pool, mainChannels, calcMethod, {
       activeProfileType,
       activeProfileId,
@@ -1261,6 +1257,7 @@ export default async function (
       spectrumOverrideId,
     });
     return {
+      status: 200 as const,
       ...result,
       activeProfileType,
       activeProfileId,
@@ -1270,7 +1267,106 @@ export default async function (
       activeHasConflict,
       overBudget,
       warning,
+  };
+  };
+
+  // DMCTW ("Daily Minute-Channel Table of Watts", dmctw.ts's own header
+  // comment) - the orchestrator's own AUTO-mode tick (process.ts) calls
+  // this via `apiClient.request()` every tick (same escape-hatch
+  // pattern it already uses for `/light-templates`, since process.ts
+  // runs in a different container/process entirely and can't import
+  // this plugin's own TS modules directly). Reads the currently active
+  // (type, id) + WHDAY straight off the process's own config - no
+  // request body/params needed, "today" is always the server's own
+  // current date.
+  // `profileType`/`profileId`/`whDay` query params (Test/Stop epic,
+  // AGENTS_TO_DO.md 2026-09-21) - OPTIONAL override of whichever
+  // (type, id) the process's own config says is currently active,
+  // falling back to that when absent (unchanged behavior for the
+  // Control tab's own live diagram, the only caller before this).
+  // process.ts's own accelerated Test playback uses this to fetch an
+  // ARBITRARY profile's per-minute table (e.g. a Day Curve/Day Profile
+  // row a user is previewing) WITHOUT touching the process's persisted
+  // `activeProfileType`/`activeProfileId` - `computeDmctw` itself was
+  // already parameterized on these, only this route hardcoded reading
+  // them from config.
+  app.get<{
+    Querystring: {
+      processId?: string;
+      profileType?: ProfileType;
+      profileId?: string;
+      whDay?: string;
+      spectrumOverrideId?: string;
     };
+  }>(
+    "/dmctw",
+    async (request, reply) => {
+    if (request.query.processId === undefined) {
+      return reply.code(400).send({ error: "processId is required" });
+    }
+    const { status, ...result } = await dmctwFor(Number(request.query.processId), request.query);
+    return status === 200 ? result : reply.code(status).send(result);
+  });
+
+  // The AI Assistant's view of today's light (nexus-edge ai/tools.ts, a
+  // DNP's own read tool): the plan the light actually runs - hour by hour,
+  // its peak, its energy, the Day Profile's periods with their spectrum
+  // templates - not the raw per-minute table.
+  registerAiTool?.({
+    name: "light.plan",
+    description:
+      "Today's plan of an aquarium light (an aquarium-light-control process): the active profile, Total/Day (Wh), the peak (time, W), the power hour by hour (total / plant W) and the day's periods with their spectrum templates; flags - over budget, conflicting template.",
+    input: {
+      type: "object",
+      properties: { processId: { type: "integer", description: "the light's process; default - the instance's own" } },
+      additionalProperties: false,
+    },
+    async run(input, ctx) {
+      const processId = typeof input.processId === "number" ? input.processId : ctx.instance.processId;
+      if (processId === null) throw new Error("processId is required - an aquarium-light-control process");
+      const { status, ...plan } = await dmctwFor(processId);
+      if (status !== 200) throw new Error((plan as { error: string }).error);
+      const p = plan as Exclude<Awaited<ReturnType<typeof dmctwFor>>, { error: string }>;
+      const name = (
+        await pool.query<{ name: string }>(`SELECT name FROM ${TABLE_BY_TYPE[p.activeProfileType]} WHERE id = $1`, [p.activeProfileId])
+      ).rows[0]?.name;
+      const sum = (ws: number[]) => ws.reduce((a, b) => a + b, 0);
+      const totals = p.rows.map((r) => sum(r.channelWatts));
+      const hhmm = (m: number) => `${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`;
+      const peakMinute = totals.indexOf(Math.max(...totals));
+      const hourly = Array.from({ length: 24 }, (_, h) => {
+        const slice = totals.slice(h * 60, h * 60 + 60);
+        return { hour: hhmm(h * 60), avgW: Math.round((sum(slice) / 60) * 10) / 10 };
+      });
+      // a Day Profile's periods with their spectrum templates (other types - the bare periods)
+      let periods: { from: string; to: string; spectrum?: string | null }[] = p.periods.map((x) => ({ from: hhmm(x.start), to: hhmm(x.end) }));
+      if (p.activeProfileType === "dailyProfile") {
+        const r = await pool.query<{ periods: { start: number; end: number; lightProfileId: number | null }[] }>(
+          "SELECT periods FROM light_programs WHERE id = $1",
+          [p.activeProfileId],
+        );
+        const names = new Map(
+          (await pool.query<{ id: number; name: string }>("SELECT id, name FROM light_templates")).rows.map((t) => [t.id, t.name]),
+        );
+        periods = (r.rows[0]?.periods ?? []).map((x) => ({
+          from: hhmm(x.start),
+          to: hhmm(x.end),
+          spectrum: x.lightProfileId != null ? (names.get(x.lightProfileId) ?? null) : null,
+        }));
+      }
+      return {
+        processId,
+        profile: { type: p.activeProfileType, id: p.activeProfileId, name: name ?? null },
+        totalDayWh: p.whDay,
+        maxTotalDayWh: p.activeMaxTotalWh,
+        peak: { at: hhmm(peakMinute), watts: Math.round(totals[peakMinute] * 10) / 10 },
+        energyTodayWh: Math.round(sum(totals) / 60),
+        periods,
+        hourly,
+        overBudget: p.overBudget,
+        conflictingTemplate: p.activeHasConflict,
+      };
+    },
   });
 
   // Test/Stop playback (AGENTS_TO_DO.md 2026-09-21) - process.ts (the
