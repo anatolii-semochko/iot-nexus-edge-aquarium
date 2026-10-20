@@ -1,5 +1,0 @@
-{
-  "id": "process-weather-control",
-  "name": "Weather Control",
-  "description": "Software-side half of the outdoor weather station - reads the raw light Device every tick and classifies it against configurable zone boundaries into one of the light-level enum values."
-}

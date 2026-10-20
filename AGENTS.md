@@ -183,11 +183,13 @@ EdgeX/hardware backend at all); this project owns the real instance:
   and the permanent `weather-control` process, seeded with a default
   even 6-way split of zone boundaries (retune once real day/night raw
   readings exist).
-- `plugins/weather-control/process.ts` - the process runner (classifies
-  the raw light reading against `config.zones` into the `light-level`
-  Device via the new `PUT /devices/:id/reading`, touches node
-  heartbeat on change). No Pulse/watchdog concept, unlike Control Node -
-  this board only transmits, never receives.
+- The process kind itself is a public CORE Library package since
+  2026-10-19 (nexus-edge `devices/processes/weather-control/` - runner,
+  panel, zones section, Dashboard "Weather" component); this project
+  depends on it and owns only the instance above. Migration 044 adds the
+  node's wind-speed and rain devices (EdgeX list too) and their ids to the
+  process config; the forecast location (`config.forecast`) is not set
+  here - the demo sets its own.
 - `extra-res/devices/weather-node-devices.yaml` - EdgeX device-list
   entries for the 5 hardware-backed devices (`light-level` has none).
 
@@ -432,10 +434,10 @@ actually needs it). `SHUTDOWN_ENABLE`/`RESTART_ENABLE` both default
 
 **Library entries for this project's own private process kinds**
 (2026-08-30, core's own `AGENTS.md` section 74) - `plugins/processes/
-{aquarium-light-control,aquarium-light-simulation,control-node,
-weather-control}/library.json`, one per private process kind this
-project registers, so the Type-column deep link on the Processes page
-resolves for all four instead of 404ing (they had never had a Library
+{aquarium-light-control,aquarium-light-simulation,control-node}/
+library.json`, one per private process kind this project registers
+(weather-control moved to the CORE Library 2026-10-19), so the
+Type-column deep link on the Processes page resolves instead of 404ing (they had never had a Library
 entry of any kind before this).
 
 **Siesta removal + Plant channel correction** (2026-08-31,
