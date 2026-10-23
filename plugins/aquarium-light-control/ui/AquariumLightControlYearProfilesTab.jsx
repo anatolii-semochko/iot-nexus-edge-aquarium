@@ -166,16 +166,16 @@ const AquariumLightControlYearProfilesTab = ({ process }) => {
   const { isExpanded, toggleOne } = useExpandableRows(expandedIds, setExpandedIds)
 
   const reload = () =>
-    request('/yearly-profiles')
+    request(`/yearly-profiles?processId=${process.id}`)
       .then(setYearProfiles)
       .catch((err) => setError(err.message))
 
   useEffect(() => {
     reload()
-    request('/light-programs').then(setDailyProfiles)
-    request('/weekly-profiles').then(setWeekProfiles)
-    request('/monthly-profiles').then(setMonthProfiles)
-  }, [])
+    request(`/light-programs?processId=${process.id}`).then(setDailyProfiles)
+    request(`/weekly-profiles?processId=${process.id}`).then(setWeekProfiles)
+    request(`/monthly-profiles?processId=${process.id}`).then(setMonthProfiles)
+  }, [process.id])
 
   const listForType = (type) =>
     type === 'dailyProfile' ? dailyProfiles : type === 'weeklyProfile' ? weekProfiles : monthProfiles
@@ -306,7 +306,7 @@ const AquariumLightControlYearProfilesTab = ({ process }) => {
         calcMethod: draft.calcMethod,
       })
       if (id === 'new') {
-        await request('/yearly-profiles', { method: 'POST', body })
+        await request(`/yearly-profiles?processId=${process.id}`, { method: 'POST', body })
         cancelNew()
       } else {
         await request(`/yearly-profiles/${id}`, { method: 'PATCH', body })

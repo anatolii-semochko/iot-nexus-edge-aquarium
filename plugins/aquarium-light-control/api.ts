@@ -24,6 +24,7 @@ import type { CalcMethod } from "./curveShape.ts";
 
 interface LightTemplateRow {
   id: number;
+  process_id: number;
   name: string;
   is_default: boolean;
   base_power_watts: number;
@@ -47,6 +48,7 @@ interface PowerCurvePoint {
 
 interface PowerCurveRow {
   id: number;
+  process_id: number;
   name: string;
   is_default: boolean;
   step_minutes: number;
@@ -85,6 +87,7 @@ interface WeeklyProfilePeriod {
 
 interface WeeklyProfileRow {
   id: number;
+  process_id: number;
   name: string;
   description: string | null;
   periods: WeeklyProfilePeriod[];
@@ -113,11 +116,17 @@ function isValidWeeklyPeriods(periods: WeeklyProfilePeriod[]): boolean {
   return periods.every((p, i) => p.weekday === WEEKDAYS[i] && (p.dailyProfileId === null || typeof p.dailyProfileId === "number"));
 }
 
-async function dailyProfileIdsExist(pool: Pool, periods: WeeklyProfilePeriod[]): Promise<boolean> {
+async function dailyProfileIdsExist(pool: Pool, processId: number, periods: WeeklyProfilePeriod[]): Promise<boolean> {
   const ids = [...new Set(periods.map((p) => p.dailyProfileId).filter((id): id is number => id !== null))];
+  return idsExist(pool, "light_programs", processId, ids);
+}
+
+// The ids a row references - all of its own light's library (migration 045: every light its own).
+async function idsExist(pool: Pool, table: string, processId: number, ids: number[]): Promise<boolean> {
   if (ids.length === 0) return true;
-  const result = await pool.query<{ count: string }>("SELECT count(*) FROM light_programs WHERE id = ANY($1)", [
+  const result = await pool.query<{ count: string }>(`SELECT count(*) FROM ${table} WHERE id = ANY($1) AND process_id = $2`, [
     ids,
+    processId,
   ]);
   return Number(result.rows[0].count) === ids.length;
 }
@@ -141,6 +150,7 @@ interface MonthlyProfilePeriod {
 
 interface MonthlyProfileRow {
   id: number;
+  process_id: number;
   name: string;
   description: string | null;
   periods: MonthlyProfilePeriod[];
@@ -182,26 +192,14 @@ function isValidMonthlyPeriods(periods: MonthlyProfilePeriod[]): boolean {
   return true;
 }
 
-async function monthlyTemplateIdsExist(pool: Pool, periods: MonthlyProfilePeriod[]): Promise<boolean> {
+async function monthlyTemplateIdsExist(pool: Pool, processId: number, periods: MonthlyProfilePeriod[]): Promise<boolean> {
   const dailyIds = [
     ...new Set(periods.filter((p) => p.type === "dailyProfile").map((p) => p.templateId).filter((id): id is number => id !== null)),
   ];
   const weeklyIds = [
     ...new Set(periods.filter((p) => p.type === "weeklyProfile").map((p) => p.templateId).filter((id): id is number => id !== null)),
   ];
-  if (dailyIds.length > 0) {
-    const result = await pool.query<{ count: string }>("SELECT count(*) FROM light_programs WHERE id = ANY($1)", [
-      dailyIds,
-    ]);
-    if (Number(result.rows[0].count) !== dailyIds.length) return false;
-  }
-  if (weeklyIds.length > 0) {
-    const result = await pool.query<{ count: string }>("SELECT count(*) FROM weekly_profiles WHERE id = ANY($1)", [
-      weeklyIds,
-    ]);
-    if (Number(result.rows[0].count) !== weeklyIds.length) return false;
-  }
-  return true;
+  return (await idsExist(pool, "light_programs", processId, dailyIds)) && idsExist(pool, "weekly_profiles", processId, weeklyIds);
 }
 
 // yearlyProfile ("Year Profiles" tab, AGENTS_TO_DO.md 2026-09-12
@@ -223,6 +221,7 @@ interface YearlyProfilePeriod {
 
 interface YearlyProfileRow {
   id: number;
+  process_id: number;
   name: string;
   description: string | null;
   periods: YearlyProfilePeriod[];
@@ -278,7 +277,7 @@ function isValidYearlyPeriods(periods: YearlyProfilePeriod[]): boolean {
   return true;
 }
 
-async function yearlyTemplateIdsExist(pool: Pool, periods: YearlyProfilePeriod[]): Promise<boolean> {
+async function yearlyTemplateIdsExist(pool: Pool, processId: number, periods: YearlyProfilePeriod[]): Promise<boolean> {
   const dailyIds = [
     ...new Set(periods.filter((p) => p.type === "dailyProfile").map((p) => p.templateId).filter((id): id is number => id !== null)),
   ];
@@ -288,29 +287,16 @@ async function yearlyTemplateIdsExist(pool: Pool, periods: YearlyProfilePeriod[]
   const monthlyIds = [
     ...new Set(periods.filter((p) => p.type === "monthlyProfile").map((p) => p.templateId).filter((id): id is number => id !== null)),
   ];
-  if (dailyIds.length > 0) {
-    const result = await pool.query<{ count: string }>("SELECT count(*) FROM light_programs WHERE id = ANY($1)", [
-      dailyIds,
-    ]);
-    if (Number(result.rows[0].count) !== dailyIds.length) return false;
-  }
-  if (weeklyIds.length > 0) {
-    const result = await pool.query<{ count: string }>("SELECT count(*) FROM weekly_profiles WHERE id = ANY($1)", [
-      weeklyIds,
-    ]);
-    if (Number(result.rows[0].count) !== weeklyIds.length) return false;
-  }
-  if (monthlyIds.length > 0) {
-    const result = await pool.query<{ count: string }>("SELECT count(*) FROM monthly_profiles WHERE id = ANY($1)", [
-      monthlyIds,
-    ]);
-    if (Number(result.rows[0].count) !== monthlyIds.length) return false;
-  }
-  return true;
+  return (
+    (await idsExist(pool, "light_programs", processId, dailyIds)) &&
+    (await idsExist(pool, "weekly_profiles", processId, weeklyIds)) &&
+    idsExist(pool, "monthly_profiles", processId, monthlyIds)
+  );
 }
 
 interface LightProgramRow {
   id: number;
+  process_id: number;
   name: string;
   power_curve_id: number | null;
   is_active: boolean;
@@ -367,13 +353,9 @@ function isValidPowerCurveGrid(points: PowerCurvePoint[], stepMinutes: number): 
 // no overlaps). The UI enforces this by construction (every boundary
 // edit moves two neighbors together, migrations/009's own header
 // comment) - this is the server-side backstop.
-async function lightProfileIdsExist(pool: Pool, periods: LightProgramPeriod[]): Promise<boolean> {
+async function lightProfileIdsExist(pool: Pool, processId: number, periods: LightProgramPeriod[]): Promise<boolean> {
   const ids = [...new Set(periods.map((p) => p.lightProfileId).filter((id): id is number => id !== null))];
-  if (ids.length === 0) return true;
-  const result = await pool.query<{ count: string }>("SELECT count(*) FROM light_templates WHERE id = ANY($1)", [
-    ids,
-  ]);
-  return Number(result.rows[0].count) === ids.length;
+  return idsExist(pool, "light_templates", processId, ids);
 }
 
 function isValidPeriods(periods: LightProgramPeriod[]): boolean {
@@ -416,16 +398,46 @@ export default async function (
   const recalc = () =>
     recalcAll(pool).catch((err) => {
       // a fresh database: this plugin's tables come with the migrations - the hook recalculates then
-      if ((err as { code?: string }).code === "42P01") return;
+      // (or before its migration 045 - the library not per light yet: the hook again after it)
+      if (["42P01", "42703"].includes((err as { code?: string }).code ?? "")) return;
       app.log.error({ err }, "aquarium-light-control: MPT recalculation failed");
     });
   void recalc();
   onProjectMigrationsApplied?.(recalc);
 
-  app.get("/light-templates", async () => {
-    const result = await pool.query<LightTemplateRow>(
-      "SELECT * FROM light_templates ORDER BY is_default DESC, name",
+  // Every light its own library (migration 045): a list / a new row - of the light process asked
+  // (`?processId=`); a row's own routes - its process (`process_id`), every guard and reference within it.
+  const lightProcessOf = async (raw: unknown): Promise<{ id: number; channels: number } | null> => {
+    const id = Number(raw);
+    if (!Number.isInteger(id)) return null;
+    const r = await pool.query<{ id: number; config: { mainChannels?: unknown[] } | null }>(
+      "SELECT id, config FROM processes WHERE id = $1 AND kind = 'aquarium-light-control'",
+      [id],
     );
+    return r.rows[0] ? { id: r.rows[0].id, channels: r.rows[0].config?.mainChannels?.length ?? 0 } : null;
+  };
+  const NO_LIGHT = { error: "processId - an aquarium-light-control process - is required" };
+  // "One is added by default, the last one isn't deleted" (Node Aquarium Light.txt): a light without a
+  // library yet (a node added at run time - Library -> Add node) gets its default template (dark, one
+  // share per its channel) and default power curve when its library is first read.
+  const ensureDefaults = async (light: { id: number; channels: number }) => {
+    await pool.query(
+      `INSERT INTO light_templates (process_id, name, is_default, base_power_watts, channel_spectrum)
+       SELECT $1, 'Default', true, 0, $2::jsonb WHERE NOT EXISTS (SELECT 1 FROM light_templates WHERE process_id = $1)`,
+      [light.id, JSON.stringify(Array.from({ length: light.channels }, () => 0))],
+    );
+    await pool.query(
+      `INSERT INTO power_curves (process_id, name, is_default, step_minutes, points)
+       SELECT $1, 'Default', true, 30, $2::jsonb WHERE NOT EXISTS (SELECT 1 FROM power_curves WHERE process_id = $1)`,
+      [light.id, JSON.stringify(defaultPowerCurvePoints(30))],
+    );
+  };
+
+  app.get<{ Querystring: { processId?: string } }>("/light-templates", async (request, reply) => {
+    const light = await lightProcessOf(request.query.processId);
+    if (!light) return reply.code(400).send(NO_LIGHT);
+    await ensureDefaults(light);
+    const result = await pool.query<LightTemplateRow>("SELECT * FROM light_templates WHERE process_id = $1 ORDER BY is_default DESC, name", [light.id]);
     return result.rows;
   });
 
@@ -437,20 +449,25 @@ export default async function (
       icon?: string | null;
       description?: string | null;
     };
+    Querystring: { processId?: string };
   }>("/light-templates", async (request, reply) => {
+    const light = await lightProcessOf(request.query.processId);
+    if (!light) return reply.code(400).send(NO_LIGHT);
       const name = request.body.name?.trim();
       if (!name) return reply.code(400).send({ error: "name is required" });
 
       try {
         const result = await pool.query<LightTemplateRow>(
-          `INSERT INTO light_templates (name, base_power_watts, channel_spectrum, icon, description)
-           VALUES ($1, $2, $3, $4, $5) RETURNING *`,
+          `INSERT INTO light_templates (name, base_power_watts, channel_spectrum, icon, description, process_id)
+           VALUES ($1, $2, $3, $4, $5, $6) RETURNING *`,
           [
             name,
             request.body.basePowerWatts ?? 0,
-            JSON.stringify(request.body.channelSpectrum ?? [0, 0, 0, 0, 0, 0, 0, 0]),
+            // one share per channel of its light
+            JSON.stringify(request.body.channelSpectrum ?? Array.from({ length: light.channels }, () => 0)),
             request.body.icon?.trim() || null,
             request.body.description?.trim() || null,
+            light.id,
           ],
         );
         return reply.code(201).send(await recalcAndReturn(pool, "lightProfile", "light_templates", result.rows[0].id));
@@ -507,12 +524,12 @@ export default async function (
   // index (migration) only guards "at most one true at a time", not
   // "at least one" mid-transaction.
   app.post<{ Params: { id: string } }>("/light-templates/:id/set-default", async (request, reply) => {
-    const target = await pool.query<LightTemplateRow>("SELECT id FROM light_templates WHERE id = $1", [
+    const target = await pool.query<LightTemplateRow>("SELECT id, process_id FROM light_templates WHERE id = $1", [
       request.params.id,
     ]);
     if (!target.rows[0]) return reply.code(404).send({ error: "template not found" });
 
-    await pool.query("UPDATE light_templates SET is_default = false WHERE is_default = true");
+    await pool.query("UPDATE light_templates SET is_default = false WHERE is_default = true AND process_id = $1", [target.rows[0].process_id]);
     const result = await pool.query<LightTemplateRow>(
       "UPDATE light_templates SET is_default = true, updated_at = now() WHERE id = $1 RETURNING *",
       [request.params.id],
@@ -536,7 +553,9 @@ export default async function (
       return reply.code(409).send({ error: "cannot delete the default template - set a different default first" });
     }
 
-    const count = await pool.query<{ count: string }>("SELECT count(*) FROM light_templates");
+    const count = await pool.query<{ count: string }>("SELECT count(*) FROM light_templates WHERE process_id = $1", [
+      existing.rows[0].process_id,
+    ]);
     if (Number(count.rows[0].count) <= 1) {
       return reply.code(409).send({ error: "cannot delete the last remaining template" });
     }
@@ -569,8 +588,11 @@ export default async function (
   // at the Program level - a direct, later user instruction extended
   // the same concept from light_templates here too. Same CRUD shape as
   // light_templates above, including set-default.
-  app.get("/power-curves", async () => {
-    const result = await pool.query<PowerCurveRow>("SELECT * FROM power_curves ORDER BY is_default DESC, name");
+  app.get<{ Querystring: { processId?: string } }>("/power-curves", async (request, reply) => {
+    const light = await lightProcessOf(request.query.processId);
+    if (!light) return reply.code(400).send(NO_LIGHT);
+    await ensureDefaults(light);
+    const result = await pool.query<PowerCurveRow>("SELECT * FROM power_curves WHERE process_id = $1 ORDER BY is_default DESC, name", [light.id]);
     return result.rows;
   });
 
@@ -582,7 +604,10 @@ export default async function (
       description?: string | null;
       calcMethod?: CalcMethod;
     };
+    Querystring: { processId?: string };
   }>("/power-curves", async (request, reply) => {
+    const light = await lightProcessOf(request.query.processId);
+    if (!light) return reply.code(400).send(NO_LIGHT);
     const name = request.body.name?.trim();
     if (!name) return reply.code(400).send({ error: "name is required" });
 
@@ -598,9 +623,9 @@ export default async function (
 
     try {
       const result = await pool.query<PowerCurveRow>(
-        `INSERT INTO power_curves (name, step_minutes, points, description, calc_method)
-         VALUES ($1, $2, $3, $4, $5) RETURNING *`,
-        [name, stepMinutes, JSON.stringify(points), request.body.description?.trim() || null, calcMethod],
+        `INSERT INTO power_curves (name, step_minutes, points, description, calc_method, process_id)
+         VALUES ($1, $2, $3, $4, $5, $6) RETURNING *`,
+        [name, stepMinutes, JSON.stringify(points), request.body.description?.trim() || null, calcMethod, light.id],
       );
       return reply.code(201).send(await recalcAndReturn(pool, "dailyCurve", "power_curves", result.rows[0].id));
     } catch (err) {
@@ -659,12 +684,12 @@ export default async function (
   // Reassigns which single row is `is_default` - same pattern as
   // light_templates' own set-default above.
   app.post<{ Params: { id: string } }>("/power-curves/:id/set-default", async (request, reply) => {
-    const target = await pool.query<PowerCurveRow>("SELECT id FROM power_curves WHERE id = $1", [
+    const target = await pool.query<PowerCurveRow>("SELECT id, process_id FROM power_curves WHERE id = $1", [
       request.params.id,
     ]);
     if (!target.rows[0]) return reply.code(404).send({ error: "power curve not found" });
 
-    await pool.query("UPDATE power_curves SET is_default = false WHERE is_default = true");
+    await pool.query("UPDATE power_curves SET is_default = false WHERE is_default = true AND process_id = $1", [target.rows[0].process_id]);
     const result = await pool.query<PowerCurveRow>(
       "UPDATE power_curves SET is_default = true, updated_at = now() WHERE id = $1 RETURNING *",
       [request.params.id],
@@ -688,7 +713,9 @@ export default async function (
       return reply.code(409).send({ error: "cannot delete the default power curve - set a different default first" });
     }
 
-    const count = await pool.query<{ count: string }>("SELECT count(*) FROM power_curves");
+    const count = await pool.query<{ count: string }>("SELECT count(*) FROM power_curves WHERE process_id = $1", [
+      existing.rows[0].process_id,
+    ]);
     if (Number(count.rows[0].count) <= 1) {
       return reply.code(409).send({ error: "cannot delete the last remaining power curve" });
     }
@@ -710,8 +737,10 @@ export default async function (
   // migrations/009_create_light_programs.sql's own header comment for
   // the schema reasoning. Same CRUD shape as light_templates, plus
   // set-active (same pattern as light_templates' own set-default).
-  app.get("/light-programs", async () => {
-    const result = await pool.query<LightProgramRow>("SELECT * FROM light_programs ORDER BY is_active DESC, name");
+  app.get<{ Querystring: { processId?: string } }>("/light-programs", async (request, reply) => {
+    const light = await lightProcessOf(request.query.processId);
+    if (!light) return reply.code(400).send(NO_LIGHT);
+    const result = await pool.query<LightProgramRow>("SELECT * FROM light_programs WHERE process_id = $1 ORDER BY is_active DESC, name", [light.id]);
     return result.rows;
   });
 
@@ -723,15 +752,21 @@ export default async function (
       description?: string | null;
       calcMethod?: CalcMethod;
     };
+    Querystring: { processId?: string };
   }>("/light-programs", async (request, reply) => {
+    const light = await lightProcessOf(request.query.processId);
+    if (!light) return reply.code(400).send(NO_LIGHT);
     const name = request.body.name?.trim();
     if (!name) return reply.code(400).send({ error: "name is required" });
 
     const periods = request.body.periods ?? [{ start: 0, end: 1440, lightProfileId: null }];
+    if (request.body.powerCurveId != null && !(await idsExist(pool, "power_curves", light.id, [request.body.powerCurveId]))) {
+      return reply.code(400).send({ error: "the power curve doesn't exist for this light" });
+    }
     if (!isValidPeriods(periods)) {
       return reply.code(400).send({ error: "periods must be contiguous and cover the full day (0 to 1440)" });
     }
-    if (!(await lightProfileIdsExist(pool, periods))) {
+    if (!(await lightProfileIdsExist(pool, light.id, periods))) {
       return reply.code(400).send({ error: "a period references a Light Profile that doesn't exist" });
     }
     const calcMethod = request.body.calcMethod ?? "raw";
@@ -741,14 +776,15 @@ export default async function (
 
     try {
       const result = await pool.query<LightProgramRow>(
-        `INSERT INTO light_programs (name, power_curve_id, periods, description, calc_method)
-         VALUES ($1, $2, $3, $4, $5) RETURNING *`,
+        `INSERT INTO light_programs (name, power_curve_id, periods, description, calc_method, process_id)
+         VALUES ($1, $2, $3, $4, $5, $6) RETURNING *`,
         [
           name,
           request.body.powerCurveId ?? null,
           JSON.stringify(periods),
           request.body.description?.trim() || null,
           calcMethod,
+          light.id,
         ],
       );
       return reply.code(201).send(await recalcAndReturn(pool, "dailyProfile", "light_programs", result.rows[0].id));
@@ -778,6 +814,9 @@ export default async function (
     const name = request.body.name?.trim() ?? existing.rows[0].name;
     const powerCurveId = request.body.powerCurveId !== undefined ? request.body.powerCurveId : existing.rows[0].power_curve_id;
     const periods = request.body.periods ?? existing.rows[0].periods;
+    if (powerCurveId != null && !(await idsExist(pool, "power_curves", existing.rows[0].process_id, [powerCurveId]))) {
+      return reply.code(400).send({ error: "the power curve doesn't exist for this light" });
+    }
     const calcMethod = request.body.calcMethod ?? existing.rows[0].calc_method;
     if (!isValidCalcMethod(calcMethod)) {
       return reply.code(400).send({ error: "calcMethod must be 'smooth' or 'raw'" });
@@ -789,7 +828,7 @@ export default async function (
     if (!isValidPeriods(periods)) {
       return reply.code(400).send({ error: "periods must be contiguous and cover the full day (0 to 1440)" });
     }
-    if (!(await lightProfileIdsExist(pool, periods))) {
+    if (!(await lightProfileIdsExist(pool, existing.rows[0].process_id, periods))) {
       return reply.code(400).send({ error: "a period references a Light Profile that doesn't exist" });
     }
 
@@ -809,12 +848,12 @@ export default async function (
   });
 
   app.post<{ Params: { id: string } }>("/light-programs/:id/set-active", async (request, reply) => {
-    const target = await pool.query<LightProgramRow>("SELECT id FROM light_programs WHERE id = $1", [
+    const target = await pool.query<LightProgramRow>("SELECT id, process_id FROM light_programs WHERE id = $1", [
       request.params.id,
     ]);
     if (!target.rows[0]) return reply.code(404).send({ error: "program not found" });
 
-    await pool.query("UPDATE light_programs SET is_active = false WHERE is_active = true");
+    await pool.query("UPDATE light_programs SET is_active = false WHERE is_active = true AND process_id = $1", [target.rows[0].process_id]);
     const result = await pool.query<LightProgramRow>(
       "UPDATE light_programs SET is_active = true, updated_at = now() WHERE id = $1 RETURNING *",
       [request.params.id],
@@ -835,7 +874,9 @@ export default async function (
       return reply.code(409).send({ error: "cannot delete the active program - set a different one active first" });
     }
 
-    const count = await pool.query<{ count: string }>("SELECT count(*) FROM light_programs");
+    const count = await pool.query<{ count: string }>("SELECT count(*) FROM light_programs WHERE process_id = $1", [
+      existing.rows[0].process_id,
+    ]);
     if (Number(count.rows[0].count) <= 1) {
       return reply.code(409).send({ error: "cannot delete the last remaining program" });
     }
@@ -852,14 +893,19 @@ export default async function (
   // the process's own config once the Control tab's own type/template
   // selector exists (2026-09-12 spec, not built yet), not a per-table
   // boolean flag.
-  app.get("/weekly-profiles", async () => {
-    const result = await pool.query<WeeklyProfileRow>("SELECT * FROM weekly_profiles ORDER BY name");
+  app.get<{ Querystring: { processId?: string } }>("/weekly-profiles", async (request, reply) => {
+    const light = await lightProcessOf(request.query.processId);
+    if (!light) return reply.code(400).send(NO_LIGHT);
+    const result = await pool.query<WeeklyProfileRow>("SELECT * FROM weekly_profiles WHERE process_id = $1 ORDER BY name", [light.id]);
     return result.rows;
   });
 
   app.post<{
     Body: { name: string; description?: string | null; periods?: WeeklyProfilePeriod[]; calcMethod?: CalcMethod };
+    Querystring: { processId?: string };
   }>("/weekly-profiles", async (request, reply) => {
+    const light = await lightProcessOf(request.query.processId);
+    if (!light) return reply.code(400).send(NO_LIGHT);
     const name = request.body.name?.trim();
     if (!name) return reply.code(400).send({ error: "name is required" });
 
@@ -867,7 +913,7 @@ export default async function (
     if (!isValidWeeklyPeriods(periods)) {
       return reply.code(400).send({ error: "periods must have exactly 7 entries, one per weekday in order" });
     }
-    if (!(await dailyProfileIdsExist(pool, periods))) {
+    if (!(await dailyProfileIdsExist(pool, light.id, periods))) {
       return reply.code(400).send({ error: "a day references a Day Profile that doesn't exist" });
     }
     const calcMethod = request.body.calcMethod ?? "raw";
@@ -877,8 +923,8 @@ export default async function (
 
     try {
       const result = await pool.query<WeeklyProfileRow>(
-        `INSERT INTO weekly_profiles (name, description, periods, calc_method) VALUES ($1, $2, $3, $4) RETURNING *`,
-        [name, request.body.description?.trim() || null, JSON.stringify(periods), calcMethod],
+        `INSERT INTO weekly_profiles (name, description, periods, calc_method, process_id) VALUES ($1, $2, $3, $4, $5) RETURNING *`,
+        [name, request.body.description?.trim() || null, JSON.stringify(periods), calcMethod, light.id],
       );
       return reply.code(201).send(await recalcAndReturn(pool, "weeklyProfile", "weekly_profiles", result.rows[0].id));
     } catch (err) {
@@ -907,7 +953,7 @@ export default async function (
     if (!isValidWeeklyPeriods(periods)) {
       return reply.code(400).send({ error: "periods must have exactly 7 entries, one per weekday in order" });
     }
-    if (!(await dailyProfileIdsExist(pool, periods))) {
+    if (!(await dailyProfileIdsExist(pool, existing.rows[0].process_id, periods))) {
       return reply.code(400).send({ error: "a day references a Day Profile that doesn't exist" });
     }
     const calcMethod = request.body.calcMethod ?? existing.rows[0].calc_method;
@@ -941,7 +987,9 @@ export default async function (
     ]);
     if (!existing.rows[0]) return reply.code(404).send({ error: "week profile not found" });
 
-    const count = await pool.query<{ count: string }>("SELECT count(*) FROM weekly_profiles");
+    const count = await pool.query<{ count: string }>("SELECT count(*) FROM weekly_profiles WHERE process_id = $1", [
+      existing.rows[0].process_id,
+    ]);
     if (Number(count.rows[0].count) <= 1) {
       return reply.code(409).send({ error: "cannot delete the last remaining week profile" });
     }
@@ -969,14 +1017,19 @@ export default async function (
   // monthlyProfile - see migrations/015_create_monthly_profiles.sql's
   // own header comment for the schema reasoning. Same "no is_default/
   // is_active" reasoning as weekly_profiles above.
-  app.get("/monthly-profiles", async () => {
-    const result = await pool.query<MonthlyProfileRow>("SELECT * FROM monthly_profiles ORDER BY name");
+  app.get<{ Querystring: { processId?: string } }>("/monthly-profiles", async (request, reply) => {
+    const light = await lightProcessOf(request.query.processId);
+    if (!light) return reply.code(400).send(NO_LIGHT);
+    const result = await pool.query<MonthlyProfileRow>("SELECT * FROM monthly_profiles WHERE process_id = $1 ORDER BY name", [light.id]);
     return result.rows;
   });
 
   app.post<{
     Body: { name: string; description?: string | null; periods?: MonthlyProfilePeriod[]; calcMethod?: CalcMethod };
+    Querystring: { processId?: string };
   }>("/monthly-profiles", async (request, reply) => {
+    const light = await lightProcessOf(request.query.processId);
+    if (!light) return reply.code(400).send(NO_LIGHT);
     const name = request.body.name?.trim();
     if (!name) return reply.code(400).send({ error: "name is required" });
 
@@ -986,7 +1039,7 @@ export default async function (
         .code(400)
         .send({ error: "periods must start at day 1, stay within 1-31, and have strictly increasing days" });
     }
-    if (!(await monthlyTemplateIdsExist(pool, periods))) {
+    if (!(await monthlyTemplateIdsExist(pool, light.id, periods))) {
       return reply.code(400).send({ error: "a period references a Day/Week Profile that doesn't exist" });
     }
     const calcMethod = request.body.calcMethod ?? "raw";
@@ -996,8 +1049,8 @@ export default async function (
 
     try {
       const result = await pool.query<MonthlyProfileRow>(
-        `INSERT INTO monthly_profiles (name, description, periods, calc_method) VALUES ($1, $2, $3, $4) RETURNING *`,
-        [name, request.body.description?.trim() || null, JSON.stringify(periods), calcMethod],
+        `INSERT INTO monthly_profiles (name, description, periods, calc_method, process_id) VALUES ($1, $2, $3, $4, $5) RETURNING *`,
+        [name, request.body.description?.trim() || null, JSON.stringify(periods), calcMethod, light.id],
       );
       return reply.code(201).send(await recalcAndReturn(pool, "monthlyProfile", "monthly_profiles", result.rows[0].id));
     } catch (err) {
@@ -1028,7 +1081,7 @@ export default async function (
         .code(400)
         .send({ error: "periods must start at day 1, stay within 1-31, and have strictly increasing days" });
     }
-    if (!(await monthlyTemplateIdsExist(pool, periods))) {
+    if (!(await monthlyTemplateIdsExist(pool, existing.rows[0].process_id, periods))) {
       return reply.code(400).send({ error: "a period references a Day/Week Profile that doesn't exist" });
     }
     const calcMethod = request.body.calcMethod ?? existing.rows[0].calc_method;
@@ -1057,7 +1110,9 @@ export default async function (
     ]);
     if (!existing.rows[0]) return reply.code(404).send({ error: "month profile not found" });
 
-    const count = await pool.query<{ count: string }>("SELECT count(*) FROM monthly_profiles");
+    const count = await pool.query<{ count: string }>("SELECT count(*) FROM monthly_profiles WHERE process_id = $1", [
+      existing.rows[0].process_id,
+    ]);
     if (Number(count.rows[0].count) <= 1) {
       return reply.code(409).send({ error: "cannot delete the last remaining month profile" });
     }
@@ -1082,14 +1137,19 @@ export default async function (
   // level" DELETE guard - this is the top of the hierarchy
   // (quarterlyProfile was dropped, 2026-09-12 decision), nothing
   // references a yearlyProfile from above.
-  app.get("/yearly-profiles", async () => {
-    const result = await pool.query<YearlyProfileRow>("SELECT * FROM yearly_profiles ORDER BY name");
+  app.get<{ Querystring: { processId?: string } }>("/yearly-profiles", async (request, reply) => {
+    const light = await lightProcessOf(request.query.processId);
+    if (!light) return reply.code(400).send(NO_LIGHT);
+    const result = await pool.query<YearlyProfileRow>("SELECT * FROM yearly_profiles WHERE process_id = $1 ORDER BY name", [light.id]);
     return result.rows;
   });
 
   app.post<{
     Body: { name: string; description?: string | null; periods?: YearlyProfilePeriod[]; calcMethod?: CalcMethod };
+    Querystring: { processId?: string };
   }>("/yearly-profiles", async (request, reply) => {
+    const light = await lightProcessOf(request.query.processId);
+    if (!light) return reply.code(400).send(NO_LIGHT);
     const name = request.body.name?.trim();
     if (!name) return reply.code(400).send({ error: "name is required" });
 
@@ -1099,7 +1159,7 @@ export default async function (
         .code(400)
         .send({ error: "periods must start at 01/01, use valid mm/dd values, and be in strictly increasing calendar order" });
     }
-    if (!(await yearlyTemplateIdsExist(pool, periods))) {
+    if (!(await yearlyTemplateIdsExist(pool, light.id, periods))) {
       return reply.code(400).send({ error: "a period references a Day/Week/Month Profile that doesn't exist" });
     }
     const calcMethod = request.body.calcMethod ?? "raw";
@@ -1109,8 +1169,8 @@ export default async function (
 
     try {
       const result = await pool.query<YearlyProfileRow>(
-        `INSERT INTO yearly_profiles (name, description, periods, calc_method) VALUES ($1, $2, $3, $4) RETURNING *`,
-        [name, request.body.description?.trim() || null, JSON.stringify(periods), calcMethod],
+        `INSERT INTO yearly_profiles (name, description, periods, calc_method, process_id) VALUES ($1, $2, $3, $4, $5) RETURNING *`,
+        [name, request.body.description?.trim() || null, JSON.stringify(periods), calcMethod, light.id],
       );
       return reply.code(201).send(await recalcAndReturn(pool, "yearlyProfile", "yearly_profiles", result.rows[0].id));
     } catch (err) {
@@ -1141,7 +1201,7 @@ export default async function (
         .code(400)
         .send({ error: "periods must start at 01/01, use valid mm/dd values, and be in strictly increasing calendar order" });
     }
-    if (!(await yearlyTemplateIdsExist(pool, periods))) {
+    if (!(await yearlyTemplateIdsExist(pool, existing.rows[0].process_id, periods))) {
       return reply.code(400).send({ error: "a period references a Day/Week/Month Profile that doesn't exist" });
     }
     const calcMethod = request.body.calcMethod ?? existing.rows[0].calc_method;
@@ -1170,7 +1230,9 @@ export default async function (
     ]);
     if (!existing.rows[0]) return reply.code(404).send({ error: "year profile not found" });
 
-    const count = await pool.query<{ count: string }>("SELECT count(*) FROM yearly_profiles");
+    const count = await pool.query<{ count: string }>("SELECT count(*) FROM yearly_profiles WHERE process_id = $1", [
+      existing.rows[0].process_id,
+    ]);
     if (Number(count.rows[0].count) <= 1) {
       return reply.code(409).send({ error: "cannot delete the last remaining year profile" });
     }
@@ -1229,8 +1291,8 @@ export default async function (
       const table = TABLE_BY_TYPE[activeProfileType];
       const hasConflictColumn = CONFLICT_CAPABLE.has(activeProfileType);
       const r = await pool.query<{ calc_method: CalcMethod; max_total_wh: number | null; has_conflict?: boolean }>(
-        `SELECT calc_method, max_total_wh${hasConflictColumn ? ", has_conflict" : ""} FROM ${table} WHERE id = $1`,
-        [activeProfileId],
+        `SELECT calc_method, max_total_wh${hasConflictColumn ? ", has_conflict" : ""} FROM ${table} WHERE id = $1 AND process_id = $2`,
+        [activeProfileId, processId],
       );
       if (r.rows[0]) {
         calcMethod = r.rows[0].calc_method;
@@ -1239,8 +1301,8 @@ export default async function (
       }
     } else {
       const r = await pool.query<{ max_total_wh: number | null }>(
-        "SELECT max_total_wh FROM light_templates WHERE id = $1",
-        [activeProfileId],
+        "SELECT max_total_wh FROM light_templates WHERE id = $1 AND process_id = $2",
+        [activeProfileId, processId],
       );
       activeMaxTotalWh = r.rows[0]?.max_total_wh ?? null;
     }
@@ -1346,7 +1408,9 @@ export default async function (
           [p.activeProfileId],
         );
         const names = new Map(
-          (await pool.query<{ id: number; name: string }>("SELECT id, name FROM light_templates")).rows.map((t) => [t.id, t.name]),
+          (
+            await pool.query<{ id: number; name: string }>("SELECT id, name FROM light_templates WHERE process_id = $1", [processId])
+          ).rows.map((t) => [t.id, t.name]),
         );
         periods = (r.rows[0]?.periods ?? []).map((x) => ({
           from: hhmm(x.start),

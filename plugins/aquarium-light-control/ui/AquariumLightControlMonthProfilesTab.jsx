@@ -127,15 +127,15 @@ const AquariumLightControlMonthProfilesTab = ({ process }) => {
   const { isExpanded, toggleOne } = useExpandableRows(expandedIds, setExpandedIds)
 
   const reload = () =>
-    request('/monthly-profiles')
+    request(`/monthly-profiles?processId=${process.id}`)
       .then(setMonthProfiles)
       .catch((err) => setError(err.message))
 
   useEffect(() => {
     reload()
-    request('/light-programs').then(setDailyProfiles)
-    request('/weekly-profiles').then(setWeekProfiles)
-  }, [])
+    request(`/light-programs?processId=${process.id}`).then(setDailyProfiles)
+    request(`/weekly-profiles?processId=${process.id}`).then(setWeekProfiles)
+  }, [process.id])
 
   const templateName = (type, id) => {
     if (id === null) return null
@@ -260,7 +260,7 @@ const AquariumLightControlMonthProfilesTab = ({ process }) => {
         calcMethod: draft.calcMethod,
       })
       if (id === 'new') {
-        await request('/monthly-profiles', { method: 'POST', body })
+        await request(`/monthly-profiles?processId=${process.id}`, { method: 'POST', body })
         cancelNew()
       } else {
         await request(`/monthly-profiles/${id}`, { method: 'PATCH', body })

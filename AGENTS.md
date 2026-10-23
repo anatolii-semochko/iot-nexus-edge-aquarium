@@ -7921,3 +7921,25 @@ the node types' `node.yaml` `devices` (roles) let a person (Library ->
 "Add node") or the assistant (Install) register an aquarium or a module at
 run time, virtual by default - the same roles the seed migrations clone
 (038, 042). The test fleet still comes from the seeds.
+
+## Every light its own library (2026-10-23)
+
+The light templates, power curves, day profiles (`light_programs`) and
+week / month / year profiles were one catalog for every light - a
+template's spectrum is one share per channel, so a light of other channels
+couldn't use it, and MPT was computed against the oldest light only.
+Migration 045: every row has its `process_id` (an aquarium-light-control
+process, deleted with it); names unique, one default template / power curve
+and one active program per process; the existing rows - the oldest light's;
+a row inserted without a process (a seed written before 045) - the oldest
+light's too (a trigger). The API: a list / a new row - `?processId=` (400
+without a light process); a row's own routes (PATCH, DELETE, set-default /
+set-active) - its process: every guard (the last one, the default, in use)
+and every reference (a period's template, a program's curve, a week's /
+month's / year's profiles) within it; a new template - one share per
+channel of its light; a light without a library yet (a node added at run
+time) gets its dark Default template and Default curve on the first read.
+`/dmctw` and `light.plan` - the light's own rows; MPT (`mpt.ts`) - each
+row against its own light's channels. The UI's tabs pass the process. One
+light node - one process - one isolated library: every aquarium an
+isolated system.

@@ -150,14 +150,14 @@ const AquariumLightControlTemplatesTab = ({ process }) => {
   const [powerEditNonce, setPowerEditNonce] = useState({})
 
   const reload = () =>
-    request('/light-templates')
+    request(`/light-templates?processId=${process.id}`)
       .then(setTemplates)
       .catch((err) => setError(err.message))
 
   useEffect(() => {
     reload()
-    request('/light-programs').then(setPrograms)
-  }, [])
+    request(`/light-programs?processId=${process.id}`).then(setPrograms)
+  }, [process.id])
 
   // "Delete-кнопка просто disabled з тултипом (чому)" (AGENTS_TO_DO.md
   // delete-protection Q&A) - the API already 409s on all three of these
@@ -302,7 +302,7 @@ const AquariumLightControlTemplatesTab = ({ process }) => {
     try {
       const body = JSON.stringify(draftToPayload(drafts[id]))
       if (id === 'new') {
-        await request('/light-templates', { method: 'POST', body })
+        await request(`/light-templates?processId=${process.id}`, { method: 'POST', body })
         cancelNew()
       } else {
         await request(`/light-templates/${id}`, { method: 'PATCH', body })

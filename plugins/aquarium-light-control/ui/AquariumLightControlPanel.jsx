@@ -197,8 +197,8 @@ const ControlTab = ({ process, controls = 'all' }) => {
 
   const [profiles, setProfiles] = useState(null)
   useEffect(() => {
-    request('/light-templates').then(setProfiles)
-  }, [])
+    request(`/light-templates?processId=${process.id}`).then(setProfiles)
+  }, [process.id])
 
   // --- Seasons/profile-hierarchy Control section (AGENTS_TO_DO.md
   // 2026-09-13, step 6) - all 6 levels' own lists, so the type<select>'s
@@ -221,12 +221,12 @@ const ControlTab = ({ process, controls = 'all' }) => {
   const [monthProfiles, setMonthProfiles] = useState(null)
   const [yearProfiles, setYearProfiles] = useState(null)
   useEffect(() => {
-    request('/power-curves').then(setCurves)
-    request('/light-programs').then(setPrograms)
-    request('/weekly-profiles').then(setWeekProfiles)
-    request('/monthly-profiles').then(setMonthProfiles)
-    request('/yearly-profiles').then(setYearProfiles)
-  }, [])
+    request(`/power-curves?processId=${process.id}`).then(setCurves)
+    request(`/light-programs?processId=${process.id}`).then(setPrograms)
+    request(`/weekly-profiles?processId=${process.id}`).then(setWeekProfiles)
+    request(`/monthly-profiles?processId=${process.id}`).then(setMonthProfiles)
+    request(`/yearly-profiles?processId=${process.id}`).then(setYearProfiles)
+  }, [process.id])
 
   const listForType = (type) =>
     ({
@@ -786,7 +786,7 @@ const AquariumLightControlPanel = ({ process }) => {
     let cancelled = false
     Promise.all(
       TABS.filter((t) => t.conflictRoute).map((t) =>
-        request(t.conflictRoute).then((rows) => [t.key, rows.filter((r) => r.has_conflict).length]),
+        request(`${t.conflictRoute}?processId=${process.id}`).then((rows) => [t.key, rows.filter((r) => r.has_conflict).length]),
       ),
     ).then((entries) => {
       if (!cancelled) setConflictCounts(Object.fromEntries(entries))
@@ -794,7 +794,7 @@ const AquariumLightControlPanel = ({ process }) => {
     return () => {
       cancelled = true
     }
-  }, [activeTab])
+  }, [activeTab, process.id])
 
   return (
     <div className="pt-0 pb-3 px-2">

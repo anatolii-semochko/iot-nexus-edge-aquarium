@@ -130,19 +130,22 @@ const EMPTY_MPT: Mpt = {
 // uses itself (api.ts's own header comment) - a plain SELECT against
 // it, no import of core's own route module needed.
 //
-// The profile catalog (templates, curves, programs, week/month/year
-// profiles) is ONE library shared by every light process of a fleet,
-// but its stored metrics (Wh, max W) depend on a light's own channel
-// limits. Until the catalog is scoped per light model, they are computed
-// against the reference light - the oldest aquarium-light-control
-// process (lowest id), deterministically, never "whichever row Postgres
-// returns first". Live output is NOT affected: /dmctw always uses the
-// requesting process's own channels.
-async function getMainChannels(pool: Pool): Promise<MainChannel[]> {
+// Every light its own library (migration 045 - templates, curves,
+// programs, week/month/year profiles belong to an aquarium-light-control
+// process): a row's stored metrics (Wh, max W) are computed against its
+// own light's channel limits - the process the row belongs to.
+async function getMainChannels(pool: Pool, processId: number): Promise<MainChannel[]> {
   const result = await pool.query<{ config: { mainChannels?: MainChannel[] } }>(
-    "SELECT config FROM processes WHERE kind = 'aquarium-light-control' ORDER BY id LIMIT 1",
+    "SELECT config FROM processes WHERE id = $1",
+    [processId],
   );
   return result.rows[0]?.config?.mainChannels ?? [];
+}
+
+/** The light process a library row belongs to. */
+async function processOfRow(pool: Pool, type: ProfileType, id: number): Promise<number | null> {
+  const r = await pool.query<{ process_id: number }>(`SELECT process_id FROM ${TABLE_BY_TYPE[type]} WHERE id = $1`, [id]);
+  return r.rows[0]?.process_id ?? null;
 }
 
 function periodAtMinute<T extends { start: number; end: number }>(periods: T[], minute: number): T {
@@ -776,7 +779,10 @@ const LEVEL_INDEX: Record<ProfileType, number> = {
 // hierarchy that this same cascade touches has already been written -
 // regardless of how many separate branches led to it.
 export async function recalcAndCascade(pool: Pool, type: ProfileType, id: number): Promise<void> {
-  const mainChannels = await getMainChannels(pool);
+  // a cascade stays within one light's library - its references are its own
+  const processId = await processOfRow(pool, type, id);
+  if (processId === null) return;
+  const mainChannels = await getMainChannels(pool, processId);
 
   const affected = new Map<string, { type: ProfileType; id: number }>();
   const queue: { type: ProfileType; id: number }[] = [{ type, id }];
@@ -804,11 +810,13 @@ export async function recalcAndCascade(pool: Pool, type: ProfileType, id: number
 // energy integrated from the real curve) or to the channel settings
 // would leave every untouched row stale. A few dozen rows - cheap.
 export async function recalcAll(pool: Pool): Promise<void> {
-  const mainChannels = await getMainChannels(pool);
+  const channelsOf = new Map<number, MainChannel[]>();
   const types = (Object.keys(LEVEL_INDEX) as ProfileType[]).sort((a, b) => LEVEL_INDEX[a] - LEVEL_INDEX[b]);
   for (const type of types) {
-    const ids = await pool.query<{ id: number }>(`SELECT id FROM ${TABLE_BY_TYPE[type]} ORDER BY id`);
-    for (const { id } of ids.rows) {
+    const ids = await pool.query<{ id: number; process_id: number }>(`SELECT id, process_id FROM ${TABLE_BY_TYPE[type]} ORDER BY id`);
+    for (const { id, process_id: processId } of ids.rows) {
+      if (!channelsOf.has(processId)) channelsOf.set(processId, await getMainChannels(pool, processId));
+      const mainChannels = channelsOf.get(processId)!;
       const mpt = await computeMpt(pool, mainChannels, type, id);
       if (mpt) await storeMpt(pool, type, id, mpt);
       const conflict = await computeConflict(pool, mainChannels, type, id);

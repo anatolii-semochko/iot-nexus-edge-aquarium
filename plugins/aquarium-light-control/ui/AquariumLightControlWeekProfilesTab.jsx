@@ -114,14 +114,14 @@ const AquariumLightControlWeekProfilesTab = ({ process }) => {
   const { isExpanded, toggleOne } = useExpandableRows(expandedIds, setExpandedIds)
 
   const reload = () =>
-    request('/weekly-profiles')
+    request(`/weekly-profiles?processId=${process.id}`)
       .then(setWeekProfiles)
       .catch((err) => setError(err.message))
 
   useEffect(() => {
     reload()
-    request('/light-programs').then(setDailyProfiles)
-  }, [])
+    request(`/light-programs?processId=${process.id}`).then(setDailyProfiles)
+  }, [process.id])
 
   // "Cannot delete the last remaining" proactive check, same convention
   // as every other profile tab's own `deleteBlockReason` - the API
@@ -187,7 +187,7 @@ const AquariumLightControlWeekProfilesTab = ({ process }) => {
         calcMethod: draft.calcMethod,
       })
       if (id === 'new') {
-        await request('/weekly-profiles', { method: 'POST', body })
+        await request(`/weekly-profiles?processId=${process.id}`, { method: 'POST', body })
         cancelNew()
       } else {
         await request(`/weekly-profiles/${id}`, { method: 'PATCH', body })

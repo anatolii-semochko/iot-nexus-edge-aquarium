@@ -169,15 +169,15 @@ const AquariumLightControlPowerCurvesTab = ({ process }) => {
   const [dragInfo, setDragInfo] = useState(null)
 
   const reload = () =>
-    request('/power-curves')
+    request(`/power-curves?processId=${process.id}`)
       .then(setCurves)
       .catch((err) => setError(err.message))
 
   useEffect(() => {
     reload()
-    request('/light-programs').then(setPrograms)
-    request('/light-templates').then(setTemplates)
-  }, [])
+    request(`/light-programs?processId=${process.id}`).then(setPrograms)
+    request(`/light-templates?processId=${process.id}`).then(setTemplates)
+  }, [process.id])
 
   // "Delete-кнопка просто disabled з тултипом (чому)" (AGENTS_TO_DO.md
   // delete-protection Q&A) - proactive UI half of the guards api.ts
@@ -226,7 +226,7 @@ const AquariumLightControlPowerCurvesTab = ({ process }) => {
     const { zoom, ...body } = drafts[id]
     try {
       if (id === 'new') {
-        await request('/power-curves', { method: 'POST', body: JSON.stringify(body) })
+        await request(`/power-curves?processId=${process.id}`, { method: 'POST', body: JSON.stringify(body) })
         cancelNew()
       } else {
         await request(`/power-curves/${id}`, { method: 'PATCH', body: JSON.stringify(body) })

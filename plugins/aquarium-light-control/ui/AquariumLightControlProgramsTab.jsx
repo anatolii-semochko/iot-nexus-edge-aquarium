@@ -507,15 +507,15 @@ const AquariumLightControlProgramsTab = ({ process }) => {
   const [hoveredPeriod, setHoveredPeriod] = useState(null)
 
   const reload = () =>
-    request('/light-programs')
+    request(`/light-programs?processId=${process.id}`)
       .then(setPrograms)
       .catch((err) => setError(err.message))
 
   useEffect(() => {
     reload()
-    request('/power-curves').then(setCurves)
-    request('/light-templates').then(setProfiles)
-  }, [])
+    request(`/power-curves?processId=${process.id}`).then(setCurves)
+    request(`/light-templates?processId=${process.id}`).then(setProfiles)
+  }, [process.id])
 
   const profilesById = useMemo(() => {
     const map = {}
@@ -562,7 +562,7 @@ const AquariumLightControlProgramsTab = ({ process }) => {
     const body = { ...rest, calcMethod: smooth ? 'smooth' : 'raw' }
     try {
       if (id === 'new') {
-        await request('/light-programs', { method: 'POST', body: JSON.stringify(body) })
+        await request(`/light-programs?processId=${process.id}`, { method: 'POST', body: JSON.stringify(body) })
         cancelNew()
       } else {
         await request(`/light-programs/${id}`, { method: 'PATCH', body: JSON.stringify(body) })
