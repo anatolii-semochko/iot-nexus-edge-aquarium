@@ -13,7 +13,7 @@
       "control-tasks",
       "available-tests",
       "analysis-proposals",
-      { "key": "tank-health", "title": "Tank Health", "description": "The tank's state from its readings, tests and photos" },
+      { "key": "tank-health", "title": "Tank Health", "description": "The tank's state from its readings, tests and photos", "icon": "cilDrop", "start": "How healthy is {name} now, from its readings, tests and photos?" },
       { "key": "plant-growth", "title": "Plant Growth", "description": "How the plants grow and what limits them" },
       "other"
     ],
