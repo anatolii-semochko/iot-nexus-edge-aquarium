@@ -1,6 +1,5 @@
 import React, { useMemo, useRef, useState } from 'react'
-import { CButton, CButtonGroup, CFormCheck, CFormInput, CFormSwitch } from '@coreui/react'
-import { usePersistedState } from 'src/hooks/usePersistedState'
+import { CButton, CButtonGroup, CFormCheck, CFormInput } from '@coreui/react'
 import { useSeriesSource } from '../seriesSource'
 import { PERIODS, gaugeValues, periodDomain, withDeviceValues } from '../gaugeModel'
 
@@ -44,25 +43,28 @@ const ACTIVITIES = [
   { id: 'uv', device: 'uv', activity: 'uv', series: 'uv.on', label: 'UV sterilizer', color: '#06b6d4' },
   ...['1', '2', '3', '4', '5'].map((n) => ({ id: `dosing${n}`, device: `pump${n}`, series: `pump${n}.on`, bottle: `bottle${n}`, activity: 'dosing' })),
 ].map((c) => ({ series: `${c.gauge}.${c.key}`, ...c }))
-// Chart backgrounds: black (default, AGENTS_TO_DO.md 2026-10-10) or the
-// page's own; a channel's `darkColor` replaces a color too dark for black.
-const CHART_THEMES = {
-  black: { bg: '#000', strip: '#161616', grid: '#2a2a2a', text: '#9ca3af', cursor: '#fff', boxBg: '#111', boxText: '#e5e7eb' },
-  page: {
-    bg: 'none',
-    strip: 'var(--cui-tertiary-bg, #f3f4f6)',
-    grid: 'var(--cui-border-color, #ccc)',
-    text: 'var(--cui-secondary-color, #888)',
-    cursor: 'var(--cui-body-color, #333)',
-    boxBg: 'var(--cui-body-bg, #fff)',
-    boxText: 'var(--cui-body-color, #333)',
-  },
+// The charts' style - the energy's and the heating's (the user, 2026-10-30; the black background of
+// 2026-10-10 dropped): a light tinted background - the curves' field and the activities' strips - two
+// light grey lines, the top and the bottom; a channel's `darkColor` replaces a colour too dark for the dark theme (CSS - it
+// follows the theme as it switches).
+const CHART = {
+  line: 'var(--cui-border-color, #ccc)',
+  strip: 'var(--cui-tertiary-bg, #f3f4f6)',
+  cursor: 'var(--cui-body-color, #333)',
+  boxBg: 'var(--cui-body-bg, #fff)',
+  boxText: 'var(--cui-body-color, #333)',
 }
+const DARK_COLORS_CSS = [...SENSORS, ...ACTIVITIES]
+  .filter((c) => c.darkColor)
+  .map((c) => `[data-coreui-theme='dark'] .aq-history { --aq-line-${c.id}: ${c.darkColor} }`)
+  .join('\n')
 const PERIOD_OPTIONS = [...PERIODS.map((p) => ({ id: p.id, label: p.title })), { id: 'custom', label: 'Custom' }]
 
 const GUTTER = 150 // left: y labels / activity names
 const WIDTH = 1000
 const CURVES_H = 240
+// the curves' 100 % line this far under the chart's top edge (its label's room)
+const CURVES_TOP = 10
 const ROW_H = 26
 const AXIS_H = 22
 const DAY = 24 * 3600 * 1000
@@ -127,10 +129,7 @@ const HistoryTab = ({ elements }) => {
     label: ch.label ?? (ch.cartridge && el[ch.gauge] ? `${el[ch.gauge].name} cartridge, left` : null) ?? (ch.bottle && el[ch.bottle === true ? ch.gauge : ch.bottle] ? `Fertilizer ${el[ch.bottle === true ? ch.gauge : ch.bottle].fertilizer}${ch.activity ? ' dosing' : ' level'}` : ch.id),
     color: ch.color ?? el[ch.bottle === true ? ch.gauge : ch.bottle]?.capColor ?? '#64748b',
   })
-  const [prefs, setPrefs] = usePersistedState('aquarium.history', { chartBg: 'black' })
-  const theme = CHART_THEMES[prefs.chartBg] ?? CHART_THEMES.black
-  const dark = theme === CHART_THEMES.black
-  const lineColor = (c) => (dark && c.darkColor) || c.color
+  const lineColor = (c) => (c.darkColor ? `var(--aq-line-${c.id}, ${c.color})` : c.color)
   const sensors = SENSORS.map(named)
   const activities = ACTIVITIES.map(named)
   const [checked, setChecked] = useState(() => new Set([...SENSORS, ...ACTIVITIES].filter((c) => !c.off).map((c) => c.id)))
@@ -179,7 +178,8 @@ const HistoryTab = ({ elements }) => {
   }
 
   return (
-    <div className="d-flex gap-3 flex-wrap flex-lg-nowrap">
+    <div className="d-flex gap-3 flex-wrap flex-lg-nowrap aq-history">
+      <style>{DARK_COLORS_CSS}</style>
       <div style={{ minWidth: '13rem' }}>
         {[
           ['Sensors', sensors],
@@ -195,7 +195,7 @@ const HistoryTab = ({ elements }) => {
                 onChange={() => toggle(c.id)}
                 label={
                   <span className="d-inline-flex align-items-center gap-2">
-                    <span style={{ width: 12, height: 3, background: c.color, display: 'inline-block' }} />
+                    <span style={{ width: 12, height: 3, background: lineColor(c), display: 'inline-block' }} />
                     {c.label}
                   </span>
                 }
@@ -232,12 +232,6 @@ const HistoryTab = ({ elements }) => {
               />
             </>
           )}
-          <CFormSwitch
-            className="ms-auto mb-0"
-            label="Black background"
-            checked={dark}
-            onChange={(e) => setPrefs({ chartBg: e.target.checked ? 'black' : 'page' })}
-          />
         </div>
         <svg
           ref={svgRef}
@@ -246,13 +240,15 @@ const HistoryTab = ({ elements }) => {
           onMouseMove={onMove}
           onMouseLeave={() => setHoverT(null)}
         >
-          <rect x={GUTTER} y={0} width={plotW} height={CURVES_H} fill={theme.bg} />
-          {/* sensor curves, each on its own gauge range (0-100 %) */}
+          {/* the curves' field - lightly tinted, as the activities' strips (the user, 2026-10-30) */}
+          {/* from the 100 % line down to the 0 % one - the curves' own range (their top CURVES_TOP off the edge) */}
+          <rect x={GUTTER} y={CURVES_TOP} width={plotW} height={CURVES_H - CURVES_TOP} fill={CHART.strip} opacity={0.6} />
+          {/* sensor curves, each on its own gauge range (0-100 %); the lines - the top and the bottom only */}
           {[0, 25, 50, 75, 100].map((p) => {
-            const y = CURVES_H - (p / 100) * (CURVES_H - 10)
+            const y = CURVES_H - (p / 100) * (CURVES_H - CURVES_TOP)
             return (
               <g key={p}>
-                <line x1={GUTTER} y1={y} x2={WIDTH} y2={y} stroke={theme.grid} strokeWidth={1} />
+                {(p === 0 || p === 100) && <line x1={GUTTER} y1={y} x2={WIDTH} y2={y} stroke={CHART.line} strokeWidth={1} />}
                 <text x={GUTTER - 8} y={y + 4} textAnchor="end" fontSize={11} fill="var(--cui-secondary-color, #888)">
                   {p} %
                 </text>
@@ -261,7 +257,7 @@ const HistoryTab = ({ elements }) => {
           })}
           {shownSensors.map((c) => {
             const { min, max } = c.data.v.limits
-            const y = (v) => CURVES_H - ((Math.min(max, Math.max(min, v)) - min) / (max - min)) * (CURVES_H - 10)
+            const y = (v) => CURVES_H - ((Math.min(max, Math.max(min, v)) - min) / (max - min)) * (CURVES_H - CURVES_TOP)
             const d = c.data.points.map((p, i) => `${i ? 'L' : 'M'}${x(p.t).toFixed(1)} ${y(p.v).toFixed(1)}`).join(' ')
             return <path key={c.id} d={d} fill="none" stroke={lineColor(c)} strokeWidth={1.8} strokeLinejoin="round" />
           })}
@@ -286,7 +282,7 @@ const HistoryTab = ({ elements }) => {
                 <text x={GUTTER - 8} y={top + h / 2 + 4} textAnchor="end" fontSize={11} fill="var(--cui-body-color, #333)">
                   {c.label}
                 </text>
-                <rect x={GUTTER} y={top} width={plotW} height={h} fill={dark ? theme.bg : theme.strip} />
+                <rect x={GUTTER} y={top} width={plotW} height={h} fill={CHART.strip} opacity={0.6} />
                 <path d={`${d} V${top + h} H${GUTTER} Z`} fill={lineColor(c)} opacity={0.35} />
                 <path d={d} fill="none" stroke={lineColor(c)} strokeWidth={1.4} />
               </g>
@@ -295,7 +291,7 @@ const HistoryTab = ({ elements }) => {
           {/* hover readout */}
           {hoverT != null && (
             <g pointerEvents="none">
-              <line x1={x(hoverT)} y1={0} x2={x(hoverT)} y2={height} stroke={theme.cursor} strokeOpacity={0.35} />
+              <line x1={x(hoverT)} y1={0} x2={x(hoverT)} y2={height} stroke={CHART.cursor} strokeOpacity={0.35} />
               {(() => {
                 const lines = [
                   new Date(hoverT).toLocaleString(),
@@ -308,10 +304,10 @@ const HistoryTab = ({ elements }) => {
                 const bx = x(hoverT) + boxW + 12 > WIDTH ? x(hoverT) - boxW - 8 : x(hoverT) + 8
                 return (
                   <g>
-                    <rect x={bx} y={6} width={boxW} height={lines.length * 16 + 8} rx={4} fill={theme.boxBg} stroke={theme.grid} opacity={0.95} />
+                    <rect x={bx} y={6} width={boxW} height={lines.length * 16 + 8} rx={4} fill={CHART.boxBg} stroke={CHART.line} opacity={0.95} />
                     {lines.map((line, i) =>
                       typeof line === 'string' ? (
-                        <text key={i} x={bx + 8} y={22} fontSize={11} fontWeight={600} fill={theme.boxText}>
+                        <text key={i} x={bx + 8} y={22} fontSize={11} fontWeight={600} fill={CHART.boxText}>
                           {line}
                         </text>
                       ) : (

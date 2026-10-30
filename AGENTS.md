@@ -6587,6 +6587,11 @@ Routes:
 - Gauge graphs and the History tab take their curves from
   `seriesSource.jsx`: the demo shapes, or `LiveSeriesProvider` (the
   history route, cached per key/range).
+- The History tab's charts (2026-10-30, the user - the energy's and the
+  heating's style): the curves' field and the activities' strips lightly
+  tinted, two light grey lines (the top, the bottom); the black background
+  and its switch dropped. A channel's `darkColor` - by CSS in the dark
+  theme (`--aq-line-<id>`).
 - Per-gauge views are kept in the cookie `aquarium.<nodeId>.dashboard.*`
   (the demo's: `aquarium.demo`); the tab and the chosen aquarium in
   `aquarium.dashboard`.
