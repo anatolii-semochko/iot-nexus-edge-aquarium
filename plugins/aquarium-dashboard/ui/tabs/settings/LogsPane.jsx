@@ -14,6 +14,9 @@ import {
 import { api } from 'src/api/client'
 import GroupTitle from '../../GroupTitle'
 import { NumberCell, nonNegative } from './parts'
+import { packageT } from 'src/i18n'
+// the package's words (its own locales/, then the core's)
+const t = packageT('aquarium-dashboard')
 
 // Service -> Settings -> Logs (AGENTS_TO_DO.md 2026-10-16, the time
 // series): how each value the aquarium logs is recorded - the series its
@@ -35,9 +38,9 @@ const MAX_INTERVALS = [15 * MIN, HOUR, 6 * HOUR, DAY]
 const STALE = [MIN, 5 * MIN, 15 * MIN, HOUR, 6 * HOUR, DAY]
 
 const MODES = [
-  { value: 'period', label: 'Every period' },
-  { value: 'change', label: 'On change' },
-  { value: 'off', label: 'Off' },
+  { value: 'period', label: t('Every period') },
+  { value: 'change', label: t('On change') },
+  { value: 'off', label: t('Off') },
 ]
 
 const duration = (s) =>
@@ -45,11 +48,11 @@ const duration = (s) =>
 
 // the groups the values are shown in, by their key
 const GROUPS = [
-  { name: 'Measured values', test: () => true },
-  { name: 'Supplies', test: (k) => /^(bottle|cartridge)\d\.level$|^co2Days\./.test(k) },
-  { name: 'Equipment', test: (k, kind) => kind === 'state' && !k.startsWith('power.') },
-  { name: 'Power', test: (k) => k.startsWith('power.') },
-  { name: 'Counters', test: (k) => k.startsWith('counter.') },
+  { name: t('Measured values'), test: () => true },
+  { name: t('Supplies'), test: (k) => /^(bottle|cartridge)\d\.level$|^co2Days\./.test(k) },
+  { name: t('Equipment'), test: (k, kind) => kind === 'state' && !k.startsWith('power.') },
+  { name: t('Power'), test: (k) => k.startsWith('power.') },
+  { name: t('Counters'), test: (k) => k.startsWith('counter.') },
 ]
 const groupOf = (s) => [...GROUPS].reverse().find((g) => g.test(s.valueKey, s.kind)).name
 
@@ -92,7 +95,7 @@ const SeriesRow = ({ s, onSave }) => {
         </div>
       </CTableDataCell>
       <CTableDataCell>
-        <CFormSelect size="sm" aria-label={`${s.name} - record`} value={s.mode} onChange={(e) => setMode(e.target.value)}>
+        <CFormSelect size="sm" aria-label={t('{{name}} - record', { name: s.name })} value={s.mode} onChange={(e) => setMode(e.target.value)}>
           {MODES.map((m) => (
             <option key={m.value} value={m.value}>
               {m.label}
@@ -102,7 +105,7 @@ const SeriesRow = ({ s, onSave }) => {
       </CTableDataCell>
       <CTableDataCell>
         {periodic ? (
-          <DurationSelect value={s.periodS} options={PERIODS} label={`${s.name} - period`} onChange={(periodS) => onSave(s, { periodS })} />
+          <DurationSelect value={s.periodS} options={PERIODS} label={t('{{name}} - period', { name: s.name })} onChange={(periodS) => onSave(s, { periodS })} />
         ) : (
           <span className="small text-body-tertiary">-</span>
         )}
@@ -113,7 +116,7 @@ const SeriesRow = ({ s, onSave }) => {
             value={s.deadband}
             placeholder="0"
             check={(n) => n === null || nonNegative(n)}
-            label={`${s.name} - deadband${s.unit ? `, ${s.unit}` : ''}`}
+            label={t('{{name}} - deadband{{v1}}', { name: s.name, v1: s.unit ? `, ${s.unit}` : '' })}
             onCommit={(deadband) => onSave(s, { deadband })}
           />
         ) : (
@@ -125,8 +128,8 @@ const SeriesRow = ({ s, onSave }) => {
           <DurationSelect
             value={s.maxIntervalS}
             options={MAX_INTERVALS}
-            none="Default"
-            label={`${s.name} - at least every`}
+            none={t('Default')}
+            label={t('{{name}} - at least every', { name: s.name })}
             onChange={(maxIntervalS) => onSave(s, { maxIntervalS })}
           />
         ) : (
@@ -137,9 +140,9 @@ const SeriesRow = ({ s, onSave }) => {
         <DurationSelect
           value={s.staleS}
           options={STALE}
-          none="Never"
+          none={t('Never')}
           disabled={s.mode === 'off'}
-          label={`${s.name} - expires after`}
+          label={t('{{name}} - expires after', { name: s.name })}
           onChange={(staleS) => onSave(s, { staleS })}
         />
       </CTableDataCell>
@@ -177,7 +180,7 @@ const LogsPane = ({ live }) => {
   return (
     <div className="d-flex flex-column gap-3">
       <div className="form-text mt-0">
-        How each value is recorded for the charts and the statistics; a change holds from the next point on.
+        {t('How each value is recorded for the charts and the statistics; a change holds from the next point on.')}
       </div>
       {error && <CAlert color="danger">{error}</CAlert>}
       {groups.map((g) => (
@@ -187,21 +190,21 @@ const LogsPane = ({ live }) => {
             <CTable small borderless className="align-middle mb-0">
               <CTableHead>
                 <CTableRow>
-                  <CTableHeaderCell className="small">Value</CTableHeaderCell>
+                  <CTableHeaderCell className="small">{t('Value')}</CTableHeaderCell>
                   <CTableHeaderCell className="small" style={{ width: '10rem' }}>
-                    Record
+                    {t('Record')}
                   </CTableHeaderCell>
                   <CTableHeaderCell className="small" style={{ width: '8rem' }}>
-                    Period
+                    {t('Period')}
                   </CTableHeaderCell>
                   <CTableHeaderCell className="small" style={{ width: '8rem' }}>
-                    Deadband
+                    {t('Deadband')}
                   </CTableHeaderCell>
                   <CTableHeaderCell className="small" style={{ width: '9rem' }}>
-                    At least every
+                    {t('At least every')}
                   </CTableHeaderCell>
                   <CTableHeaderCell className="small" style={{ width: '9rem' }}>
-                    Expires after
+                    {t('Expires after')}
                   </CTableHeaderCell>
                 </CTableRow>
               </CTableHead>

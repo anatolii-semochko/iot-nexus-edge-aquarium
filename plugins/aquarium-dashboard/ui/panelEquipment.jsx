@@ -1,5 +1,8 @@
 import React, { useId } from 'react'
 import { zoneAt } from 'src/components/indicators/PrecisionRoundGauge'
+import { packageT } from 'src/i18n'
+// the package's words (its own locales/, then the core's)
+const t = packageT('aquarium-dashboard')
 
 // Equipment drawn in the air compressor's style (AGENTS_TO_DO.md
 // 2026-10-02): flat, partly simplified illustrations after the user's
@@ -89,7 +92,7 @@ export const BioFilter = ({ x, y, state }) => {
   const clipId = useId()
   return (
     <g transform={`translate(${x} ${y})`}>
-      <title>Bio-filter</title>
+      <title>{t('Bio-filter')}</title>
       <defs>
         <clipPath id={clipId}>
           <rect x={SECTION.x} y={SECTION.tops[0]} width={SECTION.w} height={SECTION.tops[2] + SECTION.h - SECTION.tops[0]} />
@@ -154,7 +157,7 @@ export const WaterPump = ({ x, y, state, housingColor }) => {
   const shadeId = useId()
   return (
     <g transform={`translate(${x} ${y})`}>
-      <title>Pump</title>
+      <title>{t('Pump')}</title>
       {/* base */}
       <rect x={58} y={110} width={132} height={9} rx={3} fill={p.dark} />
       {/* outlet pipe with ribs */}
@@ -215,7 +218,7 @@ export const SpiralHeater = ({ x, y, state }) => {
   const coilArc = (cy, front) => `M${left} ${cy} A${COIL.rx} ${COIL.ry} 0 0 ${front ? 0 : 1} ${right} ${cy}`
   return (
     <g transform={`translate(${x} ${y})`}>
-      <title>Heater</title>
+      <title>{t('Heater')}</title>
       <defs>
         {blurFilter(glowId, 9)}
         {blurFilter(ledGlowId, 2.5)}
@@ -309,7 +312,7 @@ export const UvSterilizer = ({ x, y, state, glassLen = 186.4 }) => {
   const lampBendY = glassBottom - sideGap - UV_PARTS.lamp.w / 2 - UV_PARTS.lamp.offset
   return (
     <g transform={`translate(${x} ${y})`}>
-      <title>UV sterilizer</title>
+      <title>{t('UV sterilizer')}</title>
       <defs>
         {blurFilter(glowId, 5)}
         {blurFilter(haloId, 14)}
@@ -603,7 +606,7 @@ export const WaterFilter = ({ x, y, state, cartridges = [], sx = 1, sy = 1 }) =>
   const nameSize = Math.min(15, labelWidth / (longest * 0.62))
   return (
     <g transform={`translate(${x} ${y})`}>
-      <title>Filter</title>
+      <title>{t('Filter')}</title>
       <g transform={`scale(${sx} ${sy})`}>
         <defs>
           {FILTER_CENTERS.map((c, i) => (

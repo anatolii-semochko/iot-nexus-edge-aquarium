@@ -3,6 +3,9 @@ import { CBadge, CSpinner, CTable, CTableBody, CTableDataCell, CTableHead, CTabl
 import { api } from 'src/api/client'
 import { useDeviceLiveState } from 'src/api/useLiveDevice'
 import { channelPairs, rolesOf } from '../../aquarium-light-control/lightDevices.ts'
+import { packageT } from 'src/i18n'
+// the package's words (its own locales/, then the core's)
+const t = packageT('aquarium-light-simulation')
 
 // One channel's own row - target/actual device names (fetched once,
 // GET /devices/:id) with their live values overlaid (useDeviceLiveState,
@@ -47,7 +50,7 @@ const ChannelRow = ({ channel }) => {
             badge's own baseline-anchored box within it. */}
         <div className="d-flex align-items-center">
           {typeof targetValue === 'number' && typeof actualValue === 'number' && (
-            <CBadge color={converged ? 'success' : 'info'}>{converged ? 'converged' : 'ramping'}</CBadge>
+            <CBadge color={converged ? 'success' : 'info'}>{converged ? t('converged') : t('ramping')}</CBadge>
           )}
         </div>
       </CTableDataCell>
@@ -78,19 +81,19 @@ const AquariumLightSimulationPanel = ({ process }) => {
       .catch(() => setChannels([]))
   }, [process.node_id])
   if (channels === null) return <CSpinner size="sm" />
-  if (channels.length === 0) return <div className="small text-body-secondary px-2 pb-3">No light channel devices on this node.</div>
+  if (channels.length === 0) return <div className="small text-body-secondary px-2 pb-3">{t('No light channel devices on this node.')}</div>
 
   return (
     <div className="pt-0 pb-3 px-2">
       <div className="text-body-secondary small mb-2">
-        Ramp rate: {process.config?.rampWattsPerSecond ?? 8} W/s
+        {t('Ramp rate:')} {process.config?.rampWattsPerSecond ?? 8} W/s
       </div>
       <CTable small responsive>
         <CTableHead>
           <CTableRow>
-            <CTableHeaderCell scope="col">Channel</CTableHeaderCell>
-            <CTableHeaderCell scope="col">Target</CTableHeaderCell>
-            <CTableHeaderCell scope="col">Actual (simulated)</CTableHeaderCell>
+            <CTableHeaderCell scope="col">{t('Channel')}</CTableHeaderCell>
+            <CTableHeaderCell scope="col">{t('Target')}</CTableHeaderCell>
+            <CTableHeaderCell scope="col">{t('Actual (simulated)')}</CTableHeaderCell>
             <CTableHeaderCell scope="col"></CTableHeaderCell>
           </CTableRow>
         </CTableHead>

@@ -17,6 +17,9 @@ import LogsTab from './tabs/LogsTab'
 import StatisticTab from './tabs/StatisticTab'
 import ChangesTab from './tabs/ChangesTab'
 import MaintenancePopup from './MaintenancePopup'
+import { packageT } from 'src/i18n'
+// the package's words (its own locales/, then the core's)
+const tr = packageT('aquarium-dashboard')
 
 // The dashboard's popups (AGENTS_TO_DO.md 2026-10-11, AQUARIUM V5), opened
 // from the cabinet: History (parameter charts, logs, statistics, the
@@ -29,28 +32,28 @@ import MaintenancePopup from './MaintenancePopup'
 // of each is remembered (`prefs.<popup>Tab`).
 
 export const HISTORY_TABS = [
-  { key: 'parameters', label: 'Parameters' },
-  { key: 'logs', label: 'Logs' },
-  { key: 'statistic', label: 'Statistic' },
-  { key: 'manualTests', label: 'Manual Tests' },
-  { key: 'calibration', label: 'Calibration' },
-  { key: 'changes', label: 'Changes' },
+  { key: 'parameters', label: tr('Parameters') },
+  { key: 'logs', label: tr('Logs') },
+  { key: 'statistic', label: tr('Statistic') },
+  { key: 'manualTests', label: tr('Manual Tests') },
+  { key: 'calibration', label: tr('Calibration') },
+  { key: 'changes', label: tr('Changes') },
 ]
 // Calibration only when the aquarium has a probe.
 const historyTabs = (live) =>
   live && !(live.control?.metrics?.services?.probes?.length > 0) ? HISTORY_TABS.filter((t) => t.key !== 'calibration') : HISTORY_TABS
 // in the order of use - the rarely used ones last (AGENTS_TO_DO.md 2026-10-13)
 export const SERVICE_TABS = [
-  { key: 'control', label: 'Control' },
-  { key: 'devices', label: 'Devices' },
-  { key: 'mainLight', label: 'Main Light' },
-  { key: 'externalLight', label: 'External Light' },
-  { key: 'dosing', label: 'Dosing' },
-  { key: 'calibration', label: 'Calibration' },
-  { key: 'profile', label: 'Profile' },
-  { key: 'settings', label: 'Settings' },
-  { key: 'system', label: 'System' },
-  { key: 'backup', label: 'Backup' },
+  { key: 'control', label: tr('Control') },
+  { key: 'devices', label: tr('Devices') },
+  { key: 'mainLight', label: tr('Main Light') },
+  { key: 'externalLight', label: tr('External Light') },
+  { key: 'dosing', label: tr('Dosing') },
+  { key: 'calibration', label: tr('Calibration') },
+  { key: 'profile', label: tr('Profile') },
+  { key: 'settings', label: tr('Settings') },
+  { key: 'system', label: tr('System') },
+  { key: 'backup', label: tr('Backup') },
 ]
 // Main Light only with a light attached; Dosing / Calibration only with
 // something to dose / calibrate (2026-10-16 - a bare tank has neither).
@@ -64,7 +67,7 @@ const serviceTabs = (live) =>
       )
     : SERVICE_TABS
 // What needs a real aquarium (records of its own).
-const NoAquarium = () => <CAlert color="info">Available for a real aquarium.</CAlert>
+const NoAquarium = () => <CAlert color="info">{tr('Available for a real aquarium.')}</CAlert>
 
 // The Service popup's tabs that need a real aquarium, by key.
 const LIVE_TABS = {
@@ -116,7 +119,7 @@ const DashboardPopups = ({
     <DashboardModal
       visible={popup === 'history'}
       onClose={onClose}
-      title={`${name} - History`}
+      title={tr('{{name}} - History', { name })}
       tabs={historyTabs(live)}
       tab={prefs.historyTab}
       onTabChange={(historyTab) => setPrefs({ historyTab })}
@@ -135,7 +138,7 @@ const DashboardPopups = ({
     <DashboardModal
       visible={popup === 'service'}
       onClose={onClose}
-      title={`${name} - Service`}
+      title={tr('{{name}} - Service', { name })}
       narrow
       tabs={serviceTabs(live)}
       tab={prefs.serviceTab}
@@ -143,7 +146,7 @@ const DashboardPopups = ({
     >
       {(tab) => serviceTab(tab, { live, settingsElements, onValueChange, setPrefs })}
     </DashboardModal>
-    <DashboardModal visible={popup === 'photos'} onClose={onClose} title={`${name} - Photos`} narrow>
+    <DashboardModal visible={popup === 'photos'} onClose={onClose} title={tr('{{name}} - Photos', { name })} narrow>
       {live ? <PhotoGallery aquariumNodeId={live.aquarium.id} onChanged={onPhotosChanged} /> : <NoAquarium />}
     </DashboardModal>
   </>

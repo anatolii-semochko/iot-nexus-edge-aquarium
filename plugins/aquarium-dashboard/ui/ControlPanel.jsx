@@ -4,6 +4,9 @@ import { CABINET } from './panelTheme'
 import { useSeriesSource } from './seriesSource'
 import { useDashboardSource } from './dashboardSource'
 import { ServiceIcon, HistoryIcon, ICON_TOGGLE_CSS, IconToggle, LightIcon } from './controlIcons'
+import { packageT } from 'src/i18n'
+// the package's words (its own locales/, then the core's)
+const t = packageT('aquarium-dashboard')
 
 // The control panel in the cabinet, right of the photo (AGENTS_TO_DO.md
 // 2026-10-11, AQUARIUM V5.png; the service block / tab before). On top
@@ -23,7 +26,7 @@ import { ServiceIcon, HistoryIcon, ICON_TOGGLE_CSS, IconToggle, LightIcon } from
 // The label's color: an error zone red; a warning zone, due now or within a week yellow.
 const urgency = (item) =>
   item.zone === 'error' ? 'danger' : item.zone === 'warning' || (item.days != null && item.days <= 7) ? 'warning' : 'success'
-const dueLabel = (days) => (days == null ? '-' : days < 1 ? (days <= 0 ? 'Now' : 'today') : `${Math.round(days)} d`)
+const dueLabel = (days) => (days == null ? '-' : days < 1 ? (days <= 0 ? t('Now') : 'today') : `${Math.round(days)} d`)
 
 // Title row height and its contents as shares of the cabinet's width
 // (AQUARIUM V5.png: 43 px row, 34 px icons, 17 px name of 931 px), kept
@@ -57,8 +60,8 @@ const Nameplate = ({ name, aquariums, currentId, onSelect }) => {
     <label className="d-inline-flex align-items-center" style={{ minWidth: 0, cursor: 'pointer', marginBottom: 0 }}>
       <select
         className="text-truncate"
-        title="Choose the aquarium to show"
-        aria-label="Aquarium"
+        title={t('Choose the aquarium to show')}
+        aria-label={t('Aquarium')}
         value={currentId}
         onChange={(e) => onSelect(Number(e.target.value))}
         style={{ ...style, appearance: 'none', border: 'none', background: 'transparent', color: 'inherit', padding: 0, cursor: 'pointer' }}
@@ -120,10 +123,10 @@ const ControlPanel = ({ elements, live, name, onSelectAquarium, lightShown, ligh
           <IconToggle
             title={
               !lightAvailable
-                ? 'Light control - no light is attached to this aquarium'
+                ? t('Light control - no light is attached to this aquarium')
                 : lightShown
-                  ? 'Light control - hide the main light panel above the aquarium'
-                  : 'Light control - show the main light panel above the aquarium'
+                  ? t('Light control - hide the main light panel above the aquarium')
+                  : t('Light control - show the main light panel above the aquarium')
             }
             active={lightAvailable && lightShown}
             disabled={!lightAvailable}
@@ -132,13 +135,13 @@ const ControlPanel = ({ elements, live, name, onSelectAquarium, lightShown, ligh
             <LightIcon />
           </IconToggle>
           <IconToggle
-            title="History - parameter charts, logs, statistics, manual tests, calibrations and changes"
+            title={t('History - parameter charts, logs, statistics, manual tests, calibrations and changes')}
             onClick={() => onOpen('history')}
           >
             <HistoryIcon />
           </IconToggle>
           <IconToggle
-            title="Service - control, devices, dosing, calibration, profile, settings and safety"
+            title={t('Service - control, devices, dosing, calibration, profile, settings and safety')}
             onClick={() => onOpen('service')}
           >
             <ServiceIcon />
@@ -160,7 +163,7 @@ const ControlPanel = ({ elements, live, name, onSelectAquarium, lightShown, ligh
                 color={urgency(item)}
                 className="flex-shrink-0 border-0"
                 style={{ minWidth: '4.5rem', fontSize: '1em', cursor: 'pointer' }}
-                title={`${item.title} - open`}
+                title={t('{{title}} - open', { title: item.title })}
                 onClick={() => onOpen('maintenance', item.id)}
               >
                 {dueLabel(item.days)}

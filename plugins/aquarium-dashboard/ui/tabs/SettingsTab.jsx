@@ -9,6 +9,9 @@ import MessagesPane from './settings/MessagesPane'
 import ParametersPane from './settings/ParametersPane'
 import SchedulesPane from './settings/SchedulesPane'
 import { useConfigEdits } from './useConfigEdits'
+import { packageT } from 'src/i18n'
+// the package's words (its own locales/, then the core's)
+const tr = packageT('aquarium-dashboard')
 
 // Service -> Settings (AGENTS_TO_DO.md 2026-10-12 ... 2026-10-15): what is
 // good for the aquarium - the user's choice, in sub-tabs:
@@ -24,10 +27,10 @@ import { useConfigEdits } from './useConfigEdits'
 // settings only.
 
 const TABS = [
-  { key: 'parameters', label: 'Parameters', icon: <ParametersTabIcon /> },
-  { key: 'schedules', label: 'Schedules', icon: <SchedulesTabIcon />, live: true },
-  { key: 'messages', label: 'Messages', icon: <MessagesTabIcon /> },
-  { key: 'logs', label: 'Logs', icon: <LogsTabIcon />, live: true },
+  { key: 'parameters', label: tr('Parameters'), icon: <ParametersTabIcon /> },
+  { key: 'schedules', label: tr('Schedules'), icon: <SchedulesTabIcon />, live: true },
+  { key: 'messages', label: tr('Messages'), icon: <MessagesTabIcon /> },
+  { key: 'logs', label: tr('Logs'), icon: <LogsTabIcon />, live: true },
 ]
 
 // `elements` - the gauges (a demo frame included); `onValueChange(elementId,

@@ -17,6 +17,9 @@ import { formatBytes, formatSmartDateTime } from 'src/utils/format'
 import AuthorAvatar, { authorOf } from '../../../aquarium/ui/AuthorAvatar'
 import NestedDialog from '../NestedDialog'
 import { FormCard } from './formParts'
+import { packageT } from 'src/i18n'
+// the package's words (its own locales/, then the core's)
+const t = packageT('aquarium-dashboard')
 
 // Service -> Backup (AGENTS_TO_DO.md 2026-10-13; like Nexus-Edge ->
 // Service -> Database, but for one aquarium): snapshots of its
@@ -45,11 +48,11 @@ const applyPlan = (content, live) => {
 }
 
 const KIND_NAMES = {
-  'aquarium-control': 'Aquarium control',
+  'aquarium-control': t('Aquarium control'),
   'aquarium-co2-control': 'CO2',
-  'aquarium-nutrient-dosing': 'Fertilizer dosing',
-  'aquarium-water-quality': 'Water quality',
-  'aquarium-light-control': 'Light',
+  'aquarium-nutrient-dosing': t('Fertilizer dosing'),
+  'aquarium-water-quality': t('Water quality'),
+  'aquarium-light-control': t('Light'),
 }
 
 // `live` - useAquariumLive's result (a real aquarium only).
@@ -92,7 +95,7 @@ const BackupTab = ({ live }) => {
         body: JSON.stringify({ aquariumNodeId: nodeId, name: name.trim() || `${live.aquarium.name} ${DATE_STAMP()}` }),
       })
       setName('')
-    }, 'Backup saved')
+    }, t('Backup saved'))
   const upload = (file) =>
     run(async () => {
       let content
@@ -105,7 +108,7 @@ const BackupTab = ({ live }) => {
         method: 'POST',
         body: JSON.stringify({ aquariumNodeId: nodeId, name: file.name.replace(/\.json$/i, ''), content }),
       })
-    }, 'Backup uploaded')
+    }, t('Backup uploaded'))
   const download = (row) =>
     run(async () => {
       const full = await request(`/aquarium-backups/${row.id}`)
@@ -127,8 +130,8 @@ const BackupTab = ({ live }) => {
       for (const p of live.processes.filter((x) => content.processes?.[x.kind])) await api.setProcessConfig(p.id, content.processes[p.kind])
       if (content.profile) await request(`/aquarium-profiles/${nodeId}`, { method: 'PUT', body: JSON.stringify(content.profile) })
       live.refresh()
-    }, 'Backup applied')
-  const remove = ({ row }) => run(() => request(`/aquarium-backups/${row.id}`, { method: 'DELETE' }), 'Backup deleted')
+    }, t('Backup applied'))
+  const remove = ({ row }) => run(() => request(`/aquarium-backups/${row.id}`, { method: 'DELETE' }), t('Backup deleted'))
 
   const container = root.current?.closest('.modal') ?? null
   const plan = confirm?.action === 'apply' ? applyPlan(confirm.content, live) : null
@@ -138,8 +141,8 @@ const BackupTab = ({ live }) => {
       {error && <CAlert color="danger">{error}</CAlert>}
       {done && <CAlert color="success">{done}</CAlert>}
       <FormCard
-        title="Backup"
-        note="The aquarium's configuration: its processes' settings (control, CO2, dosing, water quality, light) and its profile. Calibrations and history are not in it."
+        title={t('Backup')}
+        note={t('The aquarium\'s configuration: its processes\' settings (control, CO2, dosing, water quality, light) and its profile. Calibrations and history are not in it.')}
       >
         <div className="d-flex flex-wrap gap-2">
           <CInputGroup style={{ flex: '1 1 20rem' }}>
@@ -147,10 +150,10 @@ const BackupTab = ({ live }) => {
               value={name}
               placeholder={`${live.aquarium.name} ${DATE_STAMP()}`}
               onChange={(e) => setName(e.target.value)}
-              aria-label="Backup name"
+              aria-label={t('Backup name')}
             />
-            <CButton color="primary" disabled={busy} onClick={save} title="Save the configuration as it is now">
-              Save current
+            <CButton color="primary" disabled={busy} onClick={save} title={t('Save the configuration as it is now')}>
+              {t('Save current')}
             </CButton>
           </CInputGroup>
           <CButton
@@ -158,9 +161,9 @@ const BackupTab = ({ live }) => {
             variant="outline"
             disabled={busy}
             onClick={() => fileInput.current?.click()}
-            title="Upload a backup file"
+            title={t('Upload a backup file')}
           >
-            Upload file
+            {t('Upload file')}
           </CButton>
           <input
             ref={fileInput}
@@ -177,15 +180,15 @@ const BackupTab = ({ live }) => {
         {rows === null ? (
           <CSpinner size="sm" />
         ) : rows.length === 0 ? (
-          <div className="small text-body-secondary">No backups yet.</div>
+          <div className="small text-body-secondary">{t('No backups yet.')}</div>
         ) : (
           <CTable small hover responsive className="align-middle mb-0">
             <CTableHead>
               <CTableRow>
-                <CTableHeaderCell>Name</CTableHeaderCell>
-                <CTableHeaderCell>From</CTableHeaderCell>
-                <CTableHeaderCell>Created</CTableHeaderCell>
-                <CTableHeaderCell className="text-end">Size</CTableHeaderCell>
+                <CTableHeaderCell>{t('Name')}</CTableHeaderCell>
+                <CTableHeaderCell>{t('From')}</CTableHeaderCell>
+                <CTableHeaderCell>{t('Created')}</CTableHeaderCell>
+                <CTableHeaderCell className="text-end">{t('Size')}</CTableHeaderCell>
                 <CTableHeaderCell />
               </CTableRow>
             </CTableHead>
@@ -204,10 +207,10 @@ const BackupTab = ({ live }) => {
                   <CTableDataCell className="text-end text-nowrap">
                     <div className="d-inline-flex gap-1">
                       <CButton size="sm" color="secondary" variant="outline" disabled={busy} onClick={() => download(row)}>
-                        Download
+                        {t('Download')}
                       </CButton>
                       <CButton size="sm" color="primary" variant="outline" disabled={busy} onClick={() => askApply(row)}>
-                        Apply
+                        {t('Apply')}
                       </CButton>
                       <CButton
                         size="sm"
@@ -216,7 +219,7 @@ const BackupTab = ({ live }) => {
                         disabled={busy}
                         onClick={() => setConfirm({ action: 'delete', row })}
                       >
-                        Delete
+                        {t('Delete')}
                       </CButton>
                     </div>
                   </CTableDataCell>
@@ -230,12 +233,12 @@ const BackupTab = ({ live }) => {
       {confirm && (
         <NestedDialog
           container={container}
-          title={confirm.action === 'apply' ? `Apply "${confirm.row.name}"` : `Delete "${confirm.row.name}"`}
+          title={confirm.action === 'apply' ? t('Apply "{{name}}"', { name: confirm.row.name }) : t('Delete "{{name}}"', { name: confirm.row.name })}
           onClose={() => setConfirm(null)}
           footer={
             <>
               <CButton color="secondary" variant="outline" onClick={() => setConfirm(null)}>
-                Cancel
+                {t('Cancel')}
               </CButton>
               <CButton
                 color={confirm.action === 'apply' ? 'primary' : 'danger'}
@@ -247,26 +250,25 @@ const BackupTab = ({ live }) => {
                   else remove(c)
                 }}
               >
-                {confirm.action === 'apply' ? 'Apply' : 'Delete'}
+                {confirm.action === 'apply' ? t('Apply') : t('Delete')}
               </CButton>
             </>
           }
         >
           {confirm.action === 'delete' ? (
-            <div className="small">The backup is deleted for good.</div>
+            <div className="small">{t('The backup is deleted for good.')}</div>
           ) : (
             <div className="small d-flex flex-column gap-2">
               <div>
-                Replaces the settings of: <b>{plan.found.map((k) => KIND_NAMES[k] ?? k).join(', ') || 'nothing'}</b>
-                {confirm.content.profile ? ' and the profile' : ''} of {live.aquarium.name}.
+                {t('Replaces the settings of:')} <b>{plan.found.map((k) => KIND_NAMES[k] ?? k).join(', ') || t('nothing')}</b>
+                {confirm.content.profile ? t('and the profile') : ''} {t('of')} {live.aquarium.name}.
               </div>
               {plan.missing.length > 0 && (
-                <div className="text-body-secondary">Not here, skipped: {plan.missing.map((k) => KIND_NAMES[k] ?? k).join(', ')}.</div>
+                <div className="text-body-secondary">{t('Not here, skipped:')} {plan.missing.map((k) => KIND_NAMES[k] ?? k).join(', ')}.</div>
               )}
               {plan.rolesMissing.length > 0 && (
                 <CAlert color="warning" className="mb-0 py-2">
-                  The backup&apos;s aquarium had devices this one hasn&apos;t ({plan.rolesMissing.join(', ')}) - their settings are kept but
-                  unused.
+                  The backup&apos;s aquarium had devices this one hasn&apos;t ({plan.rolesMissing.join(', ')}{t(') - their settings are kept but unused.')}
                 </CAlert>
               )}
             </div>

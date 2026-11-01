@@ -1,5 +1,8 @@
 import React, { useState } from 'react'
 import NumericStepper from 'src/views/devices/NumericStepper'
+import { packageT } from 'src/i18n'
+// the package's words (its own locales/, then the core's)
+const t = packageT('aquarium-light-simulation')
 
 /**
  * "Simulation Config" popup content for the "aquarium-light-simulation"
@@ -28,7 +31,7 @@ const AquariumLightSimulationSettingsSection = ({ process, extraConfigRef }) => 
 
   return (
     <div className="mb-3">
-      <div className="text-body-secondary small mb-1">Ramp rate (W/s)</div>
+      <div className="text-body-secondary small mb-1">{t('Ramp rate (W/s)')}</div>
       <NumericStepper value={rampWattsPerSecond} step={0.5} min={0.1} editable onCommit={update} />
     </div>
   )

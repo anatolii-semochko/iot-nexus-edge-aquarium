@@ -2,6 +2,9 @@ import React, { useEffect, useState } from 'react'
 import { useDashboardSource } from './dashboardSource'
 import { STATE_COLORS } from './panelTheme'
 import { photoUrl, photosApi } from './photosApi'
+import { packageT } from 'src/i18n'
+// the package's words (its own locales/, then the core's)
+const t = packageT('aquarium-dashboard')
 
 // The photo in the cabinet, left of the control panel (AGENTS_TO_DO.md
 // 2026-10-11, AQUARIUM V5.png): the aquarium's newest photo, cropped to
@@ -22,9 +25,9 @@ const NoPhoto = () => {
         <circle cx="24" cy="21" r="8" />
       </svg>
       <div className="fw-semibold" style={{ fontSize: 'clamp(0.9rem, 1.6cqw, 1.4rem)' }}>
-        No photo of this aquarium yet
+        {t('No photo of this aquarium yet')}
       </div>
-      <div style={{ fontSize: 'clamp(0.8rem, 1.2cqw, 1.1rem)' }}>Click here to add the first one</div>
+      <div style={{ fontSize: 'clamp(0.8rem, 1.2cqw, 1.1rem)' }}>{t('Click here to add the first one')}</div>
     </div>
   )
 }
@@ -49,13 +52,13 @@ const PhotoBlock = ({ aquariumNodeId, reloadToken, onOpen }) => {
     <button
       type="button"
       onClick={onOpen}
-      title={src ? 'Aquarium photos - open the gallery: add, rename or delete photos' : 'Aquarium photos - add the first photo of this aquarium'}
-      aria-label="Aquarium photos"
+      title={src ? t('Aquarium photos - open the gallery: add, rename or delete photos') : t('Aquarium photos - add the first photo of this aquarium')}
+      aria-label={t('Aquarium photos')}
       className="d-block w-100 p-0 border-0"
       style={{ aspectRatio: PHOTO_ASPECT, background: 'var(--cui-body-bg)', cursor: 'pointer' }}
     >
       {src ? (
-        <img src={src} alt={latest?.title || 'Aquarium'} style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }} />
+        <img src={src} alt={latest?.title || t('Aquarium')} style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }} />
       ) : (
         latest === null && <NoPhoto />
       )}

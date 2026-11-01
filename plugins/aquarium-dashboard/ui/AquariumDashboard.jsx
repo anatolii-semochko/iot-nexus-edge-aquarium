@@ -6,6 +6,9 @@ import { SETTING_KEYS } from '../../aquarium/gauges.ts'
 import AquariumView from './AquariumView'
 import { LiveSeriesProvider } from './seriesSource'
 import { useAquariumLive } from './useAquariumLive'
+import { packageT } from 'src/i18n'
+// the package's words (its own locales/, then the core's)
+const t = packageT('aquarium-dashboard')
 
 // Aquarium Dashboard (AGENTS_TO_DO.md 2026-09-29, live since 2026-10-09,
 // layout AQUARIUM V5.png 2026-10-11): the chosen aquarium, live -
@@ -63,14 +66,14 @@ const AquariumDashboard = ({ aquariumId: fixedId = null, part = 'all' }) => {
   if (live.loading) return <CSpinner size="sm" />
   if (!live.aquarium)
     return fixedId ? (
-      <div className="text-body-secondary small">This aquarium is not there.</div>
+      <div className="text-body-secondary small">{t('This aquarium is not there.')}</div>
     ) : (
       <CAlert color="info">No aquarium yet. Its demo is the &quot;Aquarium demo&quot; component (Service -&gt; Config -&gt; Dashboard).</CAlert>
     )
 
   return (
     <>
-      {saveError && <div className="text-danger small mb-2">Gauge settings not saved: {saveError}</div>}
+      {saveError && <div className="text-danger small mb-2">{t('Gauge settings not saved:')} {saveError}</div>}
       {live.error && <div className="text-danger small mb-2">{live.error}</div>}
       <LiveSeriesProvider aquariumNodeId={live.aquarium.id}>
         <AquariumView

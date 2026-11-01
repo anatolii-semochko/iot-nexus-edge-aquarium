@@ -15,6 +15,9 @@ import {
   CTableRow,
 } from '@coreui/react'
 import { gaugeValues } from './gaugeModel'
+import { packageT } from 'src/i18n'
+// the package's words (its own locales/, then the core's)
+const t = packageT('aquarium-dashboard')
 
 // Gauge configuration popup (AGENTS_TO_DO.md 2026-10-06, scale-config.png)
 // - opened by the gear on a gauge, in any display mode. For now: the zone
@@ -22,12 +25,12 @@ import { gaugeValues } from './gaugeModel'
 // state like the rest of the demo (nothing is saved yet).
 
 export const LIMIT_FIELDS = [
-  ['min', 'Min'],
-  ['errLow', 'Red <'],
-  ['warnLow', 'Yellow <'],
-  ['warnHigh', 'Yellow >'],
-  ['errHigh', 'Red >'],
-  ['max', 'Max'],
+  ['min', t('Min')],
+  ['errLow', t('Red <')],
+  ['warnLow', t('Yellow <')],
+  ['warnHigh', t('Yellow >')],
+  ['errHigh', t('Red >')],
+  ['max', t('Max')],
 ]
 
 const num = (text) => (text === '' ? null : Number(text))
@@ -43,7 +46,7 @@ const GaugeConfigModal = ({ element, onClose, onLimitChange }) => (
         <CTable small className="align-middle mb-0">
           <CTableHead>
             <CTableRow>
-              <CTableHeaderCell>Value</CTableHeaderCell>
+              <CTableHeaderCell>{t('Value')}</CTableHeaderCell>
               {LIMIT_FIELDS.map(([, label]) => (
                 <CTableHeaderCell key={label}>{label}</CTableHeaderCell>
               ))}
@@ -77,7 +80,7 @@ const GaugeConfigModal = ({ element, onClose, onLimitChange }) => (
     </CModalBody>
     <CModalFooter>
       <CButton color="secondary" onClick={onClose}>
-        Close
+        {t('Close')}
       </CButton>
     </CModalFooter>
   </CModal>

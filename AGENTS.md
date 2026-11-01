@@ -7948,3 +7948,14 @@ time) gets its dark Default template and Default curve on the first read.
 row against its own light's channels. The UI's tabs pass the process. One
 light node - one process - one isolated library: every aquarium an
 isolated system.
+
+## The interface's languages (2026-10-31)
+
+The five plugins' UI (`plugins/{aquarium,aquarium-dashboard,aquarium-demo,
+aquarium-light-control,aquarium-light-simulation}/ui`) is translated the
+core's way (nexus-edge AGENTS.md "The interface's languages"): each file
+`const t = packageT('<plugin>')` (or `tr`), the texts in `t(...)`, the
+translations in `ui/locales/{uk,de,es}.json` (English is the key). New code:
+run the core's `scripts/i18n-wrap.mjs` on it and check with
+`scripts/i18n-check.mjs --plugins ../nexus-edge-aquarium/plugins`. The
+server's texts (maintenance items, messages) stay English for now.

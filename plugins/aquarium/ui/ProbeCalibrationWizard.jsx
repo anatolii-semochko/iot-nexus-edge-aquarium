@@ -2,6 +2,9 @@ import React, { useEffect, useRef, useState } from 'react'
 import { CAlert, CBadge, CButton, CModal, CModalBody, CModalFooter, CModalHeader, CModalTitle, CSpinner } from '@coreui/react'
 import { api, request } from 'src/api/client'
 import { sendAction } from './fields'
+import { packageT } from 'src/i18n'
+// the package's words (its own locales/, then the core's)
+const t = packageT('aquarium')
 
 /**
  * Probe calibration wizard (AGENTS_TO_DO.md 2026-10-09, answer 19 / N3) -
@@ -21,10 +24,10 @@ import { sendAction } from './fields'
 
 export const PROCEDURES = {
   ph: { label: 'pH', role: 'ph', unit: 'pH', points: [7.0, 4.01], tolerance: 0.02, decimals: 2 },
-  ec: { label: 'Conductivity (EC)', role: 'conductivity', unit: 'µS/cm', points: [1413], tolerance: 5, decimals: 0 },
-  no3: { label: 'Nitrate NO3', role: 'nitrate', unit: 'mg/L', points: [10, 100], tolerance: 0.6, decimals: 1 },
-  nh4: { label: 'Ammonium NH4', role: 'ammonium', unit: 'mg/L', points: [1, 10], tolerance: 0.02, decimals: 3 },
-  do: { label: 'Dissolved O2', role: 'do-saturation', unit: '%', points: [100], tolerance: 1, decimals: 1, air: true },
+  ec: { label: t('Conductivity (EC)'), role: 'conductivity', unit: 'µS/cm', points: [1413], tolerance: 5, decimals: 0 },
+  no3: { label: t('Nitrate NO3'), role: 'nitrate', unit: 'mg/L', points: [10, 100], tolerance: 0.6, decimals: 1 },
+  nh4: { label: t('Ammonium NH4'), role: 'ammonium', unit: 'mg/L', points: [1, 10], tolerance: 0.02, decimals: 3 },
+  do: { label: t('Dissolved O2'), role: 'do-saturation', unit: '%', points: [100], tolerance: 1, decimals: 1, air: true },
 }
 const STABLE_READINGS = 5
 const POLL_MS = 2000
@@ -61,7 +64,7 @@ const ProbeCalibrationWizard = ({ aquariumNodeId, probe, onClose, onSaved }) => 
 
   useEffect(() => {
     findProbe(aquariumNodeId, proc.role)
-      .then((found) => (found ? setCtx(found) : setError('This probe is not installed in the aquarium')))
+      .then((found) => (found ? setCtx(found) : setError(t('This probe is not installed in the aquarium'))))
       .catch((err) => setError(err.message))
   }, [aquariumNodeId, proc.role])
 
@@ -152,7 +155,7 @@ const ProbeCalibrationWizard = ({ aquariumNodeId, probe, onClose, onSaved }) => 
   return (
     <CModal visible onClose={cancel} backdrop="static">
       <CModalHeader>
-        <CModalTitle>Calibrate: {proc.label}</CModalTitle>
+        <CModalTitle>{t('Calibrate:')} {proc.label}</CModalTitle>
       </CModalHeader>
       <CModalBody>
         {error && <CAlert color="danger">{error}</CAlert>}
@@ -160,73 +163,72 @@ const ProbeCalibrationWizard = ({ aquariumNodeId, probe, onClose, onSaved }) => 
         {ctx && step === -1 && (
           <>
             <p>
-              {n} reference point{n > 1 ? 's' : ''}: {proc.points.map((p) => `${p} ${proc.unit}`).join(', ')}. While calibrating, the
-              process ignores this probe{probe === 'ph' ? ' and keeps CO2 closed' : ''}.
+              {n} {t('reference point')}{n > 1 ? 's' : ''}: {proc.points.map((p) => `${p} ${proc.unit}`).join(', ')}{t('. While calibrating, the process ignores this probe')}{probe === 'ph' ? ` ${t('and keeps CO2 closed')}` : ''}.
             </p>
-            <p className="mb-0">Take the probe out of the aquarium and rinse it with distilled water.</p>
-            {ctx.sim && <div className="small text-body-secondary mt-2">Simulated node: the wizard also moves the probe in the model.</div>}
+            <p className="mb-0">{t('Take the probe out of the aquarium and rinse it with distilled water.')}</p>
+            {ctx.sim && <div className="small text-body-secondary mt-2">{t('Simulated node: the wizard also moves the probe in the model.')}</div>}
           </>
         )}
         {ctx && step >= 0 && step < n && (
           <>
             <div className="mb-2">
               <CBadge color="secondary">
-                Point {step + 1} of {n}
+                {t('Point')} {step + 1} {t('of')} {n}
               </CBadge>
             </div>
             <p>
               {proc.air
-                ? 'Hold the probe in moist air (100 % saturation) - or in air-saturated water.'
-                : `Put the probe into the ${proc.points[step]} ${proc.unit} solution.`}{' '}
-              Wait until the reading is stable.
+                ? t('Hold the probe in moist air (100 % saturation) - or in air-saturated water.')
+                : t('Put the probe into the {{step}} {{unit}} solution.', { step: proc.points[step], unit: proc.unit })}{' '}
+              {t('Wait until the reading is stable.')}
             </p>
             {inSolution && (
               <div className="text-center my-3">
                 <div className="fs-2 fw-semibold">{last !== undefined ? last.toFixed(proc.decimals) : '...'}</div>
-                <CBadge color={stable ? 'success' : 'warning'}>{stable ? 'stable' : 'settling'}</CBadge>
+                <CBadge color={stable ? 'success' : 'warning'}>{stable ? t('stable') : t('settling')}</CBadge>
               </div>
             )}
           </>
         )}
         {ctx && step === n && correction && (
           <>
-            <p>Recorded:</p>
+            <p>{t('Recorded:')}</p>
             <ul>
               {recorded.map((r) => (
                 <li key={r.reference}>
-                  {r.reference} {proc.unit}: probe read {r.reading}
+                  {r.reference} {proc.unit}{t(': probe read')} {r.reading}
                 </li>
               ))}
             </ul>
             <p className="mb-0">
-              Correction: offset {correction.offset.toFixed(proc.decimals + 1)}
-              {recorded.length > 1 && `, slope ${correction.slope.toFixed(3)}`}. Rinse the probe and put it back into the aquarium.
+              {t('Correction: offset')} {correction.offset.toFixed(proc.decimals + 1)}
+              {recorded.length > 1 && t(', slope {{toFixed}}', { toFixed: correction.slope.toFixed(3) })}{t('. Rinse the probe and put it back into the aquarium.')}
             </p>
           </>
         )}
       </CModalBody>
       <CModalFooter>
         <CButton color="secondary" variant="outline" disabled={busy} onClick={cancel}>
-          Cancel
+          {t('Cancel')}
         </CButton>
         {ctx && step === -1 && (
           <CButton color="primary" disabled={busy} onClick={begin}>
-            Begin
+            {t('Begin')}
           </CButton>
         )}
         {ctx && step >= 0 && step < n && !inSolution && (
           <CButton color="primary" disabled={busy} onClick={intoSolution}>
-            The probe is in the solution
+            {t('The probe is in the solution')}
           </CButton>
         )}
         {ctx && step >= 0 && step < n && inSolution && (
           <CButton color="primary" disabled={!stable} onClick={record}>
-            Record
+            {t('Record')}
           </CButton>
         )}
         {ctx && step === n && (
           <CButton color="success" disabled={busy} onClick={save}>
-            Save calibration
+            {t('Save calibration')}
           </CButton>
         )}
       </CModalFooter>

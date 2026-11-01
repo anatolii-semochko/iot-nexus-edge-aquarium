@@ -24,6 +24,9 @@ import AquariumLightProfilePreview from './AquariumLightProfilePreview'
 import AquariumTestStopButton from './AquariumTestStopButton'
 import { DEFAULT_TEST_DURATION_SEC, startAquariumTest, stopAquariumTest, isSameTestTarget } from './aquariumTest'
 import { BORDER_GREY } from './theme'
+import { packageT } from 'src/i18n'
+// the package's words (its own locales/, then the core's)
+const tr = packageT('aquarium-light-control')
 
 // Left-of-thumb fill for the channel regulator sliders (AGENTS_TO_DO.md
 // 2026-09-06, "сіренький бар... замалювати кольором з конфігу, але
@@ -163,10 +166,10 @@ const AquariumLightControlTemplatesTab = ({ process }) => {
   // delete-protection Q&A) - the API already 409s on all three of these
   // (api.ts's own guards), this is the proactive UI half.
   const deleteBlockReason = (t) => {
-    if (t.is_default) return 'Cannot delete the default profile - set a different default first'
-    if (templates.length <= 1) return 'Cannot delete the last remaining profile'
+    if (t.is_default) return tr('Cannot delete the default profile - set a different default first')
+    if (templates.length <= 1) return tr('Cannot delete the last remaining profile')
     const usedBy = programs?.find((p) => p.periods.some((period) => period.lightProfileId === t.id))
-    if (usedBy) return `Used by Program "${usedBy.name}" - remove it from that period first`
+    if (usedBy) return tr('Used by Program "{{name}}" - remove it from that period first', { name: usedBy.name })
     return null
   }
 
@@ -386,21 +389,21 @@ const AquariumLightControlTemplatesTab = ({ process }) => {
               <CFormInput
                 size="sm"
                 style={{ width: '4rem' }}
-                placeholder="Icon"
+                placeholder={tr('Icon')}
                 value={draft.icon}
                 onChange={(e) => updateDraft(id, { icon: e.target.value })}
               />
               <CFormInput
                 size="sm"
                 className="flex-grow-1"
-                placeholder="Name"
+                placeholder={tr('Name')}
                 value={draft.name}
                 onChange={(e) => updateDraft(id, { name: e.target.value })}
               />
             </div>
             <div className="d-flex align-items-center gap-2">
               <AquariumLightProfilePreview channelWatts={draft.channelWatts} mainChannels={mainChannels} />
-              <span className="text-body-secondary small text-nowrap">Power:</span>
+              <span className="text-body-secondary small text-nowrap">{tr('Power:')}</span>
               <NumericStepper
                 key={`power-${id}-${powerEditNonce[id] ?? 0}`}
                 value={totalPower}
@@ -422,14 +425,14 @@ const AquariumLightControlTemplatesTab = ({ process }) => {
                   })
                 }
                 onStop={() => stopAquariumTest(process.id)}
-                label={draft.name || 'Test'}
+                label={draft.name || tr('Test')}
               />
             </div>
           </div>
           <CFormTextarea
             size="sm"
             rows={2}
-            placeholder="Description"
+            placeholder={tr('Description')}
             style={{ flex: 1, height: 'auto', resize: 'none' }}
             value={draft.description}
             onChange={(e) => updateDraft(id, { description: e.target.value })}
@@ -453,7 +456,7 @@ const AquariumLightControlTemplatesTab = ({ process }) => {
                   }}
                 />
                 <span className="small text-truncate" style={{ width: '8rem', flex: '0 0 auto' }}>
-                  {channel.name || `Channel ${i + 1}`}
+                  {channel.name || tr('Channel {{v0}}', { v0: i + 1 })}
                 </span>
                 <CFormRange
                   className="channel-power-range flex-grow-1"
@@ -474,7 +477,7 @@ const AquariumLightControlTemplatesTab = ({ process }) => {
 
         <div className="d-flex justify-content-end align-items-center gap-2 my-1">
           <CButton size="sm" color="success" disabled={busyId === id} onClick={() => save(id)}>
-            Save
+            {tr('Save')}
           </CButton>
           <CButton
             size="sm"
@@ -483,7 +486,7 @@ const AquariumLightControlTemplatesTab = ({ process }) => {
             disabled={busyId === id}
             onClick={() => (id === 'new' ? cancelNew() : toggleOne(id))}
           >
-            Cancel
+            {tr('Cancel')}
           </CButton>
         </div>
       </div>
@@ -496,15 +499,15 @@ const AquariumLightControlTemplatesTab = ({ process }) => {
       <CTable responsive className="table-no-last-border mb-0">
         <CTableHead>
           <CTableRow>
-            <CTableHeaderCell>Icon</CTableHeaderCell>
-            <CTableHeaderCell>Name</CTableHeaderCell>
-            <CTableHeaderCell>Preview</CTableHeaderCell>
-            <CTableHeaderCell>Power</CTableHeaderCell>
-            <CTableHeaderCell>Total</CTableHeaderCell>
-            <CTableHeaderCell>Max Total</CTableHeaderCell>
+            <CTableHeaderCell>{tr('Icon')}</CTableHeaderCell>
+            <CTableHeaderCell>{tr('Name')}</CTableHeaderCell>
+            <CTableHeaderCell>{tr('Preview')}</CTableHeaderCell>
+            <CTableHeaderCell>{tr('Power')}</CTableHeaderCell>
+            <CTableHeaderCell>{tr('Total')}</CTableHeaderCell>
+            <CTableHeaderCell>{tr('Max Total')}</CTableHeaderCell>
             <CTableHeaderCell className="text-end">
               <CButton size="sm" variant="outline" color="secondary" disabled={creating} onClick={startNew}>
-                Create
+                {tr('Create')}
               </CButton>
             </CTableHeaderCell>
           </CTableRow>
@@ -514,7 +517,7 @@ const AquariumLightControlTemplatesTab = ({ process }) => {
             <React.Fragment key="new">
               <CTableRow active>
                 <CTableDataCell colSpan={7} className="text-body-secondary small border-bottom-0">
-                  New profile
+                  {tr('New profile')}
                 </CTableDataCell>
               </CTableRow>
               <CTableRow>
@@ -541,8 +544,8 @@ const AquariumLightControlTemplatesTab = ({ process }) => {
                     hasPlantChannels,
                     'W',
                     1,
-                    'Constant power (W) this profile draws at every moment of the day, across ALL channels, at its own configured spectrum.',
-                    'Constant power (W) this profile draws at every moment of the day, from PLANT channels only, at its own configured spectrum.',
+                    tr('Constant power (W) this profile draws at every moment of the day, across ALL channels, at its own configured spectrum.'),
+                    tr('Constant power (W) this profile draws at every moment of the day, from PLANT channels only, at its own configured spectrum.'),
                   )}
                 </CTableDataCell>
                 <CTableDataCell className={noBorderWhenExpanded}>
@@ -552,8 +555,8 @@ const AquariumLightControlTemplatesTab = ({ process }) => {
                     hasPlantChannels,
                     'Wh',
                     0,
-                    'Energy (Wh) this profile would deliver over a full day at its own native power, across ALL channels, before any Total/Day scaling.',
-                    'Energy (Wh) this profile would deliver over a full day at its own native power, from PLANT channels only, before any Total/Day scaling.',
+                    tr('Energy (Wh) this profile would deliver over a full day at its own native power, across ALL channels, before any Total/Day scaling.'),
+                    tr('Energy (Wh) this profile would deliver over a full day at its own native power, from PLANT channels only, before any Total/Day scaling.'),
                   )}
                 </CTableDataCell>
                 <CTableDataCell className={noBorderWhenExpanded}>
@@ -563,8 +566,8 @@ const AquariumLightControlTemplatesTab = ({ process }) => {
                     hasPlantChannels,
                     'Wh',
                     0,
-                    "The largest Total/Day (Wh) this profile could reach via uniform scaling, across ALL channels, before a channel's own power cap would distort the spectrum.",
-                    "The largest Total/Day (Wh) this profile could reach via uniform scaling, from PLANT channels only, before a channel's own power cap would distort the spectrum.",
+                    tr('The largest Total/Day (Wh) this profile could reach via uniform scaling, across ALL channels, before a channel\'s own power cap would distort the spectrum.'),
+                    tr('The largest Total/Day (Wh) this profile could reach via uniform scaling, from PLANT channels only, before a channel\'s own power cap would distort the spectrum.'),
                   )}
                 </CTableDataCell>
                 <CTableDataCell className={`text-end ${noBorderWhenExpanded ?? ''}`}>

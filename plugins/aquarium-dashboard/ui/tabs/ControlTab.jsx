@@ -8,6 +8,9 @@ import { STATE_COLORS, ZONE_COLORS } from '../panelTheme'
 import { configsOf, SERVICE_NAMES, servicesView } from '../serviceModel'
 import { IdleIcon, LockIcon, MaintenanceIcon } from '../serviceIcons'
 import { useConfigEdits } from './useConfigEdits'
+import { packageT } from 'src/i18n'
+// the package's words (its own locales/, then the core's)
+const tr = packageT('aquarium-dashboard')
 
 // Service -> Control (AGENTS_TO_DO.md 2026-10-12): the aquarium's services
 // as cards in a grid, like Service -> Devices - filtration, heating,
@@ -38,16 +41,16 @@ const TONES = {
 // The status badge: tone, text and why (its title).
 function statusOf(s) {
   const reasons = (list) => list.map((m) => m.text).join('\n')
-  if (!s.installed) return { tone: 'muted', text: 'Not installed', title: 'Its device is not on the aquarium' }
-  if (s.deviceOff) return { tone: 'muted', text: 'Device off', title: 'Its device is switched off in Service -> Devices' }
-  if (s.inCycle) return { tone: 'error', text: 'Error', title: 'Its parent services form a loop - fix them in System -> Parents' }
-  if (!s.config.enabled) return { tone: 'muted', text: 'OFF', title: 'Switched off' }
-  if (s.lockedBy) return { tone: 'muted', text: 'Locked', title: `${SERVICE_NAMES[s.lockedBy]} is switched off` }
-  if (s.errors.length > 0) return { tone: 'error', text: s.value ?? 'Error', title: reasons(s.errors) }
-  const gapText = s.gaps.map((g) => `${SERVICE_NAMES[g.parent]} doesn't run ${g.on}-${g.off}`)
+  if (!s.installed) return { tone: 'muted', text: tr('Not installed'), title: tr('Its device is not on the aquarium') }
+  if (s.deviceOff) return { tone: 'muted', text: tr('Device off'), title: tr('Its device is switched off in Service -> Devices') }
+  if (s.inCycle) return { tone: 'error', text: tr('Error'), title: tr('Its parent services form a loop - fix them in System -> Parents') }
+  if (!s.config.enabled) return { tone: 'muted', text: 'OFF', title: tr('Switched off') }
+  if (s.lockedBy) return { tone: 'muted', text: tr('Locked'), title: tr('{{v0}} is switched off', { v0: SERVICE_NAMES[s.lockedBy] }) }
+  if (s.errors.length > 0) return { tone: 'error', text: s.value ?? tr('Error'), title: reasons(s.errors) }
+  const gapText = s.gaps.map((g) => tr('{{v0}} doesn\'t run {{on}}-{{off}}', { v0: SERVICE_NAMES[g.parent], on: g.on, off: g.off }))
   if (s.warnings.length > 0 || gapText.length > 0)
-    return { tone: 'warning', text: s.value ?? 'Warning', title: [reasons(s.warnings), ...gapText].filter(Boolean).join('\n') }
-  return { tone: s.running ? 'running' : 'ok', text: s.value ?? 'OK', title: s.running ? 'Running' : 'OK - idle now' }
+    return { tone: 'warning', text: s.value ?? tr('Warning'), title: [reasons(s.warnings), ...gapText].filter(Boolean).join('\n') }
+  return { tone: s.running ? 'running' : 'ok', text: s.value ?? 'OK', title: s.running ? tr('Running') : tr('OK - idle now') }
 }
 
 // A fixed width - the longest value ("45.5 / 45.5 L", "Not installed")
@@ -103,17 +106,17 @@ const ICON_COLORS = { ok: STATE_COLORS.active, warning: ZONE_COLORS.yellow, erro
 // its title) - in the fixed-height main block, so it never resizes the card.
 function lineOf(s) {
   const first = (list) => ({ text: list[0].text, title: list.map((m) => m.text).join('\n') })
-  if (!s.installed) return { text: 'No device', tone: 'muted' }
-  if (s.deviceOff) return { text: 'Device switched off', tone: 'muted' }
-  if (s.inCycle) return { text: 'Parent services loop', tone: 'error' }
-  if (!s.config.enabled) return { text: 'Switched off', tone: 'muted' }
-  if (s.lockedBy) return { text: `${SERVICE_NAMES[s.lockedBy]} is switched off`, tone: 'muted', Icon: LockIcon }
+  if (!s.installed) return { text: tr('No device'), tone: 'muted' }
+  if (s.deviceOff) return { text: tr('Device switched off'), tone: 'muted' }
+  if (s.inCycle) return { text: tr('Parent services loop'), tone: 'error' }
+  if (!s.config.enabled) return { text: tr('Switched off'), tone: 'muted' }
+  if (s.lockedBy) return { text: tr('{{v0}} is switched off', { v0: SERVICE_NAMES[s.lockedBy] }), tone: 'muted', Icon: LockIcon }
   if (s.errors.length > 0) return { ...first(s.errors), tone: 'error' }
   // waiting for a parent is normal operation - the icon stays green
   if (s.idleBecause.length > 0) return { text: s.idleBecause.join(', '), tone: 'ok', Icon: IdleIcon }
-  if (s.gate?.why === 'schedule') return { text: 'Outside its schedule', tone: 'ok', Icon: IdleIcon }
+  if (s.gate?.why === 'schedule') return { text: tr('Outside its schedule'), tone: 'ok', Icon: IdleIcon }
   if (s.warnings.length > 0) return { ...first(s.warnings), tone: 'warning' }
-  if (s.gaps.length > 0) return { text: `${SERVICE_NAMES[s.gaps[0].parent]} doesn't run ${s.gaps[0].on}-${s.gaps[0].off}`, tone: 'warning' }
+  if (s.gaps.length > 0) return { text: tr('{{v0}} doesn\'t run {{on}}-{{off}}', { v0: SERVICE_NAMES[s.gaps[0].parent], on: s.gaps[0].on, off: s.gaps[0].off }), tone: 'warning' }
   return { text: 'OK', tone: 'ok' }
 }
 const LINE_COLORS = {
@@ -147,7 +150,7 @@ const ServiceCard = ({ s, auto, onToggle, onAuto }) => {
         </div>
         <div className="aq-service-main">
           {line.text === 'OK' && !line.Icon ? (
-            <div className="aq-service-line is-ok" style={{ color: LINE_COLORS.ok }} title="Switched on, no warnings or errors">
+            <div className="aq-service-line is-ok" style={{ color: LINE_COLORS.ok }} title={tr('Switched on, no warnings or errors')}>
               OK
             </div>
           ) : (
@@ -173,7 +176,7 @@ const ServiceCard = ({ s, auto, onToggle, onAuto }) => {
               label="ON"
               checked={s.config.enabled}
               onChange={onToggle}
-              title={s.config.enabled ? `Switch ${s.name} off (e.g. while serviced)` : `Switch ${s.name} on`}
+              title={s.config.enabled ? tr('Switch {{name}} off (e.g. while serviced)', { name: s.name }) : tr('Switch {{name}} on', { name: s.name })}
             />
           )}
           {usable && auto && (
@@ -237,15 +240,15 @@ const MaintenanceCard = ({ m, current, onSaveNormal, onDuration, onStart, onRest
   const status = !inPeriod
     ? m.normal
       ? differs
-        ? { tone: 'warning', text: 'Not normal', title: 'Some services differ from the saved normal state - Restore sets it back' }
-        : { tone: 'ok', text: 'Normal', title: 'The services are in their normal state' }
-      : { tone: 'muted', text: 'Not saved', title: 'Save the normal state of the services first' }
+        ? { tone: 'warning', text: tr('Not normal'), title: tr('Some services differ from the saved normal state - Restore sets it back') }
+        : { tone: 'ok', text: tr('Normal'), title: tr('The services are in their normal state') }
+      : { tone: 'muted', text: tr('Not saved'), title: tr('Save the normal state of the services first') }
     : overdue
-      ? { tone: 'error', text: 'Overdue', title: 'The period has ended - Stop sets the normal state back' }
+      ? { tone: 'error', text: tr('Overdue'), title: tr('The period has ended - Stop sets the normal state back') }
       : {
           tone: 'warning',
-          text: 'In progress',
-          title: `Until ${new Date(endsAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })}`,
+          text: tr('In progress'),
+          title: tr('Until {{toLocaleTimeString}}', { toLocaleTimeString: new Date(endsAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }) }),
         }
   return (
     <CCard className="shadow-sm h-100">
@@ -256,8 +259,8 @@ const MaintenanceCard = ({ m, current, onSaveNormal, onDuration, onStart, onRest
           </div>
           <Badge status={status} />
         </div>
-        <div className="aq-service-name" title="Maintenance">
-          Maintenance
+        <div className="aq-service-name" title={tr('Maintenance')}>
+          {tr('Maintenance')}
         </div>
         <div className="aq-service-main">
           {inPeriod ? (
@@ -271,20 +274,20 @@ const MaintenanceCard = ({ m, current, onSaveNormal, onDuration, onStart, onRest
           ) : (
             <div className="aq-service-line" style={{ color: 'var(--cui-secondary-color)' }}>
               <span className="aq-service-note">
-                {m.normal ? `Normal state saved ${formatSmartDateTime(m.normalSavedAt)}` : 'Save the normal state of the services first'}
+                {m.normal ? tr('Normal state saved {{formatSmartDateTime}}', { formatSmartDateTime: formatSmartDateTime(m.normalSavedAt) }) : tr('Save the normal state of the services first')}
               </span>
             </div>
           )}
           <div className="aq-service-row gap-2">
             {inPeriod ? (
-              <span className="small text-body-secondary">Switch off what the work needs</span>
+              <span className="small text-body-secondary">{tr('Switch off what the work needs')}</span>
             ) : (
               <>
                 <CFormSelect
                   size="sm"
                   value={m.durationMin}
                   onChange={(e) => onDuration(Number(e.target.value))}
-                  aria-label="Maintenance period"
+                  aria-label={tr('Maintenance period')}
                   style={{ width: '6.5rem' }}
                 >
                   {[...new Set([...DURATIONS, m.durationMin])]
@@ -295,8 +298,8 @@ const MaintenanceCard = ({ m, current, onSaveNormal, onDuration, onStart, onRest
                       </option>
                     ))}
                 </CFormSelect>
-                <CButton size="sm" color="warning" disabled={!m.normal} onClick={onStart} title="Start the maintenance period">
-                  Start
+                <CButton size="sm" color="warning" disabled={!m.normal} onClick={onStart} title={tr('Start the maintenance period')}>
+                  {tr('Start')}
                 </CButton>
               </>
             )}
@@ -310,9 +313,9 @@ const MaintenanceCard = ({ m, current, onSaveNormal, onDuration, onStart, onRest
             variant="outline"
             disabled={inPeriod}
             onClick={onSaveNormal}
-            title="Save the services' ON/OFF and AUTO now as their normal state"
+            title={tr('Save the services\' ON/OFF and AUTO now as their normal state')}
           >
-            Save state
+            {tr('Save state')}
           </CButton>
           <CButton
             size="sm"
@@ -320,9 +323,9 @@ const MaintenanceCard = ({ m, current, onSaveNormal, onDuration, onStart, onRest
             variant={inPeriod ? undefined : 'outline'}
             disabled={!m.normal || (!inPeriod && !differs)}
             onClick={onRestore}
-            title={inPeriod ? 'End the maintenance - the normal state back' : 'Set the normal state back'}
+            title={inPeriod ? tr('End the maintenance - the normal state back') : tr('Set the normal state back')}
           >
-            {inPeriod ? 'Stop' : 'Restore'}
+            {inPeriod ? tr('Stop') : tr('Restore')}
           </CButton>
         </div>
       </CCardBody>
@@ -334,7 +337,7 @@ const MaintenanceCard = ({ m, current, onSaveNormal, onDuration, onStart, onRest
 const ControlTab = ({ live }) => {
   const edits = useConfigEdits(live)
   const [restoreError, setRestoreError] = useState(null)
-  if (!live.control) return <CAlert color="info">This aquarium has no control process.</CAlert>
+  if (!live.control) return <CAlert color="info">{tr('This aquarium has no control process.')}</CAlert>
   // the cards show the edits at once (before the reload)
   const shown = {
     ...live,
@@ -351,11 +354,11 @@ const ControlTab = ({ live }) => {
   const autoOf = (id) => {
     if (id === 'aeration' && snap.waterQuality && !roleMissing(snap, 'do-saturation')) {
       const on = cfg.control.aeration.mode === 'oxygen'
-      return { on, title: on ? 'AUTO: by dissolved O2 - off: by schedule' : 'AUTO off: by schedule - on: by dissolved O2' }
+      return { on, title: on ? tr('AUTO: by dissolved O2 - off: by schedule') : tr('AUTO off: by schedule - on: by dissolved O2') }
     }
     if (id === 'co2' && live.co2 && !roleMissing(snap, 'ph')) {
       const on = cfg.co2.mode !== 'schedule'
-      return { on, title: on ? 'AUTO: by pH - off: the whole window' : 'AUTO off: the whole window - on: by pH' }
+      return { on, title: on ? tr('AUTO: by pH - off: the whole window') : tr('AUTO off: the whole window - on: by pH') }
     }
     return null
   }

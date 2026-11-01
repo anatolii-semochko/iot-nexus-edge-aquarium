@@ -1,6 +1,9 @@
 import React from 'react'
 import { CButton, CCard, CCardBody, CFormLabel, CInputGroup, CInputGroupText, CSpinner } from '@coreui/react'
 import GroupTitle from '../GroupTitle'
+import { packageT } from 'src/i18n'
+// the package's words (its own locales/, then the core's)
+const t = packageT('aquarium-dashboard')
 
 // The building blocks of the dashboard's form tabs (Service -> Profile;
 // AGENTS_TO_DO.md 2026-10-11) - one look for all of
@@ -40,10 +43,10 @@ export const Unit = ({ unit, children }) => (
 export const SaveRow = ({ busy, onSave, title, saved, children, actions }) => (
   <div className="d-flex align-items-center justify-content-end gap-3 mt-3">
     {children}
-    {saved && <span className="small text-success">Saved</span>}
+    {saved && <span className="small text-success">{t('Saved')}</span>}
     {actions}
     <CButton color="primary" disabled={busy} onClick={onSave} title={title}>
-      {busy ? <CSpinner size="sm" /> : 'Save'}
+      {busy ? <CSpinner size="sm" /> : t('Save')}
     </CButton>
   </div>
 )

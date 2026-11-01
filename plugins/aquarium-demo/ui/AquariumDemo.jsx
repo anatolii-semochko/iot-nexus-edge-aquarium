@@ -26,6 +26,9 @@ import sampleImage from './assets/aquarium-image.jpg'
 import { DEMO_ELEMENTS, DEMO_STORAGE_KEY } from './demoElements'
 import { DEMO_DURATION, FRAME_DT, buildDemoFrames } from './demoScenario'
 import { demoSeries } from './demoSeries'
+import { packageT } from 'src/i18n'
+// the package's words (its own locales/, then the core's)
+const tr = packageT('aquarium-demo')
 
 // The aquarium demo (AGENTS_TO_DO.md 2026-10-16, tech debt 16 - its own
 // package, for videos and the site; was mixed into the live dashboard):
@@ -52,29 +55,29 @@ const demoSource = (seriesKey, value, period, now) => demoSeries(seriesKey.split
 
 // What the demo doesn't simulate - fixed maintenance items.
 const MAINTENANCE_STUBS = [
-  { id: 'waterChange', title: 'Water change', detail: '20 % of the volume', days: 3 },
-  { id: 'glass', title: 'Glass cleaning', detail: 'Front and side panes', days: 2 },
-  { id: 'uvLamp', title: 'UV lamp replacement', detail: 'Lamp hours: 6 400 of 9 000', days: 108 },
-  { id: 'pumpService', title: 'Circulation pump service', detail: 'Impeller and housing', days: 41 },
+  { id: 'waterChange', title: tr('Water change'), detail: tr('20 % of the volume'), days: 3 },
+  { id: 'glass', title: tr('Glass cleaning'), detail: tr('Front and side panes'), days: 2 },
+  { id: 'uvLamp', title: tr('UV lamp replacement'), detail: tr('Lamp hours: 6 400 of 9 000'), days: 108 },
+  { id: 'pumpService', title: tr('Circulation pump service'), detail: tr('Impeller and housing'), days: 41 },
 ]
 const DAY_MS = 86400000
 const HOUR_MS = 3600000
 
 // [group, name, unit, per day, decimals] - the Statistic tab's fixed rates
 const DEMO_RATES = [
-  ['Water', 'Fresh water refill', 'L', 4.2, 1],
+  [tr('Water'), tr('Fresh water refill'), 'L', 4.2, 1],
   ['CO2', 'CO2', 'g', 11.5, 0],
-  ['Fertilizers', 'N', 'ml', 3.0, 1],
-  ['Fertilizers', 'P', 'ml', 1.2, 1],
-  ['Fertilizers', 'K', 'ml', 2.4, 1],
-  ['Fertilizers', 'Fe', 'ml', 0.8, 1],
-  ['Fertilizers', 'Micro', 'ml', 1.0, 1],
-  ['Electricity', 'Main Light', 'kWh', 0.6, 2],
-  ['Electricity', 'Heater', 'kWh', 0.35, 2],
-  ['Electricity', 'Circulation pump', 'kWh', 0.68, 2],
-  ['Electricity', 'Air compressor', 'kWh', 0.05, 2],
-  ['Electricity', 'UV sterilizer', 'kWh', 0.03, 2],
-  ['Other', 'Filter cartridges', 'pcs', 1 / 180, 2],
+  [tr('Fertilizers'), 'N', 'ml', 3.0, 1],
+  [tr('Fertilizers'), 'P', 'ml', 1.2, 1],
+  [tr('Fertilizers'), 'K', 'ml', 2.4, 1],
+  [tr('Fertilizers'), 'Fe', 'ml', 0.8, 1],
+  [tr('Fertilizers'), tr('Micro'), 'ml', 1.0, 1],
+  [tr('Electricity'), tr('Main Light'), 'kWh', 0.6, 2],
+  [tr('Electricity'), tr('Heater'), 'kWh', 0.35, 2],
+  [tr('Electricity'), tr('Circulation pump'), 'kWh', 0.68, 2],
+  [tr('Electricity'), tr('Air compressor'), 'kWh', 0.05, 2],
+  [tr('Electricity'), tr('UV sterilizer'), 'kWh', 0.03, 2],
+  [tr('Other'), tr('Filter cartridges'), 'pcs', 1 / 180, 2],
 ]
 
 const DEMO_SOURCE = {
@@ -91,9 +94,9 @@ const DEMO_SOURCE = {
     const now = new Date()
     const dayFraction = (now.getHours() * 60 + now.getMinutes()) / 1440
     const periods = [
-      ['Today', dayFraction],
-      ['This month', now.getDate() - 1 + dayFraction],
-      ['This year', (now - new Date(now.getFullYear(), 0, 1)) / DAY_MS],
+      [tr('Today'), dayFraction],
+      [tr('This month'), now.getDate() - 1 + dayFraction],
+      [tr('This year'), (now - new Date(now.getFullYear(), 0, 1)) / DAY_MS],
     ]
     return {
       periods: periods.map(([label]) => label),
@@ -168,24 +171,24 @@ const AquariumDemo = ({ part = 'all', table = true }) => {
       <CCard className="mb-4">
         <CCardHeader className="d-flex align-items-center justify-content-between gap-2">
           <span>
-            <strong>Element states</strong> <span className="text-body-secondary small">(the demo, not saved)</span>
+            <strong>{tr('Element states')}</strong> <span className="text-body-secondary small">{tr('(the demo, not saved)')}</span>
           </span>
           <CButton size="sm" color="primary" variant={playing ? undefined : 'outline'} onClick={() => setPlaying((p) => !p)}>
-            {playing ? 'Stop the scenario' : 'Play the scenario'}
+            {playing ? tr('Stop the scenario') : tr('Play the scenario')}
           </CButton>
         </CCardHeader>
         <CCardBody>
           <CTable small hover responsive className="align-middle mb-0">
             <CTableHead>
               <CTableRow>
-                <CTableHeaderCell>Element</CTableHeaderCell>
-                <CTableHeaderCell>State</CTableHeaderCell>
-                <CTableHeaderCell>Value</CTableHeaderCell>
-                <CTableHeaderCell>Unit</CTableHeaderCell>
+                <CTableHeaderCell>{tr('Element')}</CTableHeaderCell>
+                <CTableHeaderCell>{tr('State')}</CTableHeaderCell>
+                <CTableHeaderCell>{tr('Value')}</CTableHeaderCell>
+                <CTableHeaderCell>{tr('Unit')}</CTableHeaderCell>
                 {LIMIT_FIELDS.map(([, label]) => (
                   <CTableHeaderCell key={label}>{label}</CTableHeaderCell>
                 ))}
-                <CTableHeaderCell>Zone</CTableHeaderCell>
+                <CTableHeaderCell>{tr('Zone')}</CTableHeaderCell>
               </CTableRow>
             </CTableHead>
             <CTableBody>
@@ -228,7 +231,7 @@ const AquariumDemo = ({ part = 'all', table = true }) => {
                             step="1"
                             style={{ width: '5rem' }}
                             value={e.whDay ?? ''}
-                            title="Wh/D - today's target energy"
+                            title={tr('Wh/D - today\'s target energy')}
                             onChange={(ev) => patch(e.id, { whDay: num(ev.target.value) })}
                           />
                         )}
@@ -238,7 +241,7 @@ const AquariumDemo = ({ part = 'all', table = true }) => {
                               size="sm"
                               style={{ width: '4.5rem' }}
                               value={e.fertilizer ?? ''}
-                              title="Fertilizer short name"
+                              title={tr('Fertilizer short name')}
                               onChange={(ev) => patch(e.id, { fertilizer: ev.target.value })}
                             />
                             <CFormInput
@@ -247,7 +250,7 @@ const AquariumDemo = ({ part = 'all', table = true }) => {
                               step="0.01"
                               style={{ width: '5rem' }}
                               value={e.volumeL ?? ''}
-                              title="Volume, L"
+                              title={tr('Volume, L')}
                               onChange={(ev) => patch(e.id, { volumeL: num(ev.target.value) })}
                             />
                             <CFormInput
@@ -256,7 +259,7 @@ const AquariumDemo = ({ part = 'all', table = true }) => {
                               step="1"
                               style={{ width: '4.5rem' }}
                               value={e.daysLeft ?? ''}
-                              title="Days until empty"
+                              title={tr('Days until empty')}
                               onChange={(ev) => patch(e.id, { daysLeft: num(ev.target.value) })}
                             />
                             <CFormInput
@@ -264,14 +267,14 @@ const AquariumDemo = ({ part = 'all', table = true }) => {
                               type="color"
                               style={{ width: '2.5rem', padding: '0.15rem' }}
                               value={e.capColor ?? '#f39c12'}
-                              title="Cap / spout color"
+                              title={tr('Cap / spout color')}
                               onChange={(ev) => patch(e.id, { capColor: ev.target.value })}
                             />
                           </>
                         )}
                       </div>
                       {e.kind === 'weather' && (
-                        <CFormCheck label="Thunder" checked={Boolean(e.thunder)} onChange={(ev) => patch(e.id, { thunder: ev.target.checked })} />
+                        <CFormCheck label={tr('Thunder')} checked={Boolean(e.thunder)} onChange={(ev) => patch(e.id, { thunder: ev.target.checked })} />
                       )}
                     </CTableDataCell>
                     <CTableDataCell className="text-body-secondary">{e.unit ?? ''}</CTableDataCell>

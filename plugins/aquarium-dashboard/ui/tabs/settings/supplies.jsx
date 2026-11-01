@@ -4,6 +4,9 @@ import { FertilizerBottle, WaterFilter } from '../../panelEquipment'
 import { Co2Cylinder, CO2_SIZE } from '../../panelIcons'
 import { ScheduleIcon } from '../../serviceIcons'
 import { GAUGE_PX, limitsValid, nonNegative, NumberCell, RowLabel, SmallIcon } from './parts'
+import { packageT } from 'src/i18n'
+// the package's words (its own locales/, then the core's)
+const t = packageT('aquarium-dashboard')
 
 // The supplies' rows of Service -> Settings -> Parameters (AGENTS_TO_DO.md
 // 2026-10-14/15; were their own Supplies pane): what runs out and is
@@ -73,7 +76,7 @@ export const BottlesRow = ({ elements, edits }) => {
   return (
     <SupplyRow
       view={bottlesView(bottles.length)}
-      label="Fertilizer bottles"
+      label={t('Fertilizer bottles')}
       drawing={bottles.map((b, i) => (
         <FertilizerBottle
           key={b.id}
@@ -87,28 +90,28 @@ export const BottlesRow = ({ elements, edits }) => {
         />
       ))}
     >
-      <Title>Fertilizer bottles</Title>
+      <Title>{t('Fertilizer bottles')}</Title>
       <CInputGroup>
-        <RowLabel color={WARNING}>Warning</RowLabel>
-        <CInputGroupText>left below</CInputGroupText>
+        <RowLabel color={WARNING}>{t('Warning')}</RowLabel>
+        <CInputGroupText>{t('left below')}</CInputGroupText>
         <NumberCell
           value={warn}
           onCommit={(n) => edits.commit(bind('warnPercent'), n)}
           check={(n) => n !== null && n > (error ?? 0) && n < 100}
-          label="Bottle refill warning below, %"
+          label={t('Bottle refill warning below, %')}
         />
-        <CInputGroupText>% - refill</CInputGroupText>
+        <CInputGroupText>{t('% - refill')}</CInputGroupText>
       </CInputGroup>
       <CInputGroup>
-        <RowLabel color="var(--cui-danger)">Error</RowLabel>
-        <CInputGroupText>left below</CInputGroupText>
+        <RowLabel color="var(--cui-danger)">{t('Error')}</RowLabel>
+        <CInputGroupText>{t('left below')}</CInputGroupText>
         <NumberCell
           value={error}
           onCommit={(n) => edits.commit(bind('errorPercent'), n)}
           check={(n) => n !== null && n >= 0 && n < (warn ?? 100)}
-          label="Bottle empty error below, %"
+          label={t('Bottle empty error below, %')}
         />
-        <CInputGroupText>% - almost empty</CInputGroupText>
+        <CInputGroupText>{t('% - almost empty')}</CInputGroupText>
       </CInputGroup>
     </SupplyRow>
   )
@@ -125,29 +128,29 @@ export const CartridgesRow = ({ elements, edits }) => {
   const shared = edits.config('control')?.cartridge ?? {}
   const bind = (i, field) => ({ owner: 'control', path: ['cartridge', 'list', String(i), field] })
   return (
-    <SupplyRow view={FILTER_VIEW} label="Fresh-water filter" drawing={<WaterFilter x={0} y={0} state="active" cartridges={cartridges} />}>
-      <Title>Fresh-water filter</Title>
+    <SupplyRow view={FILTER_VIEW} label={t('Fresh-water filter')} drawing={<WaterFilter x={0} y={0} state="active" cartridges={cartridges} />}>
+      <Title>{t('Fresh-water filter')}</Title>
       {list.map((c, i) => {
         const warn = c.warnPercent ?? shared.warnPercent
         const error = c.errorPercent ?? shared.errorPercent
-        const name = c.name || `Cartridge ${i + 1}`
+        const name = c.name || t('Cartridge {{v0}}', { v0: i + 1 })
         return (
           <CInputGroup key={i}>
-            <RowLabel title={`${c.capacityL} L when new`}>{name}</RowLabel>
-            <CInputGroupText style={{ color: WARNING }}>warning below</CInputGroupText>
+            <RowLabel title={t('{{capacityL}} L when new', { capacityL: c.capacityL })}>{name}</RowLabel>
+            <CInputGroupText style={{ color: WARNING }}>{t('warning below')}</CInputGroupText>
             <NumberCell
               value={warn}
               onCommit={(n) => edits.commit(bind(i, 'warnPercent'), n)}
               check={(n) => n !== null && n > error && n < 100}
-              label={`${name} cartridge warning below, %`}
+              label={t('{{name}} cartridge warning below, %', { name })}
             />
             <CInputGroupText>%</CInputGroupText>
-            <CInputGroupText style={{ color: 'var(--cui-danger)' }}>error below</CInputGroupText>
+            <CInputGroupText style={{ color: 'var(--cui-danger)' }}>{t('error below')}</CInputGroupText>
             <NumberCell
               value={error}
               onCommit={(n) => edits.commit(bind(i, 'errorPercent'), n)}
               check={(n) => n !== null && n >= 0 && n < warn}
-              label={`${name} cartridge error below, %`}
+              label={t('{{name}} cartridge error below, %', { name })}
             />
             <CInputGroupText>%</CInputGroupText>
           </CInputGroup>
@@ -166,34 +169,34 @@ export const CylinderRow = ({ v, onChange }) => {
   const set = (field) => (n) => onChange({ limits: { ...limits, [field]: n } })
   const check = (field) => (n) => limitsValid({ ...limits, [field]: n })
   return (
-    <SupplyRow view={{ x: 0, y: 0, ...CO2_SIZE }} fit label="CO2 cylinder" drawing={<Co2Cylinder x={0} y={0} state="active" />}>
-      <Title unit={v.unit}>CO2 cylinder</Title>
+    <SupplyRow view={{ x: 0, y: 0, ...CO2_SIZE }} fit label={t('CO2 cylinder')} drawing={<Co2Cylinder x={0} y={0} state="active" />}>
+      <Title unit={v.unit}>{t('CO2 cylinder')}</Title>
       <CInputGroup>
-        <RowLabel color={WARNING}>Warning</RowLabel>
-        <CInputGroupText>below</CInputGroupText>
+        <RowLabel color={WARNING}>{t('Warning')}</RowLabel>
+        <CInputGroupText>{t('below')}</CInputGroupText>
         <NumberCell
           value={limits.warnLow}
           onCommit={set('warnLow')}
           check={check('warnLow')}
-          placeholder="none"
-          label="CO2 cylinder warning below"
+          placeholder={t('none')}
+          label={t('CO2 cylinder warning below')}
         />
-        <CInputGroupText>{v.unit} - refill soon</CInputGroupText>
+        <CInputGroupText>{v.unit} {t('- refill soon')}</CInputGroupText>
       </CInputGroup>
       <CInputGroup>
-        <RowLabel color="var(--cui-danger)">Error</RowLabel>
-        <CInputGroupText>below</CInputGroupText>
+        <RowLabel color="var(--cui-danger)">{t('Error')}</RowLabel>
+        <CInputGroupText>{t('below')}</CInputGroupText>
         <NumberCell
           value={limits.errLow}
           onCommit={set('errLow')}
           check={check('errLow')}
-          placeholder="none"
-          label="CO2 cylinder error below"
+          placeholder={t('none')}
+          label={t('CO2 cylinder error below')}
         />
-        <CInputGroupText>{v.unit} - almost empty</CInputGroupText>
+        <CInputGroupText>{v.unit} {t('- almost empty')}</CInputGroupText>
       </CInputGroup>
       <div className="form-text mt-0">
-        The scale: {limits.min} - {limits.max} {v.unit}, the cylinder&apos;s working pressures (Service {'->'} Profile {'->'} CO2).
+        {t('The scale:')} {limits.min} - {limits.max} {v.unit}, the cylinder&apos;s working pressures (Service {'->'} {t('Profile')} {'->'} {t('CO2).')}
       </div>
     </SupplyRow>
   )
@@ -204,8 +207,8 @@ export const ManualTestsRow = ({ edits }) => {
   const intervals = edits.value({ owner: 'control', path: ['manualTests', 'intervalDays'] }) ?? {}
   return (
     <div className="aq-parameter-row d-flex flex-column gap-2">
-      <Title>Manual tests</Title>
-      <div className="form-text mt-0">How often each water test is due (0 - no reminder).</div>
+      <Title>{t('Manual tests')}</Title>
+      <div className="form-text mt-0">{t('How often each water test is due (0 - no reminder).')}</div>
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(13rem, 1fr))', gap: '0.5rem' }}>
         {Object.keys(intervals).map((test) => {
           const bind = { owner: 'control', path: ['manualTests', 'intervalDays', test] }
@@ -221,10 +224,10 @@ export const ManualTestsRow = ({ edits }) => {
                 value={intervals[test]}
                 onCommit={(n) => edits.commit(bind, n)}
                 check={nonNegative}
-                label={`${test} test every, days`}
+                label={t('{{test}} test every, days', { test })}
                 step={1}
               />
-              <CInputGroupText>days</CInputGroupText>
+              <CInputGroupText>{t('days')}</CInputGroupText>
             </CInputGroup>
           )
         })}

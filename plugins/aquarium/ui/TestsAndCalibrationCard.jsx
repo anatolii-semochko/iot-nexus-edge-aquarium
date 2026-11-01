@@ -20,6 +20,9 @@ import { formatSmartDateTime } from 'src/utils/format'
 import AuthorAvatar, { authorOf } from './AuthorAvatar'
 import ProbeCalibrationWizard, { PROCEDURES } from './ProbeCalibrationWizard'
 import { formatNumber } from './fields'
+import { packageT } from 'src/i18n'
+// the package's words (its own locales/, then the core's)
+const tr = packageT('aquarium')
 
 /**
  * Aquarium-wide manual tests and probe calibrations (AGENTS_TO_DO.md
@@ -97,7 +100,7 @@ export const ManualTests = ({ aquariumNodeId, services, rows, readOnly = false }
             {TEST_PARAMETERS.map(([p]) => (
               <option key={p} value={p}>
                 {p}
-                {due.has(p) ? ' (due)' : ''}
+                {due.has(p) ? tr('(due)') : ''}
               </option>
             ))}
           </CFormSelect>
@@ -110,7 +113,7 @@ export const ManualTests = ({ aquariumNodeId, services, rows, readOnly = false }
             onChange={(e) => setValue(e.target.value)}
           />
           <CButton color="primary" disabled={busy || value === ''} onClick={addTest}>
-            Add test
+            {tr('Add test')}
           </CButton>
         </CInputGroup>
       )}
@@ -125,12 +128,12 @@ export const ManualTests = ({ aquariumNodeId, services, rows, readOnly = false }
       <CTable small className="mb-0">
         <CTableHead>
           <CTableRow>
-            <CTableHeaderCell style={{ width: '3rem' }} title="Who entered the test">
-              By
+            <CTableHeaderCell style={{ width: '3rem' }} title={tr('Who entered the test')}>
+              {tr('By')}
             </CTableHeaderCell>
-            <CTableHeaderCell>When</CTableHeaderCell>
-            <CTableHeaderCell>Test</CTableHeaderCell>
-            <CTableHeaderCell className="text-end">Value</CTableHeaderCell>
+            <CTableHeaderCell>{tr('When')}</CTableHeaderCell>
+            <CTableHeaderCell>{tr('Test')}</CTableHeaderCell>
+            <CTableHeaderCell className="text-end">{tr('Value')}</CTableHeaderCell>
             {!readOnly && <CTableHeaderCell />}
           </CTableRow>
         </CTableHead>
@@ -148,7 +151,7 @@ export const ManualTests = ({ aquariumNodeId, services, rows, readOnly = false }
               {!readOnly && (
                 <CTableDataCell className="text-end">
                   <CButton size="sm" color="link" className="p-0" disabled={busy} onClick={() => remove(t.id)}>
-                    delete
+                    {tr('delete')}
                   </CButton>
                 </CTableDataCell>
               )}
@@ -164,18 +167,18 @@ export const ManualTests = ({ aquariumNodeId, services, rows, readOnly = false }
 // description column (the wizard, ProbeCalibrationWizard, walks through
 // the same steps).
 export const CALIBRATION_INFO = {
-  ph: 'Glass pH electrode. Two points: rinse with distilled water, pH 7.00 buffer (sets the offset), rinse, pH 4.01 buffer (sets the slope), waiting for a stable reading in each. CO2 stays closed meanwhile - the pH loop has no reading.',
-  ec: 'Conductivity cell. One point: rinse, 1413 µS/cm standard solution at about 25 °C, wait for a stable reading - sets the cell constant. Keep the cell free of air bubbles.',
-  no3: 'Nitrate ion-selective electrode. Two points: 10 mg/L then 100 mg/L standard, rinsing between them and waiting for a stable reading - offset and slope. Condition the probe in the low standard first.',
-  nh4: 'Ammonium ion-selective electrode. Two points: 1 mg/L then 10 mg/L standard, rinsing between them and waiting for a stable reading - offset and slope. Avoid touching the membrane.',
-  do: 'Dissolved oxygen probe. One point in air: dry the membrane, hold it in water-saturated air (100 %), wait for a stable reading - sets the saturation. Replace the membrane / electrolyte when it drifts.',
+  ph: tr('Glass pH electrode. Two points: rinse with distilled water, pH 7.00 buffer (sets the offset), rinse, pH 4.01 buffer (sets the slope), waiting for a stable reading in each. CO2 stays closed meanwhile - the pH loop has no reading.'),
+  ec: tr('Conductivity cell. One point: rinse, 1413 µS/cm standard solution at about 25 °C, wait for a stable reading - sets the cell constant. Keep the cell free of air bubbles.'),
+  no3: tr('Nitrate ion-selective electrode. Two points: 10 mg/L then 100 mg/L standard, rinsing between them and waiting for a stable reading - offset and slope. Condition the probe in the low standard first.'),
+  nh4: tr('Ammonium ion-selective electrode. Two points: 1 mg/L then 10 mg/L standard, rinsing between them and waiting for a stable reading - offset and slope. Avoid touching the membrane.'),
+  do: tr('Dissolved oxygen probe. One point in air: dry the membrane, hold it in water-saturated air (100 %), wait for a stable reading - sets the saturation. Replace the membrane / electrolyte when it drifts.'),
 }
 
 // Probe status for the table: what the base process reports.
 const STATUS = {
-  never: { label: 'Never calibrated', color: 'danger' },
-  due: { label: 'Due', color: 'warning' },
-  ok: { label: 'Calibrated', color: 'success' },
+  never: { label: tr('Never calibrated'), color: 'danger' },
+  due: { label: tr('Due'), color: 'warning' },
+  ok: { label: tr('Calibrated'), color: 'success' },
 }
 
 // The probes this aquarium has (`services.probes` - the base process's
@@ -203,13 +206,13 @@ export const ProbeCalibration = ({ aquariumNodeId, services, onSaved }) => {
       <CTable small className="align-middle mb-0">
         <CTableHead>
           <CTableRow>
-            <CTableHeaderCell style={{ width: '3rem' }} title="Who did the last calibration">
-              By
+            <CTableHeaderCell style={{ width: '3rem' }} title={tr('Who did the last calibration')}>
+              {tr('By')}
             </CTableHeaderCell>
-            <CTableHeaderCell style={{ width: '11rem' }}>Probe</CTableHeaderCell>
-            <CTableHeaderCell>What it is and how it goes</CTableHeaderCell>
-            <CTableHeaderCell style={{ width: '11rem' }}>Last calibrated</CTableHeaderCell>
-            <CTableHeaderCell style={{ width: '9rem' }}>Status</CTableHeaderCell>
+            <CTableHeaderCell style={{ width: '11rem' }}>{tr('Probe')}</CTableHeaderCell>
+            <CTableHeaderCell>{tr('What it is and how it goes')}</CTableHeaderCell>
+            <CTableHeaderCell style={{ width: '11rem' }}>{tr('Last calibrated')}</CTableHeaderCell>
+            <CTableHeaderCell style={{ width: '9rem' }}>{tr('Status')}</CTableHeaderCell>
             <CTableHeaderCell style={{ width: '8rem' }} />
           </CTableRow>
         </CTableHead>
@@ -222,7 +225,7 @@ export const ProbeCalibration = ({ aquariumNodeId, services, onSaved }) => {
                 <CTableDataCell>{last ? <AuthorAvatar user={authorOf(last)} /> : null}</CTableDataCell>
                 <CTableDataCell className="fw-semibold">{PROCEDURES[probe].label}</CTableDataCell>
                 <CTableDataCell className="small">{CALIBRATION_INFO[probe]}</CTableDataCell>
-                <CTableDataCell className="small text-nowrap">{last ? formatSmartDateTime(last.calibrated_at) : 'Never'}</CTableDataCell>
+                <CTableDataCell className="small text-nowrap">{last ? formatSmartDateTime(last.calibrated_at) : tr('Never')}</CTableDataCell>
                 <CTableDataCell>
                   <CBadge color={status.color}>{status.label}</CBadge>
                 </CTableDataCell>
@@ -231,10 +234,10 @@ export const ProbeCalibration = ({ aquariumNodeId, services, onSaved }) => {
                     size="sm"
                     color="primary"
                     variant="outline"
-                    title={`Calibrate the ${PROCEDURES[probe].label} probe step by step`}
+                    title={tr('Calibrate the {{label}} probe step by step', { label: PROCEDURES[probe].label })}
                     onClick={() => setWizard(probe)}
                   >
-                    Calibrate
+                    {tr('Calibrate')}
                   </CButton>
                 </CTableDataCell>
               </CTableRow>
@@ -270,7 +273,7 @@ export const CalibrationHistory = ({ aquariumNodeId }) => {
   }, [aquariumNodeId])
   if (error) return <CAlert color="danger">{error}</CAlert>
   if (!rows) return null
-  if (rows.length === 0) return <div className="small text-body-secondary">No calibrations yet.</div>
+  if (rows.length === 0) return <div className="small text-body-secondary">{tr('No calibrations yet.')}</div>
   const pointsOf = (data) =>
     (data?.points ?? []).map((p) => `${formatNumber(Number(p.reading), 2)} -> ${formatNumber(Number(p.reference), 2)}`).join(', ')
   const fitOf = (data) =>
@@ -284,11 +287,11 @@ export const CalibrationHistory = ({ aquariumNodeId }) => {
     <CTable small className="align-middle mb-0">
       <CTableHead>
         <CTableRow>
-          <CTableHeaderCell style={{ width: '3rem' }}>By</CTableHeaderCell>
-          <CTableHeaderCell>When</CTableHeaderCell>
-          <CTableHeaderCell>Probe</CTableHeaderCell>
-          <CTableHeaderCell>Points (reading {'->'} reference)</CTableHeaderCell>
-          <CTableHeaderCell>Correction</CTableHeaderCell>
+          <CTableHeaderCell style={{ width: '3rem' }}>{tr('By')}</CTableHeaderCell>
+          <CTableHeaderCell>{tr('When')}</CTableHeaderCell>
+          <CTableHeaderCell>{tr('Probe')}</CTableHeaderCell>
+          <CTableHeaderCell>{tr('Points (reading')} {'->'} {tr('reference)')}</CTableHeaderCell>
+          <CTableHeaderCell>{tr('Correction')}</CTableHeaderCell>
         </CTableRow>
       </CTableHead>
       <CTableBody>
@@ -312,7 +315,7 @@ export const CalibrationHistory = ({ aquariumNodeId }) => {
 // table under them (it needs the full width).
 const TestsAndCalibrationCard = ({ aquariumNodeId, services }) => (
   <div className="border rounded p-2 h-100">
-    <div className="fw-semibold mb-2">Manual tests & calibration</div>
+    <div className="fw-semibold mb-2">{tr('Manual tests & calibration')}</div>
     <CRow className="g-2">
       <CCol xs={12}>
         <ManualTests aquariumNodeId={aquariumNodeId} services={services} rows={8} />

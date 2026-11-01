@@ -5,6 +5,9 @@ import { filtersOf, internalFiltersOf, optionalFiltersOf, optionalPackName, prof
 import { DEVICE_ICONS } from '../deviceIcons'
 import GroupTitle from '../GroupTitle'
 import { STATE_COLORS } from '../panelTheme'
+import { packageT } from 'src/i18n'
+// the package's words (its own locales/, then the core's)
+const t = packageT('aquarium-dashboard')
 
 // Service -> Devices (AGENTS_TO_DO.md 2026-10-11): the devices of the
 // aquarium's modules, as cards that wrap into rows with the width. A
@@ -32,45 +35,45 @@ const DOSING = 'aquarium-nutrient-dosing'
 const LIGHT = 'aquarium-light-control'
 
 export const MODULE_NAMES = {
-  [CONTROL]: 'Aquarium Control',
-  [CO2]: 'CO2 Control',
-  [WQ]: 'Water Quality',
-  [DOSING]: 'Nutrient Dosing',
-  [LIGHT]: 'Light Control',
+  [CONTROL]: t('Aquarium Control'),
+  [CO2]: t('CO2 Control'),
+  [WQ]: t('Water Quality'),
+  [DOSING]: t('Nutrient Dosing'),
+  [LIGHT]: t('Light Control'),
 }
 
 // [key, module, roles, name, icon]
 const NODE_DEVICES = [
-  ['waterTemp', CONTROL, ['water-temperature'], 'Water temperature probe', 'thermometer'],
-  ['roomTemp', CONTROL, ['room-temperature'], 'Room temperature probe', 'roomThermometer'],
-  ['heater', CONTROL, ['heater'], 'Heater', 'heater'],
-  ['pump', CONTROL, ['circulation-pump'], 'Circulation pump', 'pump'],
-  ['flow', CONTROL, ['circulation-flow'], 'Flow meter', 'flowMeter'],
-  ['airPump', CONTROL, ['aeration'], 'Air pump (O2)', 'airPump'],
-  ['uv', CONTROL, ['uv'], 'UV sterilizer', 'uv'],
-  ['level', CONTROL, ['level-high', 'level-low'], 'Water level switches', 'level'],
-  ['refill', CONTROL, ['fresh-water-valve', 'fresh-water-counter'], 'Fresh water refill', 'tap'],
-  ['supply', CONTROL, ['fresh-water-pressure'], 'Supply pressure sensor', 'gauge'],
+  ['waterTemp', CONTROL, ['water-temperature'], t('Water temperature probe'), 'thermometer'],
+  ['roomTemp', CONTROL, ['room-temperature'], t('Room temperature probe'), 'roomThermometer'],
+  ['heater', CONTROL, ['heater'], t('Heater'), 'heater'],
+  ['pump', CONTROL, ['circulation-pump'], t('Circulation pump'), 'pump'],
+  ['flow', CONTROL, ['circulation-flow'], t('Flow meter'), 'flowMeter'],
+  ['airPump', CONTROL, ['aeration'], t('Air pump (O2)'), 'airPump'],
+  ['uv', CONTROL, ['uv'], t('UV sterilizer'), 'uv'],
+  ['level', CONTROL, ['level-high', 'level-low'], t('Water level switches'), 'level'],
+  ['refill', CONTROL, ['fresh-water-valve', 'fresh-water-counter'], t('Fresh water refill'), 'tap'],
+  ['supply', CONTROL, ['fresh-water-pressure'], t('Supply pressure sensor'), 'gauge'],
   // the internal filters' pumps - the k-th internal filter row (Profile) on its relay
-  ...[1, 2, 3, 4, 5].map((n) => [`internalFilter${n}`, CONTROL, [`internal-filter-${n}`], `Internal filter ${n}`, 'filter']),
-  ['ph', CO2, ['ph', 'ph-temperature'], 'pH probe', 'ph'],
-  ['cylinder', CO2, ['cylinder-pressure'], 'CO2 cylinder pressure', 'cylinder'],
-  ['bubbles', CO2, ['bubble-counter'], 'Bubble counter', 'bubbles'],
-  ['co2Valve', CO2, ['co2-valve'], 'CO2 valve', 'valve'],
-  ['do', WQ, ['do-saturation', 'do-concentration'], 'Oxygen probe (DO)', 'o2'],
-  ['ec', WQ, ['conductivity'], 'Conductivity probe (EC)', 'ec'],
-  ['no3', WQ, ['nitrate'], 'Nitrate probe (NO3)', 'no3'],
-  ['nh4', WQ, ['ammonium'], 'Ammonium probe (NH4)', 'nh4'],
+  ...[1, 2, 3, 4, 5].map((n) => [`internalFilter${n}`, CONTROL, [`internal-filter-${n}`], t('Internal filter {{n}}', { n }), 'filter']),
+  ['ph', CO2, ['ph', 'ph-temperature'], t('pH probe'), 'ph'],
+  ['cylinder', CO2, ['cylinder-pressure'], t('CO2 cylinder pressure'), 'cylinder'],
+  ['bubbles', CO2, ['bubble-counter'], t('Bubble counter'), 'bubbles'],
+  ['co2Valve', CO2, ['co2-valve'], t('CO2 valve'), 'valve'],
+  ['do', WQ, ['do-saturation', 'do-concentration'], t('Oxygen probe (DO)'), 'o2'],
+  ['ec', WQ, ['conductivity'], t('Conductivity probe (EC)'), 'ec'],
+  ['no3', WQ, ['nitrate'], t('Nitrate probe (NO3)'), 'no3'],
+  ['nh4', WQ, ['ammonium'], t('Ammonium probe (NH4)'), 'nh4'],
   ...[1, 2, 3, 4, 5].flatMap((n) => [
-    [`dosingPump${n}`, DOSING, [`pump-${n}`, `pump-${n}-current`], `Dosing pump ${n}`, 'dosingPump'],
-    [`bottle${n}`, DOSING, [`bottle-${n}-level`], `Bottle level ${n}`, 'bottle'],
+    [`dosingPump${n}`, DOSING, [`pump-${n}`, `pump-${n}-current`], t('Dosing pump {{n}}', { n }), 'dosingPump'],
+    [`bottle${n}`, DOSING, [`bottle-${n}-level`], t('Bottle level {{n}}', { n }), 'bottle'],
   ]),
 ].map(([key, module, roles, name, icon]) => ({ key, module, roles, name, icon }))
 
 const STATUS = {
-  active: { label: 'Active', color: STATE_COLORS.active },
-  off: { label: 'Switched off', color: STATE_COLORS.inactive },
-  absent: { label: 'Not installed', color: STATE_COLORS.absent },
+  active: { label: t('Active'), color: STATE_COLORS.active },
+  off: { label: t('Switched off'), color: STATE_COLORS.inactive },
+  absent: { label: t('Not installed'), color: STATE_COLORS.absent },
 }
 
 const DeviceCard = ({ icon, name, module, status, note, switchable, on, busy, onToggle, switchTitle }) => {
@@ -169,15 +172,15 @@ const DevicesTab = ({ live }) => {
         name={name}
         module={entry.module}
         status={!installed ? 'absent' : on ? 'active' : 'off'}
-        note={absent ? 'None in the profile' : !installed ? 'Not installed' : null}
+        note={absent ? t('None in the profile') : !installed ? t('Not installed') : null}
         switchable={installed && Boolean(control)}
         on={on}
         busy={busy}
         onToggle={toggle}
         switchTitle={
           on
-            ? `Switch ${name} off - every aquarium process treats it as not installed`
-            : `Switch ${name} on - the aquarium's processes use it again`
+            ? t('Switch {{name}} off - every aquarium process treats it as not installed', { name })
+            : t('Switch {{name}} on - the aquarium\'s processes use it again', { name })
         }
       />
     )
@@ -192,8 +195,7 @@ const DevicesTab = ({ live }) => {
   return (
     <div>
       <div className="small text-body-secondary mb-3">
-        The equipment of this aquarium. Switch a device off while it is being serviced or is out of order - the aquarium stops using it and
-        shows it greyed out.
+        {t('The equipment of this aquarium. Switch a device off while it is being serviced or is out of order - the aquarium stops using it and shows it greyed out.')}
       </div>
       {/* only the modules this aquarium has (the base is always there) */}
       {[CONTROL, CO2, WQ, DOSING]
@@ -203,7 +205,7 @@ const DevicesTab = ({ live }) => {
             {/* the main light - the first card of the aquarium's own group
                 (AGENTS_TO_DO.md 2026-10-15: no one-card group of its own) */}
             {module === CONTROL && lightNode && (
-              <DeviceCard icon="light" name="Main light" module={LIGHT} status="active" note="Managed on its own page" switchable={false} />
+              <DeviceCard icon="light" name="Main light" module={LIGHT} status="active" note={t('Managed on its own page')} switchable={false} />
             )}
             {NODE_DEVICES.filter((d) => d.module === module && shownEntry(d)).map(cardOf)}
             {module === CONTROL && optional && (
@@ -218,8 +220,8 @@ const DevicesTab = ({ live }) => {
                 onToggle={() => saveConfig({ optionalFilter: { ...filterCfg, present: !filterCfg.present } })}
                 switchTitle={
                   filterCfg.present
-                    ? `${filterName} - mark as not installed (the flow loop and the model leave it out)`
-                    : `${filterName} - mark as installed`
+                    ? t('{{filterName}} - mark as not installed (the flow loop and the model leave it out)', { filterName })
+                    : t('{{filterName}} - mark as installed', { filterName })
                 }
               />
             )}

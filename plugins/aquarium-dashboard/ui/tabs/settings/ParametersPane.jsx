@@ -9,6 +9,9 @@ import { CaliperIcon, DAILY_LIGHT_VIEW, DailyLightDrawing, ScheduleIcon } from '
 import SimpleRoundGauge from '../../SimpleRoundGauge'
 import { GAUGE_PX, limitsValid, nonNegative, NumberCell, optionalPositive, positive, REQUIRED, ROW_CSS, RowLabel, SmallIcon } from './parts'
 import { BottlesRow, CartridgesRow, CylinderRow, ManualTestsRow, SupplyRow } from './supplies'
+import { packageT } from 'src/i18n'
+// the package's words (its own locales/, then the core's)
+const tr = packageT('aquarium-dashboard')
 
 // Service -> Settings -> Parameters (AGENTS_TO_DO.md 2026-10-12 ...
 // 2026-10-14): what is good for the aquarium - the user's choice. A card
@@ -55,20 +58,20 @@ const PROBES = {
   nh4: { probe: 'nh4', test: 'NH4' },
 }
 const CO2_MODES = [
-  ['phDrop', 'pH drop from the morning baseline (recommended)'],
-  ['ph', 'pH band'],
-  ['co2', 'CO2 target, mg/L (via the latest KH test)'],
-  ['schedule', 'No dosing - open for the whole window'],
+  ['phDrop', tr('pH drop from the morning baseline (recommended)')],
+  ['ph', tr('pH band')],
+  ['co2', tr('CO2 target, mg/L (via the latest KH test)')],
+  ['schedule', tr('No dosing - open for the whole window')],
 ]
 
 // The double gauge: big - the target, small - the reading, one scale; a
 // value without a target - the reading alone.
 const TargetGauge = ({ element, v, target, hasTarget }) => {
-  const now = { key: 'now', title: 'Now', unit: v.unit, decimals: v.decimals, value: v.value, limits: v.limits }
+  const now = { key: 'now', title: tr('Now'), unit: v.unit, decimals: v.decimals, value: v.value, limits: v.limits }
   const gauge = {
     id: `${element.id}.${v.key}.settings`,
     name: element.name,
-    label: hasTarget ? 'Target' : 'Now',
+    label: hasTarget ? tr('Target') : tr('Now'),
     state: element.state === 'absent' ? 'absent' : 'active',
     unit: v.unit,
     decimals: v.decimals,
@@ -84,7 +87,7 @@ const TargetGauge = ({ element, v, target, hasTarget }) => {
       width={GAUGE_PX}
       height={GAUGE_PX}
       className="flex-shrink-0"
-      aria-label={`${element.name} - target and now`}
+      aria-label={tr('{{name}} - target and now', { name: element.name })}
     >
       {drawable ? (
         <SimpleRoundGauge x={0} y={0} r={95} element={gauge} mode="analog" />
@@ -92,7 +95,7 @@ const TargetGauge = ({ element, v, target, hasTarget }) => {
         <>
           <circle r={95} fill="none" stroke="var(--cui-border-color)" strokeWidth={8} />
           <text textAnchor="middle" y={6} fontSize={18} fill="var(--cui-secondary-color)">
-            Set min and max
+            {tr('Set min and max')}
           </text>
         </>
       )}
@@ -122,7 +125,7 @@ const targetModel = (def, v, edits, co2Metrics, onChange) => {
       shown: target,
       setTarget: (t) => save(t, hysteresis),
       setHysteresis: (h) => save(target, h),
-      hint: `On/off at ${low} / ${high}`,
+      hint: tr('On/off at {{low}} / {{high}}', { low, high }),
     }
   }
   if (def.kind === 'point') {
@@ -139,7 +142,7 @@ const targetModel = (def, v, edits, co2Metrics, onChange) => {
       setTarget: (t) => edits.commit(def.point, t),
       setHysteresis: (h) => (def.hysteresis ? edits.commit(def.hysteresis, h) : onChange({ hysteresis: h })),
       tolerance: !def.hysteresis,
-      hint: relative ? (now ? `pH now held at ${now.close} - ${now.open}` : 'The pH it means is known after the morning baseline') : null,
+      hint: relative ? (now ? tr('pH now held at {{close}} - {{open}}', { close: now.close, open: now.open }) : tr('The pH it means is known after the morning baseline')) : null,
     }
   }
   return {
@@ -169,8 +172,8 @@ const ParameterRow = ({ element, v, first, users, onChange, target, probe, edits
             {title}
             {v.unit && <span className="text-body-secondary fw-normal">, {v.unit}</span>}
           </div>
-          <span className="small text-body-secondary">{v.updatedAt ? formatSmartDateTime(v.updatedAt) : 'Default'}</span>
-          <AuthorAvatar user={users[v.updatedBy] ?? null} emptyTitle="Default settings - not changed yet" />
+          <span className="small text-body-secondary">{v.updatedAt ? formatSmartDateTime(v.updatedAt) : tr('Default')}</span>
+          <AuthorAvatar user={users[v.updatedBy] ?? null} emptyTitle={tr('Default settings - not changed yet')} />
         </div>
         {target && (
           <CInputGroup title={target.hint ?? undefined}>
@@ -179,19 +182,19 @@ const ParameterRow = ({ element, v, first, users, onChange, target, probe, edits
               value={target.target}
               onCommit={target.setTarget}
               check={target.kind === 'gauge' ? () => true : nonNegative}
-              placeholder="not set"
+              placeholder={tr('not set')}
               label={`${title} ${target.label.toLowerCase()}`}
               step={target.step}
             />
             {target.unit && <CInputGroupText>{target.unit}</CInputGroupText>}
-            <CInputGroupText title={target.tolerance ? 'Tolerance - for the "off target" alert only' : 'Hysteresis of the controller'}>
+            <CInputGroupText title={target.tolerance ? tr('Tolerance - for the "off target" alert only') : tr('Hysteresis of the controller')}>
               ±
             </CInputGroupText>
             <NumberCell
               value={target.hysteresis}
               onCommit={target.setHysteresis}
               check={target.tolerance ? optionalPositive : positive}
-              placeholder={target.tolerance ? 'none' : ''}
+              placeholder={target.tolerance ? tr('none') : ''}
               label={`${title} ${target.tolerance ? 'tolerance' : 'hysteresis'}`}
               step={target.step}
             />
@@ -201,72 +204,72 @@ const ParameterRow = ({ element, v, first, users, onChange, target, probe, edits
         {/* a scale fixed by the equipment (Service -> Profile) is not a setting */}
         {!v.scaleFixed && (
           <CInputGroup>
-            <RowLabel>Scale</RowLabel>
+            <RowLabel>{tr('Scale')}</RowLabel>
             <CInputGroupText>min</CInputGroupText>
-            <NumberCell value={limits.min} onCommit={setLimit('min')} check={checkLimit('min')} label={`${title} scale min`} />
-            <CInputGroupText>max</CInputGroupText>
-            <NumberCell value={limits.max} onCommit={setLimit('max')} check={checkLimit('max')} label={`${title} scale max`} />
+            <NumberCell value={limits.min} onCommit={setLimit('min')} check={checkLimit('min')} label={tr('{{title}} scale min', { title })} />
+            <CInputGroupText>{tr('max')}</CInputGroupText>
+            <NumberCell value={limits.max} onCommit={setLimit('max')} check={checkLimit('max')} label={tr('{{title}} scale max', { title })} />
           </CInputGroup>
         )}
         <CInputGroup>
-          <RowLabel color="#b7791f">Warning</RowLabel>
-          <CInputGroupText>below</CInputGroupText>
+          <RowLabel color="#b7791f">{tr('Warning')}</RowLabel>
+          <CInputGroupText>{tr('below')}</CInputGroupText>
           <NumberCell
             value={limits.warnLow}
             onCommit={setLimit('warnLow')}
             check={checkLimit('warnLow')}
-            placeholder="none"
-            label={`${title} warning below`}
+            placeholder={tr('none')}
+            label={tr('{{title}} warning below', { title })}
           />
-          <CInputGroupText>above</CInputGroupText>
+          <CInputGroupText>{tr('above')}</CInputGroupText>
           <NumberCell
             value={limits.warnHigh}
             onCommit={setLimit('warnHigh')}
             check={checkLimit('warnHigh')}
-            placeholder="none"
-            label={`${title} warning above`}
+            placeholder={tr('none')}
+            label={tr('{{title}} warning above', { title })}
           />
         </CInputGroup>
         <CInputGroup>
-          <RowLabel color="var(--cui-danger)">Error</RowLabel>
-          <CInputGroupText>below</CInputGroupText>
+          <RowLabel color="var(--cui-danger)">{tr('Error')}</RowLabel>
+          <CInputGroupText>{tr('below')}</CInputGroupText>
           <NumberCell
             value={limits.errLow}
             onCommit={setLimit('errLow')}
             check={checkLimit('errLow')}
-            placeholder="none"
-            label={`${title} error below`}
+            placeholder={tr('none')}
+            label={tr('{{title}} error below', { title })}
           />
-          <CInputGroupText>above</CInputGroupText>
+          <CInputGroupText>{tr('above')}</CInputGroupText>
           <NumberCell
             value={limits.errHigh}
             onCommit={setLimit('errHigh')}
             check={checkLimit('errHigh')}
-            placeholder="none"
-            label={`${title} error above`}
+            placeholder={tr('none')}
+            label={tr('{{title}} error above', { title })}
           />
         </CInputGroup>
         <CInputGroup>
-          <RowLabel title="When a reading counts as stale, when the value is too long off its target">Alerts</RowLabel>
-          <CInputGroupText title="A reading older than this counts as a failed sensor (empty - not checked)">stale after</CInputGroupText>
+          <RowLabel title={tr('When a reading counts as stale, when the value is too long off its target')}>{tr('Alerts')}</RowLabel>
+          <CInputGroupText title={tr('A reading older than this counts as a failed sensor (empty - not checked)')}>{tr('stale after')}</CInputGroupText>
           <NumberCell
             value={v.staleMin ?? null}
             onCommit={(staleMin) => onChange({ staleMin })}
             check={optionalPositive}
-            placeholder="never"
-            label={`${title} stale after, min`}
+            placeholder={tr('never')}
+            label={tr('{{title}} stale after, min', { title })}
             step={1}
           />
           <CInputGroupText>min</CInputGroupText>
           {target && (
             <>
-              <CInputGroupText title="A warning when the value stays outside target ± hysteresis longer than this">
+              <CInputGroupText title={tr('A warning when the value stays outside target ± hysteresis longer than this')}>
                 <CFormSwitch
                   className="mb-0"
                   checked={offTarget.notify}
                   onChange={(e) => onChange({ offTarget: { ...offTarget, notify: e.target.checked } })}
-                  label="off target after"
-                  aria-label={`${title} - off target alert`}
+                  label={tr('off target after')}
+                  aria-label={tr('{{title}} - off target alert', { title })}
                 />
               </CInputGroupText>
               <NumberCell
@@ -274,7 +277,7 @@ const ParameterRow = ({ element, v, first, users, onChange, target, probe, edits
                 onCommit={(afterMin) => onChange({ offTarget: { ...offTarget, afterMin } })}
                 check={positive}
                 disabled={!offTarget.notify}
-                label={`${title} off target after, min`}
+                label={tr('{{title}} off target after, min', { title })}
                 step={1}
               />
               <CInputGroupText>min</CInputGroupText>
@@ -283,34 +286,34 @@ const ParameterRow = ({ element, v, first, users, onChange, target, probe, edits
         </CInputGroup>
         {probe && (
           <CInputGroup>
-            <RowLabel title="The probe's calibration interval and how far it may differ from a manual test">Probe</RowLabel>
-            <CInputGroupText title="Calibrate the probe every (0 - no reminder)">
+            <RowLabel title={tr('The probe\'s calibration interval and how far it may differ from a manual test')}>{tr('Probe')}</RowLabel>
+            <CInputGroupText title={tr('Calibrate the probe every (0 - no reminder)')}>
               <SmallIcon>
                 <ScheduleIcon />
               </SmallIcon>
-              every
+              {tr('every')}
             </CInputGroupText>
             <NumberCell
               value={edits.value(probe.interval)}
               onCommit={(n) => edits.commit(probe.interval, n)}
               check={nonNegative}
-              label={`${title} calibration interval, days`}
+              label={tr('{{title}} calibration interval, days', { title })}
               step={1}
             />
-            <CInputGroupText>days</CInputGroupText>
+            <CInputGroupText>{tr('days')}</CInputGroupText>
             {probe.tolerance && (
               <>
-                <CInputGroupText title="How far the probe may differ from a fresh manual test - more asks for a calibration">
+                <CInputGroupText title={tr('How far the probe may differ from a fresh manual test - more asks for a calibration')}>
                   <SmallIcon>
                     <CaliperIcon />
                   </SmallIcon>
-                  vs test ±
+                  {tr('vs test ±')}
                 </CInputGroupText>
                 <NumberCell
                   value={edits.value(probe.tolerance)}
                   onCommit={(n) => edits.commit(probe.tolerance, n)}
                   check={positive}
-                  label={`${title} tolerance against a manual test`}
+                  label={tr('{{title}} tolerance against a manual test', { title })}
                 />
                 {v.unit && <CInputGroupText>{v.unit}</CInputGroupText>}
               </>
@@ -328,13 +331,13 @@ const Co2ModeRow = ({ edits }) => {
   const mode = edits.value({ owner: 'co2', path: ['mode'] })
   return (
     <div className="aq-parameter-row d-flex flex-column gap-2">
-      <div className="fw-semibold fs-4">CO2 dosing</div>
+      <div className="fw-semibold fs-4">{tr('CO2 dosing')}</div>
       <CInputGroup>
-        <RowLabel>By</RowLabel>
+        <RowLabel>{tr('By')}</RowLabel>
         <CFormSelect
           value={mode}
           onChange={(e) => edits.commit({ owner: 'co2', path: ['mode'] }, e.target.value)}
-          aria-label="CO2 dosing mode"
+          aria-label={tr('CO2 dosing mode')}
         >
           {CO2_MODES.map(([value, text]) => (
             <option key={value} value={value}>
@@ -344,12 +347,12 @@ const Co2ModeRow = ({ edits }) => {
         </CFormSelect>
         {mode === 'co2' && (
           <>
-            <CInputGroupText title="Used while there is no KH test yet">KH without a test</CInputGroupText>
+            <CInputGroupText title={tr('Used while there is no KH test yet')}>{tr('KH without a test')}</CInputGroupText>
             <NumberCell
               value={edits.value({ owner: 'co2', path: ['co2', 'khFallback'] })}
               onCommit={(n) => edits.commit({ owner: 'co2', path: ['co2', 'khFallback'] }, n)}
               check={positive}
-              label="KH without a test"
+              label={tr('KH without a test')}
               step={0.5}
               width="6rem"
             />
@@ -359,13 +362,13 @@ const Co2ModeRow = ({ edits }) => {
       </CInputGroup>
       <div className="form-text">
         {mode === 'schedule'
-          ? 'The valve is open for the whole CO2 window - pH has no target.'
-          : 'The target of the pH row below: ' +
+          ? tr('The valve is open for the whole CO2 window - pH has no target.')
+          : tr('The target of the pH row below:') +
             (mode === 'phDrop'
-              ? 'the drop from the morning pH (1.0 is about 30 mg/L CO2).'
+              ? tr('the drop from the morning pH (1.0 is about 30 mg/L CO2).')
               : mode === 'ph'
-                ? 'the pH band itself.'
-                : 'CO2 in mg/L, turned into pH with the latest KH test.')}
+                ? tr('the pH band itself.')
+                : tr('CO2 in mg/L, turned into pH with the latest KH test.'))}
       </div>
     </div>
   )
@@ -374,20 +377,20 @@ const Co2ModeRow = ({ edits }) => {
 // The light's target: its daily energy (the light process's `whDay`); its
 // drawing as tall as the fields, like the supplies' (SupplyRow).
 const LightTargetRow = ({ edits }) => (
-  <SupplyRow view={DAILY_LIGHT_VIEW} label="Daily light" drawing={<DailyLightDrawing />}>
+  <SupplyRow view={DAILY_LIGHT_VIEW} label={tr('Daily light')} drawing={<DailyLightDrawing />}>
     <div className="fw-semibold fs-4 lh-sm">
-      Light<span className="text-body-secondary fw-normal">, Wh a day</span>
+      {tr('Light')}<span className="text-body-secondary fw-normal">{tr(', Wh a day')}</span>
     </div>
     <CInputGroup>
-      <RowLabel color="var(--cui-success)">Target</RowLabel>
+      <RowLabel color="var(--cui-success)">{tr('Target')}</RowLabel>
       <NumberCell
         value={edits.value({ owner: 'light', path: ['whDay'] })}
         onCommit={(n) => edits.commit({ owner: 'light', path: ['whDay'] }, n)}
         check={positive}
-        label="Light - daily energy target, Wh"
+        label={tr('Light - daily energy target, Wh')}
         step={10}
       />
-      <CInputGroupText>Wh a day</CInputGroupText>
+      <CInputGroupText>{tr('Wh a day')}</CInputGroupText>
     </CInputGroup>
     <div className="form-text mt-0">The light&apos;s program is scaled to it (Main Light shows when its template can&apos;t reach it).</div>
   </SupplyRow>
@@ -420,13 +423,13 @@ const ParametersPane = ({ elements, onValueChange, live, edits, services, users 
   }
   const tdsRow = edits.has('waterQuality') && (
     <CInputGroup>
-      <RowLabel title="TDS = EC x factor - depends on the water and the method">Factor</RowLabel>
-      <CInputGroupText>TDS = EC x</CInputGroupText>
+      <RowLabel title={tr('TDS = EC x factor - depends on the water and the method')}>{tr('Factor')}</RowLabel>
+      <CInputGroupText>{tr('TDS = EC x')}</CInputGroupText>
       <NumberCell
         value={edits.value({ owner: 'waterQuality', path: ['tdsFactor'] })}
         onCommit={(n) => edits.commit({ owner: 'waterQuality', path: ['tdsFactor'] }, n)}
         check={(n) => n !== null && n > 0 && n <= 1}
-        label="TDS factor"
+        label={tr('TDS factor')}
         step={0.01}
       />
     </CInputGroup>

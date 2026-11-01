@@ -1,6 +1,9 @@
 import React from 'react'
 import { cilStar } from '@coreui/icons'
 import IconButton from 'src/components/IconButton'
+import { packageT } from 'src/i18n'
+// the package's words (its own locales/, then the core's)
+const t = packageT('aquarium-light-control')
 
 // "Is this the one" action-bar toggle (Light Profiles / Power Curves
 // Actions column, AGENTS_TO_DO.md 2026-09-06; reused by Programs'
@@ -17,7 +20,7 @@ import IconButton from 'src/components/IconButton'
 // no-op (`disabled` when `active`) - there is no "unset", same rule the
 // delete-protection tooltip already states ("set a different default/
 // active one first").
-const DefaultToggle = ({ active, onClick, disabled, label = 'Default' }) => (
+const DefaultToggle = ({ active, onClick, disabled, label = t('Default') }) => (
   <IconButton
     icon={cilStar}
     size="sm"
@@ -31,7 +34,7 @@ const DefaultToggle = ({ active, onClick, disabled, label = 'Default' }) => (
     variant={active ? null : 'outline'}
     disabled={disabled || active}
     title={label}
-    ariaLabel={active ? label : `Set as ${label.toLowerCase()}`}
+    ariaLabel={active ? label : t('Set as {{toLowerCase}}', { toLowerCase: label.toLowerCase() })}
     onClick={onClick}
   />
 )

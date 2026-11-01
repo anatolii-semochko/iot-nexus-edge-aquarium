@@ -1,0 +1,9 @@
+{
+  "Actual (simulated)": "Фактично (симуляція)",
+  "Channel": "Канал",
+  "No light channel devices on this node.": "На цій ноді немає пристроїв каналів світла.",
+  "Ramp rate (W/s)": "Швидкість зміни (W/s)",
+  "Ramp rate:": "Швидкість зміни:",
+  "converged": "досягнуто",
+  "ramping": "змінюється"
+}

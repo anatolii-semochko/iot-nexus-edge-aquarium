@@ -1,4 +1,7 @@
 import { zoneAt } from 'src/components/indicators/PrecisionRoundGauge'
+import { packageT } from 'src/i18n'
+// the package's words (its own locales/, then the core's)
+const t = packageT('aquarium-dashboard')
 
 // Display modes of the info panel's round gauges (AGENTS_TO_DO.md
 // 2026-10-06): analog (as before, now up to three values on nested
@@ -26,12 +29,12 @@ export const SERIES_COLORS = ['#2b2f36', '#1f5fbf', '#8a4b1c']
 
 // Graph periods, in the order the period chip cycles them.
 export const PERIODS = [
-  { id: '1d', label: '1d', title: 'Today' },
-  { id: '2d', label: '2d', title: 'Yesterday and today' },
-  { id: '1w', label: '1w', title: 'Week' },
-  { id: '1m', label: '1m', title: 'Month' },
-  { id: '3m', label: '3m', title: 'Three months' },
-  { id: '1y', label: '1y', title: 'Year' },
+  { id: '1d', label: '1d', title: t('Today') },
+  { id: '2d', label: '2d', title: t('Yesterday and today') },
+  { id: '1w', label: '1w', title: t('Week') },
+  { id: '1m', label: '1m', title: t('Month') },
+  { id: '3m', label: '3m', title: t('Three months') },
+  { id: '1y', label: '1y', title: t('Year') },
 ]
 const HOUR = 3600 * 1000
 const DAY = 24 * HOUR
@@ -127,6 +130,6 @@ export const worstZone = (values) => {
 
 export const formatValue = (v) => {
   if (!hasReading(v)) return '—'
-  if (v.onoff) return v.value ? 'On' : 'Off'
+  if (v.onoff) return v.value ? t('On') : t('Off')
   return v.value.toFixed(v.decimals ?? 1)
 }

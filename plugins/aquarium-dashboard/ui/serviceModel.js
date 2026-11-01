@@ -14,6 +14,9 @@ import {
   windowsMinutes,
   withServiceDefaults,
 } from '../../aquarium/services.ts'
+import { packageT } from 'src/i18n'
+// the package's words (its own locales/, then the core's)
+const tr = packageT('aquarium-dashboard')
 
 // Service -> Control's view of the aquarium's services (AGENTS_TO_DO.md
 // 2026-10-12): for each service - is it there, its live value and
@@ -25,21 +28,21 @@ import {
 // module itself), optional module]. The light first - in every list
 // (AGENTS_TO_DO.md 2026-10-15: the project's most worked-out feature).
 export const SERVICES = [
-  ['light', 'Light', 'light', [], 'light'],
-  ['filtration', 'Filtration', 'pump', ['circulation-pump'], null],
-  ['heating', 'Heating', 'heater', ['heater'], null],
-  ['aeration', 'Aeration', 'airPump', ['aeration'], null],
-  ['waterExchange', 'Water exchange', 'tap', ['fresh-water-valve'], null],
+  ['light', tr('Light'), 'light', [], 'light'],
+  ['filtration', tr('Filtration'), 'pump', ['circulation-pump'], null],
+  ['heating', tr('Heating'), 'heater', ['heater'], null],
+  ['aeration', tr('Aeration'), 'airPump', ['aeration'], null],
+  ['waterExchange', tr('Water exchange'), 'tap', ['fresh-water-valve'], null],
   ['co2', 'CO2', 'cylinder', ['co2-valve'], 'co2'],
-  ['nutrition', 'Plant Nutrition', 'dosingPump', [1, 2, 3, 4, 5].map((n) => `pump-${n}`), 'dosing'],
-  ['uv', 'UV Sterilizing', 'uv', ['uv'], null],
+  ['nutrition', tr('Plant Nutrition'), 'dosingPump', [1, 2, 3, 4, 5].map((n) => `pump-${n}`), 'dosing'],
+  ['uv', tr('UV Sterilizing'), 'uv', ['uv'], null],
 ]
   .map(([id, name, icon, roles, module]) => ({ id, name, icon, roles, module }))
   // the internal filters - the k-th internal filter row (Profile) on its relay (step 6.12)
   .concat(
     INTERNAL_FILTER_IDS.map((id, k) => ({
       id,
-      name: `Internal filter ${k + 1}`,
+      name: tr('Internal filter {{v0}}', { v0: k + 1 }),
       icon: 'filter',
       roles: [internalFilterRole(id)],
       module: null,
@@ -134,7 +137,7 @@ export function scheduleConflicts(id, schedule, cfg, live) {
     schedule.rows.forEach((row, i) => {
       const rowGaps = scheduleGaps(row, theirs)
       if (rowGaps.length > 0) {
-        const text = `${SERVICE_NAMES[parent]} doesn't run ${rowGaps.map((g) => `${g.on}-${g.off}`).join(', ')}`
+        const text = tr('{{parent}} doesn\'t run {{join}}', { parent: SERVICE_NAMES[parent], join: rowGaps.map((g) => `${g.on}-${g.off}`).join(', ') })
         rowConflicts[i] = rowConflicts[i] ? `${rowConflicts[i]}; ${text}` : text
       }
     })
@@ -171,8 +174,8 @@ function working(id, live) {
 
 // Why a parent's device isn't working - the card's "forced idle" line.
 const IDLE_REASON = {
-  filtration: 'Filtration has no flow',
-  [LIGHT_PARENT]: 'The light is off',
+  filtration: tr('Filtration has no flow'),
+  [LIGHT_PARENT]: tr('The light is off'),
 }
 
 // A service's live value for its status badge (null = shows OK / Warning / Error).
@@ -197,7 +200,7 @@ function valueOf(id, live) {
       const due = m.channels.map((ch, i) => (ch.enabled && ch.dailyMl > 0 ? i : null)).filter((i) => i !== null)
       const today = (m.daily ?? []).find((d) => d.date === localDate())
       const done = due.filter((i) => (today?.ml?.[i] ?? 0) > 0).length
-      return `${done}/${due.length} doses`
+      return tr('{{done}}/{{length}} doses', { done, length: due.length })
     }
     case LIGHT_PARENT:
       return typeof live.snap.light?.totalPowerW === 'number' ? `${Math.round(live.snap.light.totalPowerW)} W` : null
@@ -242,7 +245,7 @@ export function servicesView(live) {
       warnings: messages.filter((m) => m.type === 'warning'),
       inCycle: cycles.has(s.id),
       lockedBy: lock,
-      idleBecause: holding.map((p) => IDLE_REASON[p] ?? `${SERVICE_NAMES[p]} is not running`),
+      idleBecause: holding.map((p) => IDLE_REASON[p] ?? tr('{{p}} is not running', { p: SERVICE_NAMES[p] })),
       // what the control process decided (services.ts gateOf) - e.g. outside its schedule
       gate: live.control?.metrics?.gates?.[s.id] ?? null,
       gaps,

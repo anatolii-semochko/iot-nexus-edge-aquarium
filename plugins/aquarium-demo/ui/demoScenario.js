@@ -1,3 +1,6 @@
+import { packageT } from 'src/i18n'
+// the package's words (its own locales/, then the core's)
+const tr = packageT('aquarium-demo')
 // Demo scenario for the aquarium info panel (AGENTS_TO_DO.md 2026-10-04,
 // 60 s since 2026-10-06) - a loop showing every element state, how the
 // controls react and the gauges' display modes, for a short portfolio
@@ -72,7 +75,7 @@ const APPEAR_ORDER = [
 // does not grow while CO2 is supplied).
 const CO2_LEVEL = {
   label: 'CO2',
-  title: 'Level',
+  title: tr('Level'),
   unit: 'mg/l',
   decimals: 0,
   limits: { min: 0, max: 50, errLow: 10, warnLow: 15, warnHigh: 30, errHigh: 40 },

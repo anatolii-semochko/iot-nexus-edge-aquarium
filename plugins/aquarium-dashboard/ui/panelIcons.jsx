@@ -4,6 +4,9 @@ import tapBodyUrl from './tap-body.png?inline'
 import tapWaterUrl from './tap-water.png?inline'
 import co2Url from './co2-cylinder.png?inline'
 import cloudUrl from './weather-cloud.png?inline'
+import { packageT } from 'src/i18n'
+// the package's words (its own locales/, then the core's)
+const tr = packageT('aquarium-dashboard')
 
 // Aquarium info panel elements (AGENTS_TO_DO.md 2026-09-29) - own vector
 // drawings in one line style (`line()`: same stroke width everywhere),
@@ -90,7 +93,7 @@ export const Weather = ({ x, y, state, thunder }) => {
   const look = state === 'absent' ? 'absent' : state === 'error' ? 'error' : raining ? null : 'grey'
   return (
     <g transform={`translate(${x} ${y})`}>
-      <title>Weather</title>
+      <title>{tr('Weather')}</title>
       <defs>
         <StateLook id={filterId} look={look} />
       </defs>
@@ -162,7 +165,7 @@ export const Lamp = ({ x, y, state, powerW, maxW, whDay }) => {
   const tubeMidY = 42 * sy
   return (
     <g transform={`translate(${x} ${y})`}>
-      <title>Light</title>
+      <title>{tr('Light')}</title>
       <defs>
         <clipPath id={clipId}>
           <rect x={40} y={20} width={400} height={44} rx={22} />
@@ -236,7 +239,7 @@ export const Tap = ({ x, y, state }) => {
   const maskId = useId()
   return (
     <g transform={`translate(${x} ${y})`}>
-      <title>Fresh water refill</title>
+      <title>{tr('Fresh water refill')}</title>
       <defs>
         <mask id={maskId} maskUnits="userSpaceOnUse" x={0} y={0} width={TAP_SIZE.w} height={TAP_SIZE.h}>
           <image href={tapBodyUrl} width={TAP_SIZE.w} height={TAP_SIZE.h} />
@@ -276,7 +279,7 @@ export const AirPump = ({ x, y, state }) => {
   const p = COMPRESSOR_PALETTES[state === 'absent' ? 'absent' : state === 'error' ? 'error' : 'natural']
   return (
     <g transform={`translate(${x} ${y})`}>
-      <title>Air pump (O2)</title>
+      <title>{tr('Air pump (O2)')}</title>
       <g transform="translate(10 0)">
         {/* handle */}
         <path d="M60 24 V9 Q60 6 63 6 H127 Q130 6 130 9 V24" fill="none" stroke={p.dark} strokeWidth={6} strokeLinejoin="round" />

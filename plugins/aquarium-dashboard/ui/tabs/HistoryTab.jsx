@@ -2,6 +2,9 @@ import React, { useMemo, useRef, useState } from 'react'
 import { CButton, CButtonGroup, CFormCheck, CFormInput } from '@coreui/react'
 import { useSeriesSource } from '../seriesSource'
 import { PERIODS, gaugeValues, periodDomain, withDeviceValues } from '../gaugeModel'
+import { packageT } from 'src/i18n'
+// the package's words (its own locales/, then the core's)
+const tr = packageT('aquarium-dashboard')
 
 // History tab (AGENTS_TO_DO.md 2026-10-06): the aquarium devices that log
 // their state, with checkboxes, on the left; on the right the checked
@@ -16,17 +19,17 @@ import { PERIODS, gaugeValues, periodDomain, withDeviceValues } from '../gaugeMo
 // unchecked by default. `series` = the history key ("<gauge>.<value>",
 // written by the base process - plugins/aquarium/gauges.ts).
 const SENSORS = [
-  { id: 'temp', gauge: 'temp', key: 'main', label: 'Temperature', color: '#e55353' },
+  { id: 'temp', gauge: 'temp', key: 'main', label: tr('Temperature'), color: '#e55353' },
   { id: 'o2', gauge: 'o2', key: 'main', label: 'O2', color: '#2f7fe6' },
   { id: 'ph', gauge: 'ph', key: 'main', label: 'pH', color: '#8e44ad' },
-  { id: 'ec', gauge: 'ec', key: 'main', label: 'Conductivity (EC)', color: '#16a085', off: true },
-  { id: 'no3', gauge: 'no3', key: 'main', label: 'Nitrate NO3', color: '#65a30d', off: true },
-  { id: 'nh4', gauge: 'nh4', key: 'main', label: 'Ammonium NH4', color: '#b45309', off: true },
-  { id: 'flow', gauge: 'flow', key: 'main', label: 'Flow', color: '#0e7490' },
-  { id: 'clogging', gauge: 'clogging', key: 'main', label: 'Bio-filter clogging', color: '#a16207', off: true },
-  { id: 'supply', gauge: 'supply', key: 'main', label: 'Supply pressure', color: '#64748b', darkColor: '#94a3b8', off: true },
-  { id: 'co2Pressure', gauge: 'co2Days', key: 'pressure', label: 'CO2 storage', color: '#1f2937', darkColor: '#cbd5e1' },
-  { id: 'roomTemp', gauge: 'roomTemp', key: 'main', label: 'Room temperature', color: '#f97316', off: true },
+  { id: 'ec', gauge: 'ec', key: 'main', label: tr('Conductivity (EC)'), color: '#16a085', off: true },
+  { id: 'no3', gauge: 'no3', key: 'main', label: tr('Nitrate NO3'), color: '#65a30d', off: true },
+  { id: 'nh4', gauge: 'nh4', key: 'main', label: tr('Ammonium NH4'), color: '#b45309', off: true },
+  { id: 'flow', gauge: 'flow', key: 'main', label: tr('Flow'), color: '#0e7490' },
+  { id: 'clogging', gauge: 'clogging', key: 'main', label: tr('Bio-filter clogging'), color: '#a16207', off: true },
+  { id: 'supply', gauge: 'supply', key: 'main', label: tr('Supply pressure'), color: '#64748b', darkColor: '#94a3b8', off: true },
+  { id: 'co2Pressure', gauge: 'co2Days', key: 'pressure', label: tr('CO2 storage'), color: '#1f2937', darkColor: '#cbd5e1' },
+  { id: 'roomTemp', gauge: 'roomTemp', key: 'main', label: tr('Room temperature'), color: '#f97316', off: true },
   // fresh-water filter cartridges, share left (2026-10-10)
   ...[['1', '#94a3b8'], ['2', '#d6a85c'], ['3', '#475569', '#cbd5e1']].map(([n, color, darkColor]) => ({
     id: `cartridge${n}`, gauge: `cartridge${n}`, key: 'main', series: `cartridge${n}.level`, cartridge: true, color, darkColor,
@@ -36,11 +39,11 @@ const SENSORS = [
 // Activities - a gauge's own on/off value, the pump power, or a device
 // element's state (UV, dosing pumps).
 const ACTIVITIES = [
-  { id: 'heater', gauge: 'temp', key: 'heating', label: 'Heater', color: '#e55353' },
-  { id: 'compressor', gauge: 'o2', key: 'aeration', label: 'Compressor (O2)', color: '#2f7fe6' },
-  { id: 'co2Supply', gauge: 'co2Days', key: 'supply', label: 'CO2 supply', color: '#1f2937', darkColor: '#cbd5e1' },
-  { id: 'pumpPower', gauge: 'flow', key: 'power', label: 'Circulation pump power', color: '#0e7490' },
-  { id: 'uv', device: 'uv', activity: 'uv', series: 'uv.on', label: 'UV sterilizer', color: '#06b6d4' },
+  { id: 'heater', gauge: 'temp', key: 'heating', label: tr('Heater'), color: '#e55353' },
+  { id: 'compressor', gauge: 'o2', key: 'aeration', label: tr('Compressor (O2)'), color: '#2f7fe6' },
+  { id: 'co2Supply', gauge: 'co2Days', key: 'supply', label: tr('CO2 supply'), color: '#1f2937', darkColor: '#cbd5e1' },
+  { id: 'pumpPower', gauge: 'flow', key: 'power', label: tr('Circulation pump power'), color: '#0e7490' },
+  { id: 'uv', device: 'uv', activity: 'uv', series: 'uv.on', label: tr('UV sterilizer'), color: '#06b6d4' },
   ...['1', '2', '3', '4', '5'].map((n) => ({ id: `dosing${n}`, device: `pump${n}`, series: `pump${n}.on`, bottle: `bottle${n}`, activity: 'dosing' })),
 ].map((c) => ({ series: `${c.gauge}.${c.key}`, ...c }))
 // The charts' style - the energy's and the heating's (the user, 2026-10-30; the black background of
@@ -58,7 +61,7 @@ const DARK_COLORS_CSS = [...SENSORS, ...ACTIVITIES]
   .filter((c) => c.darkColor)
   .map((c) => `[data-coreui-theme='dark'] .aq-history { --aq-line-${c.id}: ${c.darkColor} }`)
   .join('\n')
-const PERIOD_OPTIONS = [...PERIODS.map((p) => ({ id: p.id, label: p.title })), { id: 'custom', label: 'Custom' }]
+const PERIOD_OPTIONS = [...PERIODS.map((p) => ({ id: p.id, label: p.title })), { id: 'custom', label: tr('Custom') }]
 
 const GUTTER = 150 // left: y labels / activity names
 const WIDTH = 1000
@@ -126,7 +129,7 @@ const HistoryTab = ({ elements }) => {
   const el = useMemo(() => Object.fromEntries(elements.map((e) => [e.id, e])), [elements])
   const named = (ch) => ({
     ...ch,
-    label: ch.label ?? (ch.cartridge && el[ch.gauge] ? `${el[ch.gauge].name} cartridge, left` : null) ?? (ch.bottle && el[ch.bottle === true ? ch.gauge : ch.bottle] ? `Fertilizer ${el[ch.bottle === true ? ch.gauge : ch.bottle].fertilizer}${ch.activity ? ' dosing' : ' level'}` : ch.id),
+    label: ch.label ?? (ch.cartridge && el[ch.gauge] ? tr('{{name}} cartridge, left', { name: el[ch.gauge].name }) : null) ?? (ch.bottle && el[ch.bottle === true ? ch.gauge : ch.bottle] ? tr('Fertilizer {{fertilizer}}{{v1}}', { fertilizer: el[ch.bottle === true ? ch.gauge : ch.bottle].fertilizer, v1: ch.activity ? ' dosing' : ' level' }) : ch.id),
     color: ch.color ?? el[ch.bottle === true ? ch.gauge : ch.bottle]?.capColor ?? '#64748b',
   })
   const lineColor = (c) => (c.darkColor ? `var(--aq-line-${c.id}, ${c.color})` : c.color)
@@ -182,8 +185,8 @@ const HistoryTab = ({ elements }) => {
       <style>{DARK_COLORS_CSS}</style>
       <div style={{ minWidth: '13rem' }}>
         {[
-          ['Sensors', sensors],
-          ['Activity', activities],
+          [tr('Sensors'), sensors],
+          [tr('Activity'), activities],
         ].map(([title, list]) => (
           <div key={title} className="mb-3">
             <div className="small text-uppercase fw-semibold text-body-secondary mb-1">{title}</div>

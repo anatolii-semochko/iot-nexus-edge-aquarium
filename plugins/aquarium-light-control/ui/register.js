@@ -9,6 +9,9 @@ import { dashboardRegistry } from 'src/dashboardRegistry'
 import { processTypeRegistry } from 'src/processTypeRegistry'
 import { AquariumLightControlProcessPanel } from './AquariumLightControlPanel'
 import AquariumLightControlSettingsSection from './AquariumLightControlSettingsSection'
+import { packageT } from 'src/i18n'
+// the package's words (its own locales/, then the core's)
+const t = packageT('aquarium-light-control')
 
 // Processes: the control frame and the fast test only - the rest is in
 // the aquarium's Service -> Main Light (AGENTS_TO_DO.md 2026-10-15)
@@ -27,8 +30,8 @@ processTypeRegistry.registerSettingsSection(
 // frame and the fast test - as in Processes
 dashboardRegistry.registerComponent({
   key: 'light.control',
-  title: 'Light control',
-  description: "The light's mode, power and day curves, the fast test",
+  title: t('Light control'),
+  description: t('The light\'s mode, power and day curves, the fast test'),
   processKind: 'aquarium-light-control',
   Component: AquariumLightControlProcessPanel,
 })

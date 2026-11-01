@@ -1,6 +1,9 @@
 import React, { useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 import { NOW_LINE_COLOR, TOTAL_POWER_COLOR, TOTAL_POWER_FILL_OPACITY } from './theme'
 import { buildCurvePaths } from './curvePaths'
+import { packageT } from 'src/i18n'
+// the package's words (its own locales/, then the core's)
+const t = packageT('aquarium-light-control')
 
 // One universal chart, replacing the three that grew independently
 // (CurveViewer/EqualizerEditor in AquariumLightControlPowerCurvesTab.jsx,
@@ -356,7 +359,7 @@ const AquariumProfileChart = ({
       // Month/Year Profiles chart, and Day Curves/Day Profiles at
       // their own default) the content never overflows, so the title
       // was misleadingly promising a scroll that can't happen.
-      title={zoom > 1 ? 'Scroll to pan' : undefined}
+      title={zoom > 1 ? t('Scroll to pan') : undefined}
     >
       {hasBand && (
         <svg

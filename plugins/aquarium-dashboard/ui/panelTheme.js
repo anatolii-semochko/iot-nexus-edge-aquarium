@@ -1,3 +1,6 @@
+import { packageT } from 'src/i18n'
+// the package's words (its own locales/, then the core's)
+const t = packageT('aquarium-dashboard')
 // Shared look of the aquarium info panel (AGENTS_TO_DO.md 2026-09-29) -
 // every element is drawn with the same line style and recolored by its
 // state, so the whole panel reads as one set.
@@ -5,10 +8,10 @@
 // Element states, in the order the demo table offers them.
 export const STATES = ['absent', 'inactive', 'active', 'error']
 export const STATE_LABELS = {
-  absent: 'Not added',
-  inactive: 'Inactive',
-  active: 'Active',
-  error: 'Error',
+  absent: t('Not added'),
+  inactive: t('Inactive'),
+  active: t('Active'),
+  error: t('Error'),
 }
 export const STATE_COLORS = {
   absent: '#c3cad3', // light grey - no device / not in the configuration

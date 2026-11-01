@@ -3,6 +3,9 @@ import { CSpinner, CTable, CTableBody, CTableDataCell, CTableHead, CTableHeaderC
 import { request } from 'src/api/client'
 import { roleMissing } from '../../../aquarium/gauges.ts'
 import { useDashboardSource } from '../dashboardSource'
+import { packageT } from 'src/i18n'
+// the package's words (its own locales/, then the core's)
+const t = packageT('aquarium-dashboard')
 
 // Statistic tab (AGENTS_TO_DO.md 2026-10-06): what the aquarium consumes -
 // water, CO2, each fertilizer, electricity per device - today, this month
@@ -20,18 +23,18 @@ const startOf = (unit) => {
   return d.getTime()
 }
 const LIVE_PERIODS = [
-  ['Today', 'day'],
-  ['This month', 'month'],
-  ['This year', 'year'],
+  [t('Today'), 'day'],
+  [t('This month'), 'month'],
+  [t('This year'), 'year'],
 ]
 // [energy key, name, the device role it needs (null - the light module)]
 const ENERGY = [
-  ['light', 'Main Light', null],
-  ['heater', 'Heater', 'heater'],
-  ['pump', 'Circulation pump', 'circulation-pump'],
-  ['aerator', 'Air compressor', 'aeration'],
-  ['uv', 'UV sterilizer', 'uv'],
-  ['dosing', 'Fertilizer pumps', 'pump-1'],
+  ['light', t('Main Light'), null],
+  ['heater', t('Heater'), 'heater'],
+  ['pump', t('Circulation pump'), 'circulation-pump'],
+  ['aerator', t('Air compressor'), 'aeration'],
+  ['uv', t('UV sterilizer'), 'uv'],
+  ['dosing', t('Fertilizer pumps'), 'pump-1'],
 ]
 
 // Rows from the three periods' statistics: [group, name, unit, values[],
@@ -43,21 +46,21 @@ const liveRows = (stats, live) => {
   const gramsPerBar = ((((snap.equipment.co2StorageL ?? 100) / 1000) * 1e5) / (188.9 * 293)) * 1000
   const names = snap.dosing?.channels?.map((c) => c.name) ?? []
   const rows = []
-  if (has('fresh-water-counter')) rows.push(['Water', 'Fresh water (water change)', 'L', stats.map((s) => s.counters.freshL ?? 0), 1])
+  if (has('fresh-water-counter')) rows.push([t('Water'), t('Fresh water (water change)'), 'L', stats.map((s) => s.counters.freshL ?? 0), 1])
   // a liquid cylinder's pressure doesn't fall with use - its CO2 from the bubbles counted
   if (snap.co2 && snap.equipment.co2StorageType === 'liquid' && has('bubble-counter')) {
-    rows.push(['CO2', 'CO2 (from the bubbles)', 'g', stats.map((s) => ((s.counters.bubbles ?? 0) * snap.equipment.co2BubbleMg) / 1000), 0])
+    rows.push(['CO2', t('CO2 (from the bubbles)'), 'g', stats.map((s) => ((s.counters.bubbles ?? 0) * snap.equipment.co2BubbleMg) / 1000), 0])
   } else if (snap.co2 && has('cylinder-pressure')) {
-    rows.push(['CO2', 'CO2 (from the storage pressure)', 'g', stats.map((s) => s.co2PressureDropBar * gramsPerBar), 0])
+    rows.push(['CO2', t('CO2 (from the storage pressure)'), 'g', stats.map((s) => s.co2PressureDropBar * gramsPerBar), 0])
   }
   if (snap.dosing) {
     names.forEach((name, i) => {
-      if (has(`pump-${i + 1}`)) rows.push(['Fertilizers', name, 'ml', stats.map((s) => s.counters[`dosed${i + 1}`] ?? 0), 1])
+      if (has(`pump-${i + 1}`)) rows.push([t('Fertilizers'), name, 'ml', stats.map((s) => s.counters[`dosed${i + 1}`] ?? 0), 1])
     })
   }
   ENERGY.forEach(([key, name, role]) => {
     if (role ? !has(role) : !snap.light) return
-    rows.push(['Electricity', name, 'kWh', stats.map((s) => (s.energyWh[key] ?? 0) / 1000), 2])
+    rows.push([t('Electricity'), name, 'kWh', stats.map((s) => (s.energyWh[key] ?? 0) / 1000), 2])
   })
   return rows
 }
@@ -82,8 +85,8 @@ const StatTable = ({ periods, rows }) => (
   <CTable small hover responsive className="align-middle mb-0">
     <CTableHead>
       <CTableRow>
-        <CTableHeaderCell>Resource</CTableHeaderCell>
-        <CTableHeaderCell>Unit</CTableHeaderCell>
+        <CTableHeaderCell>{t('Resource')}</CTableHeaderCell>
+        <CTableHeaderCell>{t('Unit')}</CTableHeaderCell>
         {periods.map((label) => (
           <CTableHeaderCell key={label} className="text-end">
             {label}

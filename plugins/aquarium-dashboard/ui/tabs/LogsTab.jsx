@@ -10,6 +10,9 @@ import ResetFiltersButton from 'src/components/ResetFiltersButton'
 import TablePagination from 'src/components/table/TablePagination'
 import TableSearchInput from 'src/components/table/TableSearchInput'
 import { WEM_TYPE_META } from 'src/components/header/wemTypeMeta'
+import { packageT } from 'src/i18n'
+// the package's words (its own locales/, then the core's)
+const t = packageT('aquarium-dashboard')
 
 // Logs tab (AGENTS_TO_DO.md 2026-10-06): the aquarium's WEM log - real
 // data, the same `GET /log-messages` the header's notification center
@@ -20,12 +23,12 @@ import { WEM_TYPE_META } from 'src/components/header/wemTypeMeta'
 // list then shows only theirs (`processIds`). The demo shows all.
 
 const TYPE_OPTIONS = [
-  { key: 'all', icon: cilBell, color: 'secondary', label: 'All' },
+  { key: 'all', icon: cilBell, color: 'secondary', label: t('All') },
   ...Object.entries(WEM_TYPE_META).map(([key, meta]) => ({ key, ...meta })),
 ]
 const SCOPES = [
-  { key: 'new', label: 'New' },
-  { key: 'all', label: 'All' },
+  { key: 'new', label: t('New') },
+  { key: 'all', label: t('All') },
 ]
 
 const LogsTab = ({ processes: scoped }) => {
@@ -101,7 +104,7 @@ const LogsTab = ({ processes: scoped }) => {
             </CButton>
           ))}
         </div>
-        <IconButton icon={cilReload} size="sm" center onClick={() => setReload((r) => r + 1)} ariaLabel="Reload" />
+        <IconButton icon={cilReload} size="sm" center onClick={() => setReload((r) => r + 1)} ariaLabel={t('Reload')} />
       </div>
       <CNav variant="underline" className="mb-2">
         {SCOPES.map((s) => (
@@ -115,7 +118,7 @@ const LogsTab = ({ processes: scoped }) => {
       <CRow className="mb-2 g-2">
         <CCol xs="auto">
           <CFormSelect size="sm" value={processId} onChange={(e) => withPageReset(setProcessId)(e.target.value)}>
-            <option value="">{scoped ? 'All of this aquarium' : 'All processes'}</option>
+            <option value="">{scoped ? t('All of this aquarium') : t('All processes')}</option>
             {processes.map((p) => (
               <option key={p.id} value={p.id}>
                 {p.name}
@@ -124,7 +127,7 @@ const LogsTab = ({ processes: scoped }) => {
           </CFormSelect>
         </CCol>
         <CCol xs="auto">
-          <TableSearchInput key={searchKey} value={search} onSearch={withPageReset(setSearch)} placeholder="Search by text..." />
+          <TableSearchInput key={searchKey} value={search} onSearch={withPageReset(setSearch)} placeholder={t('Search by text...')} />
         </CCol>
         <CCol className="d-flex justify-content-end">
           <ResetFiltersButton
@@ -144,15 +147,15 @@ const LogsTab = ({ processes: scoped }) => {
           <CSpinner color="primary" />
         </div>
       ) : items.length === 0 ? (
-        <CAlert color="info">Nothing here.</CAlert>
+        <CAlert color="info">{t('Nothing here.')}</CAlert>
       ) : (
         <CTable small hover responsive className="align-middle mb-0">
           <CTableHead>
             <CTableRow>
-              <CTableHeaderCell>Time</CTableHeaderCell>
-              <CTableHeaderCell>Process</CTableHeaderCell>
-              <CTableHeaderCell>Message</CTableHeaderCell>
-              <CTableHeaderCell className="text-end">Read</CTableHeaderCell>
+              <CTableHeaderCell>{t('Time')}</CTableHeaderCell>
+              <CTableHeaderCell>{t('Process')}</CTableHeaderCell>
+              <CTableHeaderCell>{t('Message')}</CTableHeaderCell>
+              <CTableHeaderCell className="text-end">{t('Read')}</CTableHeaderCell>
             </CTableRow>
           </CTableHead>
           <CTableBody>
@@ -165,7 +168,7 @@ const LogsTab = ({ processes: scoped }) => {
                   {item.hidden ? (
                     item.hidden_by_user && <ReadByAvatar user={item.hidden_by_user} at={item.hidden_at} />
                   ) : (
-                    <IconButton icon={cilX} size="sm" center title="Mark as read" onClick={() => dismiss(item.id)} ariaLabel="Mark as read" />
+                    <IconButton icon={cilX} size="sm" center title={t('Mark as read')} onClick={() => dismiss(item.id)} ariaLabel={t('Mark as read')} />
                   )}
                 </CTableDataCell>
               </CTableRow>

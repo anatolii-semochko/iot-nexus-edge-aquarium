@@ -11,29 +11,32 @@ import React from 'react'
 import { dashboardRegistry } from 'src/dashboardRegistry'
 import AquariumDashboard from './AquariumDashboard'
 import PhotoAvatar from './PhotoAvatar'
+import { packageT } from 'src/i18n'
+// the package's words (its own locales/, then the core's)
+const t = packageT('aquarium-dashboard')
 
 // (a .js file - no JSX)
 const h = React.createElement
 const Scene = ({ process }) => h(AquariumDashboard, { aquariumId: process.node_id, part: 'scene' })
 // the cards' pictures (avatars): the scene scaled into the block (the first - "auto"), the newest photo
 const AVATARS = [
-  { key: 'scene', title: 'The scene', Component: Scene, fit: true },
-  { key: 'photo', title: 'The newest photo', Component: PhotoAvatar },
+  { key: 'scene', title: t('The scene'), Component: Scene, fit: true },
+  { key: 'photo', title: t('The newest photo'), Component: PhotoAvatar },
 ]
 
 dashboardRegistry.register(AquariumDashboard)
 dashboardRegistry.registerComponent({
   key: 'aquarium.dashboard',
-  title: 'Aquarium dashboard',
-  description: 'The aquarium whole: the light, the scene, the cabinet with its photo and maintenance',
+  title: t('Aquarium dashboard'),
+  description: t('The aquarium whole: the light, the scene, the cabinet with its photo and maintenance'),
   processKind: 'aquarium-control',
   Component: ({ process }) => h(AquariumDashboard, { aquariumId: process.node_id }),
   avatars: AVATARS,
 })
 dashboardRegistry.registerComponent({
   key: 'aquarium.scene',
-  title: 'Aquarium scene',
-  description: 'The tank with its live gauges and equipment',
+  title: t('Aquarium scene'),
+  description: t('The tank with its live gauges and equipment'),
   processKind: 'aquarium-control',
   Component: Scene,
   avatars: AVATARS,

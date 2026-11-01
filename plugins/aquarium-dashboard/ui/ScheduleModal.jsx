@@ -6,6 +6,9 @@ import { NumberField, SelectField, TimeInput, TimesField, WindowsField } from '.
 import { Field } from './tabs/formParts'
 import NestedDialog from './NestedDialog'
 import { configsOf, scheduleConflicts, scheduleOf } from './serviceModel'
+import { packageT } from 'src/i18n'
+// the package's words (its own locales/, then the core's)
+const t = packageT('aquarium-dashboard')
 
 // A service's schedule (AGENTS_TO_DO.md 2026-10-12; since 2026-10-14
 // opened from Service -> Settings -> Schedules) - a popup over the Service
@@ -16,14 +19,14 @@ import { configsOf, scheduleConflicts, scheduleOf } from './serviceModel'
 // while editing; on Save the rows are sorted by time.
 
 const NOTES = {
-  filtration: 'When the circulation pump runs. By default all day.',
-  internalFilter: "When this internal filter's pump runs. By default all day.",
-  heating: 'When the heater may heat (e.g. only on the night tariff). By default all day.',
-  aeration: 'When the air pump runs - in AUTO the fallback when the O2 sensor fails.',
-  waterExchange: "The day's fresh water, split into equal doses at these times.",
-  co2: 'CO2 is never supplied in the dark.',
-  nutrition: 'One dose per channel a day, channels one after another.',
-  uv: 'When the UV lamp is on.',
+  filtration: t('When the circulation pump runs. By default all day.'),
+  internalFilter: t('When this internal filter\'s pump runs. By default all day.'),
+  heating: t('When the heater may heat (e.g. only on the night tariff). By default all day.'),
+  aeration: t('When the air pump runs - in AUTO the fallback when the O2 sensor fails.'),
+  waterExchange: t('The day\'s fresh water, split into equal doses at these times.'),
+  co2: t('CO2 is never supplied in the dark.'),
+  nutrition: t('One dose per channel a day, channels one after another.'),
+  uv: t('When the UV lamp is on.'),
 }
 
 // services keeping their schedule in the services config
@@ -115,15 +118,15 @@ const ScheduleModal = ({ service, live, onClose, container }) => {
   return (
     <NestedDialog
       container={container}
-      title={`${service.name} - Schedule`}
+      title={t('{{name}} - Schedule', { name: service.name })}
       onClose={onClose}
       footer={
         <>
           <CButton color="secondary" variant="outline" onClick={onClose}>
-            Cancel
+            {t('Cancel')}
           </CButton>
-          <CButton color="primary" disabled={busy} onClick={save} title={`Save the ${service.name} schedule`}>
-            {busy ? <CSpinner size="sm" /> : 'Save'}
+          <CButton color="primary" disabled={busy} onClick={save} title={t('Save the {{name}} schedule', { name: service.name })}>
+            {busy ? <CSpinner size="sm" /> : t('Save')}
           </CButton>
         </>
       }
@@ -132,20 +135,20 @@ const ScheduleModal = ({ service, live, onClose, container }) => {
         {error && <CAlert color="danger">{error}</CAlert>}
         <div className="form-text mt-0">{NOTES[id.startsWith('internalFilter') ? 'internalFilter' : id]}</div>
         {(ownSchedule(id) || id === 'aeration') && (
-          <WindowsField label="Windows" windows={draft.windows} onChange={(windows) => set({ windows })} conflicts={rowConflicts} />
+          <WindowsField label={t('Windows')} windows={draft.windows} onChange={(windows) => set({ windows })} conflicts={rowConflicts} />
         )}
         {id === 'waterExchange' && (
-          <TimesField label="Dose times" times={draft.times} onChange={(times) => set({ times })} conflicts={rowConflicts} />
+          <TimesField label={t('Dose times')} times={draft.times} onChange={(times) => set({ times })} conflicts={rowConflicts} />
         )}
         {id === 'uv' && (
-          <WindowsField label="Windows" windows={draft.windows} onChange={(windows) => set({ windows })} conflicts={rowConflicts} />
+          <WindowsField label={t('Windows')} windows={draft.windows} onChange={(windows) => set({ windows })} conflicts={rowConflicts} />
         )}
         {id === 'co2' &&
           (hasLight ? (
             <CRow className="g-3">
               <CCol sm={6}>
                 <NumberField
-                  label="Start before the light comes on"
+                  label={t('Start before the light comes on')}
                   unit="min"
                   value={draft.startBeforeLightMin}
                   onChange={(v) => set({ startBeforeLightMin: v })}
@@ -153,7 +156,7 @@ const ScheduleModal = ({ service, live, onClose, container }) => {
               </CCol>
               <CCol sm={6}>
                 <NumberField
-                  label="Stop before the light goes off"
+                  label={t('Stop before the light goes off')}
                   unit="min"
                   value={draft.stopBeforeLightEndMin}
                   onChange={(v) => set({ stopBeforeLightEndMin: v })}
@@ -162,7 +165,7 @@ const ScheduleModal = ({ service, live, onClose, container }) => {
             </CRow>
           ) : (
             <WindowsField
-              label="Windows (no light attached)"
+              label={t('Windows (no light attached)')}
               windows={draft.schedule}
               onChange={(schedule) => set({ schedule })}
               max={2}
@@ -172,18 +175,18 @@ const ScheduleModal = ({ service, live, onClose, container }) => {
         {id === 'nutrition' && (
           <>
             <SelectField
-              label="When"
+              label={t('When')}
               value={hasLight ? draft.mode : 'schedule'}
               onChange={(mode) => set({ mode })}
-              options={[['schedule', 'At a set time'], ...(hasLight ? [['beforeLight', 'Before the light comes on']] : [])]}
+              options={[['schedule', t('At a set time')], ...(hasLight ? [['beforeLight', t('Before the light comes on')]] : [])]}
             />
             {!hasLight || draft.mode === 'schedule' ? (
-              <Field label="Time">
+              <Field label={t('Time')}>
                 <TimeInput value={draft.time} onChange={(time) => set({ time })} />
               </Field>
             ) : (
               <NumberField
-                label="Before the light comes on"
+                label={t('Before the light comes on')}
                 unit="min"
                 value={draft.beforeLightMin}
                 onChange={(v) => set({ beforeLightMin: v })}

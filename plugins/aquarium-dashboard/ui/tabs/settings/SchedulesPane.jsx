@@ -5,6 +5,9 @@ import { DEVICE_ICONS } from '../../deviceIcons'
 import ScheduleModal from '../../ScheduleModal'
 import { configsOf, SERVICE_NAMES } from '../../serviceModel'
 import { ScheduleIcon } from '../../serviceIcons'
+import { packageT } from 'src/i18n'
+// the package's words (its own locales/, then the core's)
+const t = packageT('aquarium-dashboard')
 
 // Service -> Settings -> Schedules (AGENTS_TO_DO.md 2026-10-14; was the
 // calendar on each Control card): every service the aquarium has with
@@ -23,18 +26,18 @@ const scheduleText = (id, cfg, live) => {
       return windowsText(cfg.services[id].schedule)
     case 'aeration':
       return cfg.control.aeration.mode === 'oxygen'
-        ? `By O2 (AUTO); fallback ${windowsText(cfg.control.aeration.windows)}`
+        ? t('By O2 (AUTO); fallback {{windowsText}}', { windowsText: windowsText(cfg.control.aeration.windows) })
         : windowsText(cfg.control.aeration.windows)
     case 'waterExchange':
-      return `Doses at ${cfg.control.waterChange.times.join(', ') || 'no time'}`
+      return t('Doses at {{v0}}', { v0: cfg.control.waterChange.times.join(', ') || 'no time' })
     case 'co2':
       return live.light
-        ? `From ${cfg.co2.window.startBeforeLightMin} min before the light comes on to ${cfg.co2.window.stopBeforeLightEndMin} min before it goes off`
+        ? t('From {{startBeforeLightMin}} min before the light comes on to {{stopBeforeLightEndMin}} min before it goes off', { startBeforeLightMin: cfg.co2.window.startBeforeLightMin, stopBeforeLightEndMin: cfg.co2.window.stopBeforeLightEndMin })
         : windowsText(cfg.co2.window.schedule)
     case 'nutrition':
       return live.light && cfg.dosing.timing.mode === 'beforeLight'
-        ? `${cfg.dosing.timing.beforeLightMin} min before the light comes on`
-        : `Daily at ${cfg.dosing.timing.time}`
+        ? t('{{beforeLightMin}} min before the light comes on', { beforeLightMin: cfg.dosing.timing.beforeLightMin })
+        : t('Daily at {{time}}', { time: cfg.dosing.timing.time })
     case 'uv':
       return windowsText(cfg.control.uv.windows)
     default:
@@ -58,8 +61,8 @@ const SchedulesPane = ({ live, services, onOpenTab }) => {
           <CTable small borderless className="align-middle mb-0">
             <CTableHead>
               <CTableRow>
-                <CTableHeaderCell className="small">Service</CTableHeaderCell>
-                <CTableHeaderCell className="small">Schedule</CTableHeaderCell>
+                <CTableHeaderCell className="small">{t('Service')}</CTableHeaderCell>
+                <CTableHeaderCell className="small">{t('Schedule')}</CTableHeaderCell>
                 <CTableHeaderCell />
               </CTableRow>
             </CTableHead>
@@ -79,11 +82,11 @@ const SchedulesPane = ({ live, services, onOpenTab }) => {
                     </CTableDataCell>
                     <CTableDataCell>
                       <div className="small">
-                        {light ? 'Its program (year / month / week / day profiles)' : scheduleText(s.id, cfg, live)}
+                        {light ? t('Its program (year / month / week / day profiles)') : scheduleText(s.id, cfg, live)}
                       </div>
                       {s.gaps.length > 0 && (
                         <div className="small text-danger">
-                          {s.gaps.map((g) => `${SERVICE_NAMES[g.parent]} doesn't run ${g.on}-${g.off}`).join('; ')}
+                          {s.gaps.map((g) => t('{{v0}} doesn\'t run {{on}}-{{off}}', { v0: SERVICE_NAMES[g.parent], on: g.on, off: g.off })).join('; ')}
                         </div>
                       )}
                     </CTableDataCell>
@@ -94,12 +97,12 @@ const SchedulesPane = ({ live, services, onOpenTab }) => {
                         variant="outline"
                         className="d-inline-flex align-items-center gap-1"
                         onClick={() => (light ? onOpenTab?.('mainLight') : setOpen(s.id))}
-                        title={light ? 'The light program - Main Light' : `${s.name} - edit the schedule`}
+                        title={light ? t('The light program - Main Light') : t('{{name}} - edit the schedule', { name: s.name })}
                       >
                         <span style={{ width: '1.1rem', height: '1.1rem' }}>
                           <ScheduleIcon />
                         </span>
-                        {light ? 'Main Light' : 'Edit'}
+                        {light ? t('Main Light') : t('Edit')}
                       </CButton>
                     </CTableDataCell>
                   </CTableRow>

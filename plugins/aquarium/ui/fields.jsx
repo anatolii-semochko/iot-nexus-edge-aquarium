@@ -3,6 +3,9 @@ import { CButton, CCol, CFormInput, CFormLabel, CFormSelect, CFormSwitch, CInput
 import CIcon from '@coreui/icons-react'
 import { cilPlus, cilX } from '@coreui/icons'
 import { api } from 'src/api/client'
+import { packageT } from 'src/i18n'
+// the package's words (its own locales/, then the core's)
+const tr = packageT('aquarium')
 
 // Small form kit shared by the aquarium modules' settings sections and
 // panels (AGENTS_TO_DO.md 2026-10-09). Module-level components - defined
@@ -86,7 +89,7 @@ export const TimeInput = ({ value, onChange, endOfDay = false, invalid, size = '
       size={size}
       inputMode="numeric"
       maxLength={5}
-      placeholder="HH:MM"
+      placeholder={tr('HH:MM')}
       value={text}
       invalid={invalid}
       onChange={(e) => setText(e.target.value)}
@@ -126,7 +129,7 @@ export const TimesField = ({ label, times, onChange, min = 1, max = 24, help, co
       label={label}
       canAdd={times.length < max}
       onAdd={() => onChange([...times, times[times.length - 1] ?? '12:00'])}
-      addTitle="Add a time"
+      addTitle={tr('Add a time')}
     />
     <CRow className="g-2">
       {times.map((t, i) => (
@@ -136,9 +139,9 @@ export const TimesField = ({ label, times, onChange, min = 1, max = 24, help, co
               value={t}
               invalid={Boolean(conflicts[i])}
               onChange={(v) => onChange(times.map((x, j) => (j === i ? v : x)))}
-              aria-label="Time"
+              aria-label={tr('Time')}
             />
-            <RemoveButton disabled={times.length <= min} onClick={() => onChange(times.filter((_, j) => j !== i))} title={`Remove ${t}`} />
+            <RemoveButton disabled={times.length <= min} onClick={() => onChange(times.filter((_, j) => j !== i))} title={tr('Remove {{t}}', { t })} />
           </CInputGroup>
         </CCol>
       ))}
@@ -158,27 +161,27 @@ export const WindowsField = ({ label, windows, onChange, max = 6, conflicts = {}
       label={label}
       canAdd={windows.length < max}
       onAdd={() => onChange([...windows, { on: '08:00', off: '09:00' }])}
-      addTitle="Add a window"
+      addTitle={tr('Add a window')}
     />
-    {windows.length === 0 && <div className="small text-body-secondary">Never</div>}
+    {windows.length === 0 && <div className="small text-body-secondary">{tr('Never')}</div>}
     {windows.map((w, i) => (
       <CInputGroup size="sm" className="mb-1" key={i} title={conflicts[i]}>
-        <CInputGroupText style={{ width: '3rem' }}>On</CInputGroupText>
+        <CInputGroupText style={{ width: '3rem' }}>{tr('On')}</CInputGroupText>
         <TimeInput
           value={w.on}
           invalid={Boolean(conflicts[i])}
           onChange={(v) => onChange(windows.map((x, j) => (j === i ? { ...x, on: v } : x)))}
-          aria-label="On"
+          aria-label={tr('On')}
         />
-        <CInputGroupText style={{ width: '3rem' }}>Off</CInputGroupText>
+        <CInputGroupText style={{ width: '3rem' }}>{tr('Off')}</CInputGroupText>
         <TimeInput
           endOfDay
           value={w.off}
           invalid={Boolean(conflicts[i])}
           onChange={(v) => onChange(windows.map((x, j) => (j === i ? { ...x, off: v } : x)))}
-          aria-label="Off"
+          aria-label={tr('Off')}
         />
-        <RemoveButton onClick={() => onChange(windows.filter((_, j) => j !== i))} title={`Remove ${w.on}-${w.off}`} />
+        <RemoveButton onClick={() => onChange(windows.filter((_, j) => j !== i))} title={tr('Remove {{on}}-{{off}}', { on: w.on, off: w.off })} />
       </CInputGroup>
     ))}
   </div>
@@ -214,11 +217,10 @@ export const Stat = ({ label, value, unit, tone, decimals }) => (
 export const SignalingField = ({ groups, value, onChange, hasLeds = true }) => (
   <div>
     <div className="small text-body-secondary mb-2">
-      Message groups this node signals{hasLeds ? ' - on its LEDs (with its own state) and its buzzer' : ' - on its buzzer'}. None = the
-      buzzer stays silent{hasLeds ? ' and the LEDs show only the node itself' : ''}.
+      {tr('Message groups this node signals')}{hasLeds ? tr('- on its LEDs (with its own state) and its buzzer') : tr('- on its buzzer')}{tr('. None = the buzzer stays silent')}{hasLeds ? tr('and the LEDs show only the node itself') : ''}.
     </div>
     {(groups ?? []).length === 0 ? (
-      <div className="text-body-secondary small">No message groups yet - add some in Settings.</div>
+      <div className="text-body-secondary small">{tr('No message groups yet - add some in Settings.')}</div>
     ) : (
       groups.map((g) => (
         <CFormSwitch

@@ -34,6 +34,9 @@ import {
   isSameTestTarget,
   useTestVirtualMinute,
 } from './aquariumTest'
+import { packageT } from 'src/i18n'
+// the package's words (its own locales/, then the core's)
+const t = packageT('aquarium-light-control')
 
 const MINUTES_PER_DAY = 1440
 // Program-only editing granularity for the period table below the
@@ -530,8 +533,8 @@ const AquariumLightControlProgramsTab = ({ process }) => {
   // already enforces server-side. Nothing else references a Program, so
   // only the two guards already on the object itself apply here.
   const deleteBlockReason = (p) => {
-    if (p.is_active) return 'Cannot delete the active program - set a different one active first'
-    if (programs.length <= 1) return 'Cannot delete the last remaining program'
+    if (p.is_active) return t('Cannot delete the active program - set a different one active first')
+    if (programs.length <= 1) return t('Cannot delete the last remaining program')
     return null
   }
 
@@ -741,14 +744,14 @@ const AquariumLightControlProgramsTab = ({ process }) => {
           <CTableDataCell style={{ backgroundColor: hoverBg }}>
             <div
               className={clippingPeriods.has(i) ? 'aq-clip-blink d-inline-block w-100' : undefined}
-              title={clippingPeriods.has(i) ? "This period's Light Profile clips at least one channel against the curve's own power here - Save is blocked until it fits." : undefined}
+              title={clippingPeriods.has(i) ? t('This period\'s Light Profile clips at least one channel against the curve\'s own power here - Save is blocked until it fits.') : undefined}
             >
               <CFormSelect
                 size="sm"
                 value={period.lightProfileId ?? ''}
                 onChange={(e) => setPeriodProfile(id, i, e.target.value ? Number(e.target.value) : null)}
               >
-                <option value="">- (0W)</option>
+                <option value="">{t('- (0W)')}</option>
                 {profiles.map((prof) => (
                   <option key={prof.id} value={prof.id}>
                     {prof.icon ? `${prof.icon} ` : ''}
@@ -766,7 +769,7 @@ const AquariumLightControlProgramsTab = ({ process }) => {
                 variant="ghost"
                 disabled={i === 0}
                 onClick={() => swapOrder(id, i, -1)}
-                ariaLabel="Move up"
+                ariaLabel={t('Move up')}
               />
               <IconButton
                 icon={cilArrowBottom}
@@ -774,7 +777,7 @@ const AquariumLightControlProgramsTab = ({ process }) => {
                 variant="ghost"
                 disabled={i === draft.periods.length - 1}
                 onClick={() => swapOrder(id, i, 1)}
-                ariaLabel="Move down"
+                ariaLabel={t('Move down')}
               />
               <IconButton
                 icon={cilTrash}
@@ -783,7 +786,7 @@ const AquariumLightControlProgramsTab = ({ process }) => {
                 color="danger"
                 disabled={draft.periods.length <= 1}
                 onClick={() => removePeriod(id, i)}
-                ariaLabel="Remove period"
+                ariaLabel={t('Remove period')}
               />
             </div>
           </CTableDataCell>
@@ -815,7 +818,7 @@ const AquariumLightControlProgramsTab = ({ process }) => {
           <div className="d-flex flex-column gap-2" style={{ flex: 2 }}>
             <CFormInput
               size="sm"
-              placeholder="Name"
+              placeholder={t('Name')}
               value={draft.name}
               onChange={(e) => updateDraft(id, { name: e.target.value })}
             />
@@ -835,12 +838,12 @@ const AquariumLightControlProgramsTab = ({ process }) => {
               <CFormSelect
                 size="sm"
                 style={{ width: 'auto' }}
-                title="Diagram line style + DMCTW calculation method"
+                title={t('Diagram line style + DMCTW calculation method')}
                 value={draft.smooth ? '1' : '0'}
                 onChange={(e) => updateDraft(id, { smooth: e.target.value === '1' })}
               >
-                <option value="1">Smooth</option>
-                <option value="0">Raw</option>
+                <option value="1">{t('Smooth')}</option>
+                <option value="0">{t('Raw')}</option>
               </CFormSelect>
               <CFormSelect
                 size="sm"
@@ -857,17 +860,17 @@ const AquariumLightControlProgramsTab = ({ process }) => {
               <CFormSelect
                 size="sm"
                 style={{ width: 'auto' }}
-                title="Diagram zoom"
+                title={t('Diagram zoom')}
                 value={draft.zoom}
                 onChange={(e) => updateDraft(id, { zoom: Number(e.target.value) })}
               >
                 {ZOOM_OPTIONS.map((z) => (
                   <option key={z} value={z}>
-                    {z === 1 ? 'Fit' : `${z}x`}
+                    {z === 1 ? t('Fit') : `${z}x`}
                   </option>
                 ))}
               </CFormSelect>
-              <span className="text-body-secondary small text-nowrap align-self-center">Test:</span>
+              <span className="text-body-secondary small text-nowrap align-self-center">{t('Test:')}</span>
               <CFormSelect
                 size="sm"
                 style={{ width: 'auto' }}
@@ -876,7 +879,7 @@ const AquariumLightControlProgramsTab = ({ process }) => {
               >
                 {TEST_DURATION_OPTIONS_SEC.map((s) => (
                   <option key={s} value={s}>
-                    {s} sec
+                    {s} {t('sec')}
                   </option>
                 ))}
               </CFormSelect>
@@ -892,7 +895,7 @@ const AquariumLightControlProgramsTab = ({ process }) => {
                   })
                 }
                 onStop={() => stopAquariumTest(process.id)}
-                label={draft.name || 'Test'}
+                label={draft.name || t('Test')}
               />
             </div>
           </div>
@@ -902,7 +905,7 @@ const AquariumLightControlProgramsTab = ({ process }) => {
               ratio Day Curves' own editor uses (`CCol md={8}`/`{4}`). */}
           <CFormTextarea
             size="sm"
-            placeholder="Description"
+            placeholder={t('Description')}
             style={{ flex: 1, height: 'auto', resize: 'none' }}
             value={draft.description}
             onChange={(e) => updateDraft(id, { description: e.target.value })}
@@ -966,12 +969,12 @@ const AquariumLightControlProgramsTab = ({ process }) => {
                     disabled={!canAddPeriod}
                     title={
                       !canAddPeriod
-                        ? 'Move an earlier period boundary first - the last period is already at minimum length'
+                        ? t('Move an earlier period boundary first - the last period is already at minimum length')
                         : undefined
                     }
                     onClick={() => addPeriod(id, minDuration)}
                   >
-                    Add Period
+                    {t('Add Period')}
                   </CButton>
                 </CTableDataCell>
               </CTableRow>
@@ -991,31 +994,31 @@ const AquariumLightControlProgramsTab = ({ process }) => {
             <div
               className="text-danger small text-truncate"
               style={{ flex: '1 1 auto', minWidth: 0 }}
-              title={`These periods' assigned templates can't deliver the requested power on at least one channel: ${clippingPeriodLabels}`}
+              title={t('These periods\' assigned templates can\'t deliver the requested power on at least one channel: {{clippingPeriodLabels}}', { clippingPeriodLabels })}
             >
-              Templates can't deliver requested power at: {clippingPeriodLabels}
+              {t('Templates can\'t deliver requested power at:')} {clippingPeriodLabels}
             </div>
           )}
           <div className="d-flex align-items-center gap-3 ms-auto flex-shrink-0">
             {hasPlantChannels && metrics && (
               <span className="text-body-secondary small">
-                Plant: <span style={{ fontWeight: 600 }}>{metrics.plantWh.toFixed(0)} Wh</span>
+                {t('Plant:')} <span style={{ fontWeight: 600 }}>{metrics.plantWh.toFixed(0)} Wh</span>
                 {metrics.totalWh > 0 && ` (${((metrics.plantWh / metrics.totalWh) * 100).toFixed(1)}%)`}
               </span>
             )}
             {metrics && (
               <span className="text-body-secondary small">
-                Total: <span style={{ fontWeight: 600 }}>{metrics.totalWh.toFixed(0)} Wh</span>
+                {t('Total:')} <span style={{ fontWeight: 600 }}>{metrics.totalWh.toFixed(0)} Wh</span>
               </span>
             )}
             <CButton
               size="sm"
               color="success"
               disabled={busyId === id || clippingPeriods.size > 0}
-              title={clippingPeriods.size > 0 ? "One or more periods clip a channel against the curve's own power - fix the blinking selector(s) before saving." : undefined}
+              title={clippingPeriods.size > 0 ? t('One or more periods clip a channel against the curve\'s own power - fix the blinking selector(s) before saving.') : undefined}
               onClick={() => save(id)}
             >
-              Save
+              {t('Save')}
             </CButton>
             <CButton
               size="sm"
@@ -1024,7 +1027,7 @@ const AquariumLightControlProgramsTab = ({ process }) => {
               disabled={busyId === id}
               onClick={() => (id === 'new' ? cancelNew() : toggleOne(id))}
             >
-              Cancel
+              {t('Cancel')}
             </CButton>
           </div>
         </div>
@@ -1038,15 +1041,15 @@ const AquariumLightControlProgramsTab = ({ process }) => {
       <CTable responsive className="table-no-last-border mb-0">
         <CTableHead>
           <CTableRow>
-            <CTableHeaderCell>Name</CTableHeaderCell>
-            <CTableHeaderCell>Preview</CTableHeaderCell>
-            <CTableHeaderCell>Smooth</CTableHeaderCell>
-            <CTableHeaderCell>Max</CTableHeaderCell>
-            <CTableHeaderCell>Total</CTableHeaderCell>
-            <CTableHeaderCell>Max Total</CTableHeaderCell>
+            <CTableHeaderCell>{t('Name')}</CTableHeaderCell>
+            <CTableHeaderCell>{t('Preview')}</CTableHeaderCell>
+            <CTableHeaderCell>{t('Smooth')}</CTableHeaderCell>
+            <CTableHeaderCell>{t('Max')}</CTableHeaderCell>
+            <CTableHeaderCell>{t('Total')}</CTableHeaderCell>
+            <CTableHeaderCell>{t('Max Total')}</CTableHeaderCell>
             <CTableHeaderCell className="text-end">
               <CButton size="sm" variant="outline" color="secondary" disabled={creating} onClick={startNew}>
-                Create
+                {t('Create')}
               </CButton>
             </CTableHeaderCell>
           </CTableRow>
@@ -1056,7 +1059,7 @@ const AquariumLightControlProgramsTab = ({ process }) => {
             <React.Fragment key="new">
               <CTableRow active>
                 <CTableDataCell colSpan={7} className="text-body-secondary small border-bottom-0">
-                  New program
+                  {t('New program')}
                 </CTableDataCell>
               </CTableRow>
               <CTableRow>
@@ -1076,7 +1079,7 @@ const AquariumLightControlProgramsTab = ({ process }) => {
               <CTableRow color={p.has_conflict ? 'warning' : undefined}>
                 <CTableDataCell title={p.description || undefined} className={noBorderWhenExpanded}>
                   {p.name}
-                  {p.is_active && <span className="text-body-secondary small ms-2">(active)</span>}
+                  {p.is_active && <span className="text-body-secondary small ms-2">{t('(active)')}</span>}
                 </CTableDataCell>
                 <CTableDataCell className={noBorderWhenExpanded}>
                   <AquariumProgramPreview
@@ -1090,7 +1093,7 @@ const AquariumLightControlProgramsTab = ({ process }) => {
                 </CTableDataCell>
                 <CTableDataCell className={noBorderWhenExpanded}>
                   <CBadge color={p.calc_method === 'smooth' ? 'info' : 'secondary'}>
-                    {p.calc_method === 'smooth' ? 'Smooth' : 'Raw'}
+                    {p.calc_method === 'smooth' ? t('Smooth') : t('Raw')}
                   </CBadge>
                 </CTableDataCell>
                 <CTableDataCell className={noBorderWhenExpanded}>
@@ -1100,8 +1103,8 @@ const AquariumLightControlProgramsTab = ({ process }) => {
                     hasPlantChannels,
                     'W',
                     1,
-                    "Peak power (W) this profile's own curve declares at any point of the day, across ALL channels - its own ceiling, not scaled by Total/Day.",
-                    "Peak power (W) this profile's own curve declares at any point of the day, from PLANT channels only - its own ceiling, not scaled by Total/Day.",
+                    t('Peak power (W) this profile\'s own curve declares at any point of the day, across ALL channels - its own ceiling, not scaled by Total/Day.'),
+                    t('Peak power (W) this profile\'s own curve declares at any point of the day, from PLANT channels only - its own ceiling, not scaled by Total/Day.'),
                   )}
                 </CTableDataCell>
                 <CTableDataCell className={noBorderWhenExpanded}>
@@ -1111,8 +1114,8 @@ const AquariumLightControlProgramsTab = ({ process }) => {
                     hasPlantChannels,
                     'Wh',
                     0,
-                    'Energy (Wh) this profile would deliver over a full day at its own native power, across ALL channels, before any Total/Day scaling.',
-                    'Energy (Wh) this profile would deliver over a full day at its own native power, from PLANT channels only, before any Total/Day scaling.',
+                    t('Energy (Wh) this profile would deliver over a full day at its own native power, across ALL channels, before any Total/Day scaling.'),
+                    t('Energy (Wh) this profile would deliver over a full day at its own native power, from PLANT channels only, before any Total/Day scaling.'),
                   )}
                 </CTableDataCell>
                 <CTableDataCell className={noBorderWhenExpanded}>
@@ -1122,13 +1125,13 @@ const AquariumLightControlProgramsTab = ({ process }) => {
                     hasPlantChannels,
                     'Wh',
                     0,
-                    "The largest Total/Day (Wh) this profile could reach via uniform scaling, across ALL channels, before a channel's own power cap would distort the spectrum.",
-                    "The largest Total/Day (Wh) this profile could reach via uniform scaling, from PLANT channels only, before a channel's own power cap would distort the spectrum.",
+                    t('The largest Total/Day (Wh) this profile could reach via uniform scaling, across ALL channels, before a channel\'s own power cap would distort the spectrum.'),
+                    t('The largest Total/Day (Wh) this profile could reach via uniform scaling, from PLANT channels only, before a channel\'s own power cap would distort the spectrum.'),
                   )}
                 </CTableDataCell>
                 <CTableDataCell className={`text-end ${noBorderWhenExpanded ?? ''}`}>
                   <div className="d-flex justify-content-end gap-1">
-                    <DefaultToggle active={p.is_active} disabled={busyId === p.id} onClick={() => setActive(p.id)} label="Active" />
+                    <DefaultToggle active={p.is_active} disabled={busyId === p.id} onClick={() => setActive(p.id)} label={t('Active')} />
                     <ConfirmDeleteButton
                       itemLabel={p.name}
                       disabled={busyId === p.id || Boolean(deleteBlockReason(p))}

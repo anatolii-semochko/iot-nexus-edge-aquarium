@@ -1,5 +1,8 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react'
 import { CButton, CButtonGroup, CModal, CModalBody, CModalHeader, CModalTitle } from '@coreui/react'
+import { packageT } from 'src/i18n'
+// the package's words (its own locales/, then the core's)
+const t = packageT('aquarium-dashboard')
 
 // The photo viewer (AGENTS_TO_DO.md 2026-10-16): a photo as large as the
 // screen, with zoom - the wheel zooms around the cursor, a drag pans, a
@@ -143,10 +146,10 @@ const PhotoViewer = ({ photo, onClose }) => {
             {view ? `${Math.round(view.zoom * 100)} %` : ''}
           </span>
           <CButtonGroup size="sm">
-            <CButton color="secondary" variant="outline" disabled={!zoomable} onClick={() => zoomBy(1 / STEP)} title="Zoom out (-)">
+            <CButton color="secondary" variant="outline" disabled={!zoomable} onClick={() => zoomBy(1 / STEP)} title={t('Zoom out (-)')}>
               -
             </CButton>
-            <CButton color="secondary" variant="outline" disabled={!zoomable} onClick={() => zoomBy(STEP)} title="Zoom in (+)">
+            <CButton color="secondary" variant="outline" disabled={!zoomable} onClick={() => zoomBy(STEP)} title={t('Zoom in (+)')}>
               +
             </CButton>
             <CButton
@@ -154,16 +157,16 @@ const PhotoViewer = ({ photo, onClose }) => {
               variant="outline"
               disabled={!view}
               onClick={() => setView(centered(fitZoom))}
-              title="The whole photo (0)"
+              title={t('The whole photo (0)')}
             >
-              Fit
+              {t('Fit')}
             </CButton>
             <CButton
               color="secondary"
               variant="outline"
               disabled={!view}
               onClick={() => zoomAt(1, box.w / 2, box.h / 2)}
-              title="Real size (1)"
+              title={t('Real size (1)')}
             >
               100 %
             </CButton>
@@ -180,7 +183,7 @@ const PhotoViewer = ({ photo, onClose }) => {
           onPointerUp={onPointerUp}
           onPointerCancel={onPointerUp}
           onDoubleClick={onDoubleClick}
-          title="Wheel - zoom, drag - move, double click - fit / zoom in"
+          title={t('Wheel - zoom, drag - move, double click - fit / zoom in')}
         >
           {photo && (
             <img

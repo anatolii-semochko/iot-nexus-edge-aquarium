@@ -22,6 +22,9 @@ import { useExpandableRows } from 'src/hooks/useExpandableRows'
 import ConfirmDeleteButton from './ConfirmDeleteButton'
 import AquariumProfileChart from './AquariumProfileChart'
 import AquariumHierarchyPreview from './AquariumHierarchyPreview'
+import { packageT } from 'src/i18n'
+// the package's words (its own locales/, then the core's)
+const tr = packageT('aquarium-light-control')
 
 // "Year Profiles" tab (AGENTS_TO_DO.md 2026-09-12, Seasons/profile-
 // hierarchy spec, step 5) - top of the profile hierarchy, and the only
@@ -196,7 +199,7 @@ const AquariumLightControlYearProfilesTab = ({ process }) => {
   const mmdd = (month, day) => `${String(month).padStart(2, '0')}/${String(day).padStart(2, '0')}`
 
   const deleteBlockReason = (y) => {
-    if (yearProfiles.length <= 1) return 'Cannot delete the last remaining year profile'
+    if (yearProfiles.length <= 1) return tr('Cannot delete the last remaining year profile')
     return null
   }
 
@@ -351,26 +354,26 @@ const AquariumLightControlYearProfilesTab = ({ process }) => {
           <CFormInput
             size="sm"
             className="flex-grow-1"
-            placeholder="Name"
+            placeholder={tr('Name')}
             value={draft.name}
             onChange={(e) => updateDraft(id, { name: e.target.value })}
           />
-          <span className="text-body-secondary small text-nowrap align-self-center">Calc:</span>
+          <span className="text-body-secondary small text-nowrap align-self-center">{tr('Calc:')}</span>
           <CFormSelect
             size="sm"
             style={{ width: 'auto' }}
             value={draft.calcMethod}
             onChange={(e) => updateDraft(id, { calcMethod: e.target.value })}
           >
-            <option value="raw">Raw</option>
-            <option value="smooth">Smooth</option>
+            <option value="raw">{tr('Raw')}</option>
+            <option value="smooth">{tr('Smooth')}</option>
           </CFormSelect>
         </div>
         <CFormTextarea
           className="mb-2"
           size="sm"
           rows={2}
-          placeholder="Description"
+          placeholder={tr('Description')}
           value={draft.description}
           onChange={(e) => updateDraft(id, { description: e.target.value })}
         />
@@ -452,9 +455,9 @@ const AquariumLightControlYearProfilesTab = ({ process }) => {
                   value={p.type}
                   onChange={(e) => setPeriodType(id, i, e.target.value)}
                 >
-                  <option value="dailyProfile">Day</option>
-                  <option value="weeklyProfile">Week</option>
-                  <option value="monthlyProfile">Month</option>
+                  <option value="dailyProfile">{tr('Day')}</option>
+                  <option value="weeklyProfile">{tr('Week')}</option>
+                  <option value="monthlyProfile">{tr('Month')}</option>
                 </CFormSelect>
               </CTableDataCell>
               <CTableDataCell style={{ backgroundColor: hoverBg }}>
@@ -468,14 +471,14 @@ const AquariumLightControlYearProfilesTab = ({ process }) => {
                   return (
                     <div
                       style={referencedConflict ? { boxShadow: '0 0 0 2px var(--cui-danger, #e55353)', borderRadius: '0.25rem' } : undefined}
-                      title={referencedConflict ? 'This period references a template that already has a conflicting period.' : undefined}
+                      title={referencedConflict ? tr('This period references a template that already has a conflicting period.') : undefined}
                     >
                       <CFormSelect
                         size="sm"
                         value={p.templateId ?? ''}
                         onChange={(e) => setPeriodTemplate(id, i, e.target.value ? Number(e.target.value) : null)}
                       >
-                        <option value="">- none -</option>
+                        <option value="">{tr('- none -')}</option>
                         {options.map((t) => (
                           <option key={t.id} value={t.id}>
                             {t.name}
@@ -494,7 +497,7 @@ const AquariumLightControlYearProfilesTab = ({ process }) => {
                     variant="ghost"
                     disabled={i === 0}
                     onClick={() => swapOrder(id, i, -1)}
-                    ariaLabel="Move up"
+                    ariaLabel={tr('Move up')}
                   />
                   <IconButton
                     icon={cilArrowBottom}
@@ -502,7 +505,7 @@ const AquariumLightControlYearProfilesTab = ({ process }) => {
                     variant="ghost"
                     disabled={i === draft.periods.length - 1}
                     onClick={() => swapOrder(id, i, 1)}
-                    ariaLabel="Move down"
+                    ariaLabel={tr('Move down')}
                   />
                   <IconButton
                     icon={cilTrash}
@@ -511,7 +514,7 @@ const AquariumLightControlYearProfilesTab = ({ process }) => {
                     color="danger"
                     disabled={draft.periods.length <= 1}
                     onClick={() => removePeriod(id, i)}
-                    ariaLabel="Remove period"
+                    ariaLabel={tr('Remove period')}
                   />
                 </div>
               </CTableDataCell>
@@ -539,7 +542,7 @@ const AquariumLightControlYearProfilesTab = ({ process }) => {
                         disabled={!canAddPeriod(draft)}
                         onClick={() => addPeriod(id)}
                       >
-                        Add Period
+                        {tr('Add Period')}
                       </CButton>
                     </CTableDataCell>
                   </CTableRow>
@@ -558,14 +561,14 @@ const AquariumLightControlYearProfilesTab = ({ process }) => {
             <div
               className="text-danger small text-truncate"
               style={{ flex: '1 1 auto', minWidth: 0 }}
-              title={`These periods reference a template whose own assigned templates can't deliver the requested power: ${conflictingPeriodLabels}`}
+              title={tr('These periods reference a template whose own assigned templates can\'t deliver the requested power: {{conflictingPeriodLabels}}', { conflictingPeriodLabels })}
             >
-              Referenced templates can't deliver requested power at: {conflictingPeriodLabels}
+              {tr('Referenced templates can\'t deliver requested power at:')} {conflictingPeriodLabels}
             </div>
           )}
           <div className="d-flex align-items-center gap-2 ms-auto flex-shrink-0">
             <CButton size="sm" color="success" disabled={busyId === id} onClick={() => save(id)}>
-              Save
+              {tr('Save')}
             </CButton>
             <CButton
               size="sm"
@@ -574,7 +577,7 @@ const AquariumLightControlYearProfilesTab = ({ process }) => {
               disabled={busyId === id}
               onClick={() => (id === 'new' ? cancelNew() : toggleOne(id))}
             >
-              Cancel
+              {tr('Cancel')}
             </CButton>
           </div>
         </div>
@@ -590,15 +593,15 @@ const AquariumLightControlYearProfilesTab = ({ process }) => {
       <CTable responsive className="table-no-last-border mb-0">
         <CTableHead>
           <CTableRow>
-            <CTableHeaderCell>Name</CTableHeaderCell>
-            <CTableHeaderCell>Preview</CTableHeaderCell>
-            <CTableHeaderCell>Smooth</CTableHeaderCell>
-            <CTableHeaderCell>Max</CTableHeaderCell>
-            <CTableHeaderCell>Total</CTableHeaderCell>
-            <CTableHeaderCell>Max Total</CTableHeaderCell>
+            <CTableHeaderCell>{tr('Name')}</CTableHeaderCell>
+            <CTableHeaderCell>{tr('Preview')}</CTableHeaderCell>
+            <CTableHeaderCell>{tr('Smooth')}</CTableHeaderCell>
+            <CTableHeaderCell>{tr('Max')}</CTableHeaderCell>
+            <CTableHeaderCell>{tr('Total')}</CTableHeaderCell>
+            <CTableHeaderCell>{tr('Max Total')}</CTableHeaderCell>
             <CTableHeaderCell className="text-end">
               <CButton size="sm" variant="outline" color="secondary" disabled={creating} onClick={startNew}>
-                Create
+                {tr('Create')}
               </CButton>
             </CTableHeaderCell>
           </CTableRow>
@@ -608,7 +611,7 @@ const AquariumLightControlYearProfilesTab = ({ process }) => {
             <React.Fragment key="new">
               <CTableRow active>
                 <CTableDataCell colSpan={columnCount} className="text-body-secondary small border-bottom-0">
-                  New year profile
+                  {tr('New year profile')}
                 </CTableDataCell>
               </CTableRow>
               <CTableRow>
@@ -632,7 +635,7 @@ const AquariumLightControlYearProfilesTab = ({ process }) => {
                   </CTableDataCell>
                   <CTableDataCell className={noBorderWhenExpanded}>
                     <CBadge color={y.calc_method === 'smooth' ? 'info' : 'secondary'}>
-                      {y.calc_method === 'smooth' ? 'Smooth' : 'Raw'}
+                      {y.calc_method === 'smooth' ? tr('Smooth') : tr('Raw')}
                     </CBadge>
                   </CTableDataCell>
                   <CTableDataCell className={noBorderWhenExpanded}>
@@ -642,8 +645,8 @@ const AquariumLightControlYearProfilesTab = ({ process }) => {
                       hasPlantChannels,
                       'W',
                       1,
-                      'Peak power (W) any single day in this year could draw, across ALL channels - the highest across all its days.',
-                      'Peak power (W) any single day in this year could draw, from PLANT channels only - the highest across all its days.',
+                      tr('Peak power (W) any single day in this year could draw, across ALL channels - the highest across all its days.'),
+                      tr('Peak power (W) any single day in this year could draw, from PLANT channels only - the highest across all its days.'),
                     )}
                   </CTableDataCell>
                   <CTableDataCell className={noBorderWhenExpanded}>
@@ -653,8 +656,8 @@ const AquariumLightControlYearProfilesTab = ({ process }) => {
                       hasPlantChannels,
                       'Wh',
                       0,
-                      'Energy (Wh) the tightest day in this year would deliver at its own native power, across ALL channels - a minimum across its days, not an average, since Total/Day is one persistent dial.',
-                      'Energy (Wh) the tightest day in this year would deliver at its own native power, from PLANT channels only - a minimum across its days, not an average.',
+                      tr('Energy (Wh) the tightest day in this year would deliver at its own native power, across ALL channels - a minimum across its days, not an average, since Total/Day is one persistent dial.'),
+                      tr('Energy (Wh) the tightest day in this year would deliver at its own native power, from PLANT channels only - a minimum across its days, not an average.'),
                     )}
                   </CTableDataCell>
                   <CTableDataCell className={noBorderWhenExpanded}>
@@ -664,8 +667,8 @@ const AquariumLightControlYearProfilesTab = ({ process }) => {
                       hasPlantChannels,
                       'Wh',
                       0,
-                      'The largest Total/Day (Wh) safe for EVERY day in this year, across ALL channels - the tightest (minimum) ceiling across all of them.',
-                      'The largest Total/Day (Wh) safe for EVERY day in this year, from PLANT channels only - the tightest (minimum) ceiling across all of them.',
+                      tr('The largest Total/Day (Wh) safe for EVERY day in this year, across ALL channels - the tightest (minimum) ceiling across all of them.'),
+                      tr('The largest Total/Day (Wh) safe for EVERY day in this year, from PLANT channels only - the tightest (minimum) ceiling across all of them.'),
                     )}
                   </CTableDataCell>
                   <CTableDataCell className={`text-end ${noBorderWhenExpanded ?? ''}`}>

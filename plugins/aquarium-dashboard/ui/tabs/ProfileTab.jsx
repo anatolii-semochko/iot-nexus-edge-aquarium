@@ -8,6 +8,9 @@ import { filterProblems, MAX_FILTERS, newFilter, withControlDefaults } from '../
 import { withDosingDefaults } from '../../../aquarium/dosingConfig.ts'
 import { DEFAULT_BIOLOGY, DEFAULT_EQUIPMENT } from '../../../aquarium/model.ts'
 import { Field, FormCard, numOrNull, SaveRow, Unit } from './formParts'
+import { packageT } from 'src/i18n'
+// the package's words (its own locales/, then the core's)
+const t = packageT('aquarium-dashboard')
 
 // Service -> Profile (AGENTS_TO_DO.md 2026-10-12; was the Aquarium and Main
 // tabs): what the aquarium is and its physical make-up, in one column, by
@@ -29,30 +32,30 @@ const PROFILE_FIELDS = ['description', 'address', 'latitude', 'longitude', 'cont
 const BIOLOGY_FIELDS = ['plantsPercent', 'fishSmall', 'fishMedium', 'fishLarge']
 const TANK_FIELDS = ['volumeL', 'surfaceLengthCm', 'surfaceWidthCm', 'waterDepthCm']
 const FISH = [
-  ['fishSmall', 'Small', 'up to ~3 cm'],
-  ['fishMedium', 'Medium', '~3-8 cm'],
-  ['fishLarge', 'Large', 'over ~8 cm'],
+  ['fishSmall', t('Small'), t('up to ~3 cm')],
+  ['fishMedium', t('Medium'), t('~3-8 cm')],
+  ['fishLarge', t('Large'), t('over ~8 cm')],
 ]
 // a filter's efficiency - the user's estimate (controlConfig.ts)
 const EFFICIENCY = [
-  ['low', 'Low level'],
-  ['middle', 'Middle level'],
-  ['high', 'High level'],
+  ['low', t('Low level')],
+  ['middle', t('Middle level')],
+  ['high', t('High level')],
 ]
 // a filter's kind (controlConfig.ts FilterDef)
 const FILTER_TYPES = [
-  ['internal', 'Internal with pump'],
-  ['external', 'External inline'],
+  ['internal', t('Internal with pump')],
+  ['external', t('External inline')],
 ]
 // the equipment's electric power (W), for the energy statistics - shown with its device
 const POWERS = [
-  ['heaterWatts', 'Heater', 'heater'],
-  ['pumpWatts', 'Circulation pump, at 100 %', 'circulation-pump'],
-  ['aeratorWatts', 'Air compressor', 'aeration'],
-  ['uvWatts', 'UV sterilizer', 'uv'],
+  ['heaterWatts', t('Heater'), 'heater'],
+  ['pumpWatts', t('Circulation pump, at 100 %'), 'circulation-pump'],
+  ['aeratorWatts', t('Air compressor'), 'aeration'],
+  ['uvWatts', t('UV sterilizer'), 'uv'],
 ]
 const DESCRIPTION_HINT =
-  'What the aquarium is for and its target: grow a Dutch planted tank fast, keep a stable planted tank, raise fry, a discus tank, ...'
+  t('What the aquarium is for and its target: grow a Dutch planted tank fast, keep a stable planted tank, raise fry, a discus tank, ...')
 
 const toForm = (profile, live) => {
   const config = live.control?.config ?? {}
@@ -88,7 +91,7 @@ const toForm = (profile, live) => {
 
 const surfaceHint = (form) => {
   const area = (Number(form.surfaceLengthCm) * Number(form.surfaceWidthCm)) / 1e4
-  return area > 0 ? `${area.toFixed(2)} m² of open water surface` : 'The open water surface the water evaporates from'
+  return area > 0 ? t('{{toFixed}} m² of open water surface', { toFixed: area.toFixed(2) }) : t('The open water surface the water evaporates from')
 }
 
 // `live` - useAquariumLive's result (a real aquarium only).
@@ -170,7 +173,7 @@ const ProfileTab = ({ live }) => {
       }))
       const problems = shown.equipment ? filterProblems(filters) : []
       if (shown.equipment && form.circulationPump === 'no' && filters.some((f) => f.type === 'external'))
-        problems.push('an external filter needs the circulation pump')
+        problems.push(t('an external filter needs the circulation pump'))
       if (problems.length > 0) throw new Error(`Filters: ${problems.join('; ')}`)
 
       if (name !== live.aquarium.name) await api.renameNode(nodeId, name)
@@ -234,43 +237,43 @@ const ProfileTab = ({ live }) => {
   return (
     <div className="d-flex flex-column gap-3">
       {error && <CAlert color="danger">{error}</CAlert>}
-      <FormCard title="Aquarium">
-        <Field label="Name">
-          <CFormInput value={form.name} onChange={set('name')} title="The aquarium's name - also its node's name" />
+      <FormCard title={t('Aquarium')}>
+        <Field label={t('Name')}>
+          <CFormInput value={form.name} onChange={set('name')} title={t('The aquarium\'s name - also its node\'s name')} />
         </Field>
-        <Field label="Purpose and strategy" hint={DESCRIPTION_HINT}>
+        <Field label={t('Purpose and strategy')} hint={DESCRIPTION_HINT}>
           <CFormTextarea
             rows={4}
             value={form.description}
             onChange={set('description')}
-            placeholder="e.g. A stable Dutch planted tank, slow growth, low maintenance"
+            placeholder={t('e.g. A stable Dutch planted tank, slow growth, low maintenance')}
           />
         </Field>
       </FormCard>
 
       {shown.equipment && (
-        <FormCard title="Tank" note="Used for the water changes, evaporation and the simulation.">
-          <Field label="Water volume">
+        <FormCard title={t('Tank')} note={t('Used for the water changes, evaporation and the simulation.')}>
+          <Field label={t('Water volume')}>
             <Unit unit="L">
               <CFormInput type="number" min={1} value={form.volumeL} onChange={set('volumeL')} />
             </Unit>
           </Field>
-          <Field label="Water depth to the substrate">
+          <Field label={t('Water depth to the substrate')}>
             <Unit unit="cm">
               <CFormInput type="number" min={1} value={form.waterDepthCm} onChange={set('waterDepthCm')} />
             </Unit>
           </Field>
-          <Field label="Evaporation surface (length x width)" hint={surfaceHint(form)}>
+          <Field label={t('Evaporation surface (length x width)')} hint={surfaceHint(form)}>
             <CInputGroup>
               <CFormInput
                 type="number"
                 min={1}
                 value={form.surfaceLengthCm}
                 onChange={set('surfaceLengthCm')}
-                aria-label="Surface length"
+                aria-label={t('Surface length')}
               />
               <CInputGroupText>x</CInputGroupText>
-              <CFormInput type="number" min={1} value={form.surfaceWidthCm} onChange={set('surfaceWidthCm')} aria-label="Surface width" />
+              <CFormInput type="number" min={1} value={form.surfaceWidthCm} onChange={set('surfaceWidthCm')} aria-label={t('Surface width')} />
               <CInputGroupText>cm</CInputGroupText>
             </CInputGroup>
           </Field>
@@ -279,10 +282,10 @@ const ProfileTab = ({ live }) => {
 
       {shown.equipment && (
         <FormCard
-          title="Fish and plants"
-          note="Used for the statistics, analysis and the simulation. Empty fields use typical values (shown grey)."
+          title={t('Fish and plants')}
+          note={t('Used for the statistics, analysis and the simulation. Empty fields use typical values (shown grey).')}
         >
-          <Field label="Plants" hint="0 = none, 100 = densest planted tank - estimate by eye">
+          <Field label={t('Plants')} hint={t('0 = none, 100 = densest planted tank - estimate by eye')}>
             <Unit unit="%">
               <CFormInput
                 type="number"
@@ -294,7 +297,7 @@ const ProfileTab = ({ live }) => {
               />
             </Unit>
           </Field>
-          <Field label="Fish: small / medium / large" hint={FISH.map(([, label, size]) => `${label.toLowerCase()} ${size}`).join(', ')}>
+          <Field label={t('Fish: small / medium / large')} hint={FISH.map(([, label, size]) => `${label.toLowerCase()} ${size}`).join(', ')}>
             <CInputGroup>
               {FISH.map(([f, label, size]) => (
                 <React.Fragment key={f}>
@@ -305,11 +308,11 @@ const ProfileTab = ({ live }) => {
                     value={form[f]}
                     placeholder={String(DEFAULT_BIOLOGY[f])}
                     onChange={set(f)}
-                    title={`${label} fish, ${size}`}
+                    title={t('{{label}} fish, {{size}}', { label, size })}
                   />
                 </React.Fragment>
               ))}
-              <CInputGroupText>pcs</CInputGroupText>
+              <CInputGroupText>{t('pcs')}</CInputGroupText>
             </CInputGroup>
           </Field>
         </FormCard>
@@ -317,10 +320,10 @@ const ProfileTab = ({ live }) => {
 
       {shown.equipment && (
         <FormCard
-          title="Filters"
-          note="Internal - in the tank with its own pump (its parameters are not controlled). External inline - on the circulation loop: one permanent (the bio-filter) at most and optional ones (with a bypass) - all the optional ones are switched in and out together, as one pack (the flow has two curves: without and with the pack)."
+          title={t('Filters')}
+          note={t('Internal - in the tank with its own pump (its parameters are not controlled). External inline - on the circulation loop: one permanent (the bio-filter) at most and optional ones (with a bypass) - all the optional ones are switched in and out together, as one pack (the flow has two curves: without and with the pack).')}
         >
-          <Field label="Number of filters">
+          <Field label={t('Number of filters')}>
             <CFormSelect
               value={form.filters.length}
               onChange={(e) => {
@@ -332,7 +335,7 @@ const ProfileTab = ({ live }) => {
                   ].slice(0, n),
                 })
               }}
-              aria-label="Number of filters"
+              aria-label={t('Number of filters')}
               style={{ maxWidth: '6rem' }}
             >
               {Array.from({ length: MAX_FILTERS + 1 }, (_, i) => i).map((n) => (
@@ -347,7 +350,7 @@ const ProfileTab = ({ live }) => {
               <CFormSelect
                 value={f.type}
                 onChange={(e) => setFilter(i, { type: e.target.value })}
-                aria-label={`Filter ${i + 1} kind`}
+                aria-label={t('Filter {{v0}} kind', { v0: i + 1 })}
                 style={{ maxWidth: '11.5rem' }}
               >
                 {FILTER_TYPES.map(([v, text]) => (
@@ -358,9 +361,9 @@ const ProfileTab = ({ live }) => {
               </CFormSelect>
               <CFormInput
                 value={f.name}
-                placeholder={f.type === 'internal' ? 'Internal filter' : f.optional ? 'Optional filter' : 'Bio-filter'}
+                placeholder={f.type === 'internal' ? t('Internal filter') : f.optional ? t('Optional filter') : t('Bio-filter')}
                 onChange={(e) => setFilter(i, { name: e.target.value })}
-                aria-label={`Filter ${i + 1} name`}
+                aria-label={t('Filter {{v0}} name', { v0: i + 1 })}
               />
               <CFormInput
                 type="number"
@@ -369,16 +372,16 @@ const ProfileTab = ({ live }) => {
                 value={f.volumeL}
                 placeholder={f.type === 'external' && !f.optional ? String(DEFAULT_BIOLOGY.biofilterL) : ''}
                 onChange={(e) => setFilter(i, { volumeL: e.target.value })}
-                aria-label={`Filter ${i + 1} media volume`}
-                title="Media volume - may stay empty (the bio-filter's is used by the simulation)"
+                aria-label={t('Filter {{v0}} media volume', { v0: i + 1 })}
+                title={t('Media volume - may stay empty (the bio-filter\'s is used by the simulation)')}
                 style={{ maxWidth: '6.5rem' }}
               />
               <CInputGroupText>L</CInputGroupText>
               <CFormSelect
                 value={f.efficiency}
                 onChange={(e) => setFilter(i, { efficiency: e.target.value })}
-                aria-label={`Filter ${i + 1} efficiency`}
-                title="Efficiency - your estimate"
+                aria-label={t('Filter {{v0}} efficiency', { v0: i + 1 })}
+                title={t('Efficiency - your estimate')}
                 style={{ maxWidth: '9.5rem' }}
               >
                 {EFFICIENCY.map(([v, text]) => (
@@ -391,16 +394,16 @@ const ProfileTab = ({ live }) => {
                 value={f.type === 'external' && f.optional ? 'optional' : 'permanent'}
                 disabled={f.type !== 'external'}
                 onChange={(e) => setFilter(i, { optional: e.target.value === 'optional' })}
-                aria-label={`Filter ${i + 1} permanent or optional`}
+                aria-label={t('Filter {{v0}} permanent or optional', { v0: i + 1 })}
                 title={
                   f.type === 'external'
-                    ? 'Optional - may be bypassed; all the optional filters are switched together (Service -> Devices, Calibration)'
-                    : 'An internal filter runs with its own pump'
+                    ? t('Optional - may be bypassed; all the optional filters are switched together (Service -> Devices, Calibration)')
+                    : t('An internal filter runs with its own pump')
                 }
                 style={{ maxWidth: '8.5rem' }}
               >
-                <option value="permanent">Permanent</option>
-                <option value="optional">Optional</option>
+                <option value="permanent">{t('Permanent')}</option>
+                <option value="optional">{t('Optional')}</option>
               </CFormSelect>
             </CInputGroup>
           ))}
@@ -408,27 +411,27 @@ const ProfileTab = ({ live }) => {
       )}
 
       {shown.equipment && (
-        <FormCard title="Equipment" note="Electric power for the heating model and the energy statistics; the pump's rated flow.">
+        <FormCard title={t('Equipment')} note={t('Electric power for the heating model and the energy statistics; the pump\'s rated flow.')}>
           <Field
-            label="Circulation pump"
-            hint="The pump of the circulation loop (an external filter, a flow-through heater). None - the pump and its flow meter are not used, the aquarium runs without the loop."
+            label={t('Circulation pump')}
+            hint={t('The pump of the circulation loop (an external filter, a flow-through heater). None - the pump and its flow meter are not used, the aquarium runs without the loop.')}
           >
-            <CFormSelect value={form.circulationPump} onChange={set('circulationPump')} aria-label="Circulation pump">
-              <option value="yes">Installed</option>
-              <option value="no">None</option>
+            <CFormSelect value={form.circulationPump} onChange={set('circulationPump')} aria-label={t('Circulation pump')}>
+              <option value="yes">{t('Installed')}</option>
+              <option value="no">{t('None')}</option>
             </CFormSelect>
           </Field>
           {powers.map(([f, label]) => (
             <Field key={f} label={label}>
               <Unit unit="W">
-                <CFormInput type="number" min={1} value={form[f]} onChange={set(f)} aria-label={`${label} power`} />
+                <CFormInput type="number" min={1} value={form[f]} onChange={set(f)} aria-label={t('{{label}} power', { label })} />
               </Unit>
             </Field>
           ))}
           {pumpShown && (
             <Field
-              label="Circulation pump, rated max flow"
-              hint="The datasheet value - real pumps give less. The flow scale and the flow control use it (the calibrated curve's maximum later)."
+              label={t('Circulation pump, rated max flow')}
+              hint={t('The datasheet value - real pumps give less. The flow scale and the flow control use it (the calibrated curve\'s maximum later).')}
             >
               <Unit unit="l/h">
                 <CFormInput type="number" min={1} value={form.pumpMaxLph} onChange={set('pumpMaxLph')} />
@@ -436,7 +439,7 @@ const ProfileTab = ({ live }) => {
             </Field>
           )}
           {shown.nutrients && (
-            <Field label="Fertilizer pump" hint="One pump while it doses.">
+            <Field label={t('Fertilizer pump')} hint={t('One pump while it doses.')}>
               <Unit unit="W">
                 <CFormInput type="number" min={0.1} step="any" value={form.dosingPumpWatts} onChange={set('dosingPumpWatts')} />
               </Unit>
@@ -447,15 +450,15 @@ const ProfileTab = ({ live }) => {
 
       {shown.cartridges && (
         <FormCard
-          title="Fresh-water filter"
-          note="The cartridges in the order the water passes them. Their resource is entered when one is replaced."
+          title={t('Fresh-water filter')}
+          note={t('The cartridges in the order the water passes them. Their resource is entered when one is replaced.')}
         >
           {form.cartridges.map((name, i) => (
-            <Field key={i} label={`Cartridge ${i + 1}`}>
+            <Field key={i} label={t('Cartridge {{v0}}', { v0: i + 1 })}>
               <CFormInput
                 value={name}
                 onChange={(e) => edit({ cartridges: form.cartridges.map((c, j) => (j === i ? e.target.value : c)) })}
-                aria-label={`Cartridge ${i + 1} name`}
+                aria-label={t('Cartridge {{v0}} name', { v0: i + 1 })}
               />
             </Field>
           ))}
@@ -463,33 +466,33 @@ const ProfileTab = ({ live }) => {
       )}
 
       {shown.co2 && (
-        <FormCard title="CO2" note="The storage - for the days-left estimate and the consumption statistics.">
+        <FormCard title="CO2" note={t('The storage - for the days-left estimate and the consumption statistics.')}>
           <Field
-            label="Storage"
+            label={t('Storage')}
             hint={
               form.co2StorageType === 'liquid'
-                ? 'A liquid high-pressure cylinder: its pressure stays at the vapour pressure (~57 bar at 20 C) until nearly empty - what is left is counted from the bubbles.'
-                : 'Gas cylinders up to ~30 bar: the pressure falls with what is left - the days left come from its trend.'
+                ? t('A liquid high-pressure cylinder: its pressure stays at the vapour pressure (~57 bar at 20 C) until nearly empty - what is left is counted from the bubbles.')
+                : t('Gas cylinders up to ~30 bar: the pressure falls with what is left - the days left come from its trend.')
             }
           >
-            <CFormSelect value={form.co2StorageType} onChange={set('co2StorageType')} aria-label="CO2 storage">
-              <option value="gas">Gas, up to 30 bar</option>
-              <option value="liquid">Liquid, high pressure (demo)</option>
+            <CFormSelect value={form.co2StorageType} onChange={set('co2StorageType')} aria-label={t('CO2 storage')}>
+              <option value="gas">{t('Gas, up to 30 bar')}</option>
+              <option value="liquid">{t('Liquid, high pressure (demo)')}</option>
             </CFormSelect>
           </Field>
-          <Field label="Cylinder volume">
+          <Field label={t('Cylinder volume')}>
             <Unit unit="L">
               <CFormInput type="number" min={0.1} step="any" value={form.co2StorageL} onChange={set('co2StorageL')} />
             </Unit>
           </Field>
           {form.co2StorageType === 'liquid' && (
             <>
-              <Field label="CO2 in a full cylinder" hint="The fill by weight - as on the cylinder's label.">
+              <Field label={t('CO2 in a full cylinder')} hint={t('The fill by weight - as on the cylinder\'s label.')}>
                 <Unit unit="kg">
                   <CFormInput type="number" min={0.1} step="any" value={form.co2FillKg} onChange={set('co2FillKg')} />
                 </Unit>
               </Field>
-              <Field label="CO2 per bubble" hint="What one counted bubble takes from the cylinder - the 'left' estimate counts with it.">
+              <Field label={t('CO2 per bubble')} hint={t('What one counted bubble takes from the cylinder - the \'left\' estimate counts with it.')}>
                 <Unit unit="mg">
                   <CFormInput type="number" min={0.01} step="any" value={form.co2BubbleMg} onChange={set('co2BubbleMg')} />
                 </Unit>
@@ -497,10 +500,10 @@ const ProfileTab = ({ live }) => {
             </>
           )}
           <Field
-            label={form.co2StorageType === 'liquid' ? 'Gauge maximum' : 'Working pressure (full cylinder)'}
+            label={form.co2StorageType === 'liquid' ? t('Gauge maximum') : t('Working pressure (full cylinder)')}
             hint={
               form.co2StorageType === 'liquid'
-                ? 'The top of the Cylinder scale - above the vapour pressure of a warm room (~72 bar at 30 C).'
+                ? t('The top of the Cylinder scale - above the vapour pressure of a warm room (~72 bar at 30 C).')
                 : undefined
             }
           >
@@ -508,7 +511,7 @@ const ProfileTab = ({ live }) => {
               <CFormInput type="number" min={1} step="any" value={form.co2FullBar} onChange={set('co2FullBar')} />
             </Unit>
           </Field>
-          <Field label="Minimum working pressure (empty)" hint="The lowest pressure that still pushes bubbles - 0 % of the storage.">
+          <Field label={t('Minimum working pressure (empty)')} hint={t('The lowest pressure that still pushes bubbles - 0 % of the storage.')}>
             <Unit unit="bar">
               <CFormInput type="number" min={0.1} step="any" value={form.co2MinBar} onChange={set('co2MinBar')} />
             </Unit>
@@ -517,8 +520,8 @@ const ProfileTab = ({ live }) => {
       )}
 
       {shown.nutrients && (
-        <FormCard title="Nutrients" note="The fertilizer channels: which are in use, their names and bottle volumes.">
-          <Field label="Typical bottle" hint="A channel without its own volume uses it.">
+        <FormCard title={t('Nutrients')} note={t('The fertilizer channels: which are in use, their names and bottle volumes.')}>
+          <Field label={t('Typical bottle')} hint={t('A channel without its own volume uses it.')}>
             <Unit unit="ml">
               <CFormInput type="number" min={1} value={form.bottleMl} onChange={set('bottleMl')} />
             </Unit>
@@ -528,16 +531,16 @@ const ProfileTab = ({ live }) => {
               <CFormSwitch
                 checked={c.enabled}
                 onChange={(e) => setChannel(i, { enabled: e.target.checked })}
-                title={`Channel ${i + 1} in use`}
-                aria-label={`Channel ${i + 1} in use`}
+                title={t('Channel {{v0}} in use', { v0: i + 1 })}
+                aria-label={t('Channel {{v0}} in use', { v0: i + 1 })}
               />
               <CInputGroup>
-                <CInputGroupText style={{ width: '3.5rem' }}>Ch {i + 1}</CInputGroupText>
+                <CInputGroupText style={{ width: '3.5rem' }}>{t('Ch')} {i + 1}</CInputGroupText>
                 <CFormInput
                   value={c.name}
-                  placeholder={`Ch ${i + 1}`}
+                  placeholder={t('Ch {{v0}}', { v0: i + 1 })}
                   onChange={(e) => setChannel(i, { name: e.target.value })}
-                  aria-label={`Channel ${i + 1} name`}
+                  aria-label={t('Channel {{v0}} name', { v0: i + 1 })}
                 />
                 <CFormInput
                   type="number"
@@ -545,7 +548,7 @@ const ProfileTab = ({ live }) => {
                   value={c.bottleMl}
                   placeholder={String(form.bottleMl || DEFAULT_EQUIPMENT.bottleMl)}
                   onChange={(e) => setChannel(i, { bottleMl: e.target.value })}
-                  aria-label={`Channel ${i + 1} bottle volume`}
+                  aria-label={t('Channel {{v0}} bottle volume', { v0: i + 1 })}
                   style={{ maxWidth: '8rem' }}
                 />
                 <CInputGroupText>ml</CInputGroupText>
@@ -555,11 +558,11 @@ const ProfileTab = ({ live }) => {
         </FormCard>
       )}
 
-      <FormCard title="Location">
-        <Field label="Address">
-          <CFormInput value={form.address} onChange={set('address')} placeholder="Street, city, room" />
+      <FormCard title={t('Location')}>
+        <Field label={t('Address')}>
+          <CFormInput value={form.address} onChange={set('address')} placeholder={t('Street, city, room')} />
         </Field>
-        <Field label="Coordinates (latitude, longitude)">
+        <Field label={t('Coordinates (latitude, longitude)')}>
           <CInputGroup>
             <CFormInput
               type="number"
@@ -569,7 +572,7 @@ const ProfileTab = ({ live }) => {
               value={form.latitude}
               onChange={set('latitude')}
               placeholder="50.4501"
-              aria-label="Latitude"
+              aria-label={t('Latitude')}
             />
             <CFormInput
               type="number"
@@ -579,28 +582,28 @@ const ProfileTab = ({ live }) => {
               value={form.longitude}
               onChange={set('longitude')}
               placeholder="30.5234"
-              aria-label="Longitude"
+              aria-label={t('Longitude')}
             />
           </CInputGroup>
         </Field>
       </FormCard>
 
-      <FormCard title="Responsible person">
-        <Field label="Name">
+      <FormCard title={t('Responsible person')}>
+        <Field label={t('Name')}>
           <CFormInput value={form.contact_name} onChange={set('contact_name')} />
         </Field>
-        <Field label="Phone">
+        <Field label={t('Phone')}>
           <CFormInput type="tel" value={form.contact_phone} onChange={set('contact_phone')} placeholder="+380 ..." />
         </Field>
-        <Field label="Email">
+        <Field label={t('Email')}>
           <CFormInput type="email" value={form.contact_email} onChange={set('contact_email')} />
         </Field>
       </FormCard>
 
-      <SaveRow busy={busy} onSave={save} saved={saved} title="Save the aquarium's profile">
+      <SaveRow busy={busy} onSave={save} saved={saved} title={t('Save the aquarium\'s profile')}>
         {profile?.updated_by && (
           <span className="small text-body-secondary d-inline-flex align-items-center gap-2">
-            Last changed <AuthorAvatar user={authorOf(profile)} /> {formatSmartDateTime(profile.updated_at)}
+            {t('Last changed')} <AuthorAvatar user={authorOf(profile)} /> {formatSmartDateTime(profile.updated_at)}
           </span>
         )}
       </SaveRow>

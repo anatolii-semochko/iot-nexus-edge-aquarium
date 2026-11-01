@@ -2,6 +2,9 @@ import React, { useEffect, useState } from 'react'
 import { CAlert, CSpinner } from '@coreui/react'
 import { api } from 'src/api/client'
 import { AquariumLightControlTab } from '../../aquarium-light-control/ui/AquariumLightControlPanel'
+import { packageT } from 'src/i18n'
+// the package's words (its own locales/, then the core's)
+const t = packageT('aquarium-dashboard')
 
 // The main light's panel above the aquarium (AQUARIUM V5, 2026-10-11;
 // the Main Light tab before): the Aquarium Light Control process's own
@@ -28,7 +31,7 @@ const LightPanel = ({ live }) => {
   const shown = liveLight ?? process
   if (error) return <CAlert color="danger">{error}</CAlert>
   if (shown === undefined) return <CSpinner size="sm" />
-  if (!shown) return <CAlert color="info">No light is attached to this aquarium (Nodes - the light node's settings - Attached to).</CAlert>
+  if (!shown) return <CAlert color="info">{t('No light is attached to this aquarium (Nodes - the light node\'s settings - Attached to).')}</CAlert>
   return <AquariumLightControlTab process={shown} controls="none" />
 }
 

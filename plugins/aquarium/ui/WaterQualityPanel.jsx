@@ -4,6 +4,9 @@ import { useProcessLiveState } from 'src/api/useLiveProcess'
 import { PanelFrame } from './fields'
 import { GAUGE_DEFS, gaugeSettings, zoneOf } from '../gauges.ts'
 import { useAquariumGaugeConfig } from './useAquariumGaugeConfig'
+import { packageT } from 'src/i18n'
+// the package's words (its own locales/, then the core's)
+const t = packageT('aquarium')
 
 /**
  * Expandable-row panel of "aquarium-water-quality" (AGENTS_TO_DO.md
@@ -12,12 +15,12 @@ import { useAquariumGaugeConfig } from './useAquariumGaugeConfig'
  */
 
 const ITEMS = [
-  ['o2', 'Dissolved O2', '%', 1],
-  ['o2mgl', 'Dissolved O2', 'mg/L', 2],
-  ['ec', 'Conductivity (EC)', 'uS/cm', 0],
-  ['tds', 'TDS (from EC)', 'ppm', 0],
-  ['no3', 'Nitrate NO3', 'mg/L', 1],
-  ['nh4', 'Ammonium NH4', 'mg/L', 3],
+  ['o2', t('Dissolved O2'), '%', 1],
+  ['o2mgl', t('Dissolved O2'), 'mg/L', 2],
+  ['ec', t('Conductivity (EC)'), 'uS/cm', 0],
+  ['tds', t('TDS (from EC)'), 'ppm', 0],
+  ['no3', t('Nitrate NO3'), 'mg/L', 1],
+  ['nh4', t('Ammonium NH4'), 'mg/L', 3],
 ]
 const COLOR = { ok: 'success', warning: 'warning', error: 'danger' }
 // these values' limits don't depend on the aquarium's snapshot
@@ -43,7 +46,7 @@ const WaterQualityPanel = ({ process }) => {
             <CCol xs={6} md={4} xl={2} key={key}>
               <div className="border rounded p-2 text-center h-100">
                 <div className="small text-body-secondary">{label}</div>
-                <div className="fs-4 fw-semibold">{v === null || v === undefined ? 'failed' : v.toFixed(digits)}</div>
+                <div className="fs-4 fw-semibold">{v === null || v === undefined ? t('failed') : v.toFixed(digits)}</div>
                 <div className="small">
                   {unit} {limits && <CBadge color={COLOR[zone]}>{zone}</CBadge>}
                 </div>

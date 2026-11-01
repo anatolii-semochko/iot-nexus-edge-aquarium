@@ -21,6 +21,9 @@ import GroupTitle from '../../GroupTitle'
 import { gaugeValues } from '../../gaugeModel'
 import { SERVICE_NAMES } from '../../serviceModel'
 import { LevelSelect, useMessageLevels } from './parts'
+import { packageT } from 'src/i18n'
+// the package's words (its own locales/, then the core's)
+const t = packageT('aquarium-dashboard')
 
 // Service -> Settings -> Messages (AGENTS_TO_DO.md 2026-10-14: every WEM
 // level in one place): the level of each message the aquarium can raise,
@@ -45,10 +48,10 @@ const LevelsTable = ({ rows, levels, head }) => (
       <CTableRow>
         <CTableHeaderCell className="small">{head}</CTableHeaderCell>
         <CTableHeaderCell className="small" style={{ color: WARNING, width: '16rem' }}>
-          Warning
+          {t('Warning')}
         </CTableHeaderCell>
         <CTableHeaderCell className="small" style={{ color: 'var(--cui-danger)', width: '16rem' }}>
-          Error
+          {t('Error')}
         </CTableHeaderCell>
       </CTableRow>
     </CTableHead>
@@ -75,7 +78,7 @@ const LevelsTable = ({ rows, levels, head }) => (
                     type={type}
                     value={r[type].value}
                     onChange={r[type].onChange}
-                    label={`${r.name} - ${type} level`}
+                    label={t('{{name}} - {{type}} level', { name: r.name, type })}
                   />
                 ) : (
                   <span className="small text-body-tertiary">-</span>
@@ -111,7 +114,7 @@ const MessagesPane = ({ elements, onValueChange, live, edits, services }) => {
           return {
             key: `${e.id}.${v.key}`,
             name: i === 0 ? e.name : `${e.name} - ${v.title}`,
-            note: 'Outside its yellow / red zone (Parameters)',
+            note: t('Outside its yellow / red zone (Parameters)'),
             warning: { value: wem.warning, onChange: set('warning') },
             error: { value: wem.error, onChange: set('error') },
           }
@@ -140,7 +143,7 @@ const MessagesPane = ({ elements, onValueChange, live, edits, services }) => {
   const others = [...services.filter((s) => s.id === 'light'), { id: 'aquarium' }, ...services.filter((s) => s.id !== 'light')]
     .filter((s) => kinds.some((k) => !k.rule && k.service === s.id))
     .flatMap((s) => [
-      { key: `g-${s.id}`, group: SERVICE_NAMES[s.id] ?? 'Aquarium' },
+      { key: `g-${s.id}`, group: SERVICE_NAMES[s.id] ?? t('Aquarium') },
       ...kinds.filter((k) => !k.rule && k.service === s.id).map(kindRow),
     ])
 
@@ -150,34 +153,34 @@ const MessagesPane = ({ elements, onValueChange, live, edits, services }) => {
   return (
     <div className="d-flex flex-column gap-3">
       <div className="form-text mt-0">
-        The level of each message; how a level sounds and who gets it - the system&apos;s Settings {'->'} Message Levels and Message Groups.
+        The level of each message; how a level sounds and who gets it - the system&apos;s Settings {'->'} {t('Message Levels and Message Groups.')}
       </div>
       <CCard className="shadow-sm">
         <CCardBody className="p-3">
-          <GroupTitle>Values</GroupTitle>
-          <LevelsTable rows={valueRows} levels={levels} head="Value" />
+          <GroupTitle>{t('Values')}</GroupTitle>
+          <LevelsTable rows={valueRows} levels={levels} head={t('Value')} />
         </CCardBody>
       </CCard>
       {rules.length > 0 && (
         <CCard className="shadow-sm">
           <CCardBody className="p-3">
-            <GroupTitle>Safety rules</GroupTitle>
-            <LevelsTable rows={rules} levels={levels} head="Rule (System)" />
+            <GroupTitle>{t('Safety rules')}</GroupTitle>
+            <LevelsTable rows={rules} levels={levels} head={t('Rule (System)')} />
           </CCardBody>
         </CCard>
       )}
       {others.length > 0 && (
         <CCard className="shadow-sm">
           <CCardBody className="p-3">
-            <GroupTitle>Equipment, supplies, reminders</GroupTitle>
-            <LevelsTable rows={others} levels={levels} head="Message" />
+            <GroupTitle>{t('Equipment, supplies, reminders')}</GroupTitle>
+            <LevelsTable rows={others} levels={levels} head={t('Message')} />
           </CCardBody>
         </CCard>
       )}
       {edits.has('control') && (
         <CCard className="shadow-sm">
           <CCardBody className="p-3 d-flex flex-column gap-2">
-            <GroupTitle>Quiet hours</GroupTitle>
+            <GroupTitle>{t('Quiet hours')}</GroupTitle>
             <div className="form-text mt-0">
               The modules&apos; buzzers: warnings silent, errors sound from the level (a higher one is more critical).
             </div>
@@ -185,23 +188,23 @@ const MessagesPane = ({ elements, onValueChange, live, edits, services }) => {
               <CInputGroupText>
                 <CFormSwitch
                   className="mb-0"
-                  label="Quiet hours"
+                  label={t('Quiet hours')}
                   checked={Boolean(quiet.enabled)}
                   onChange={(e) => setQuiet({ enabled: e.target.checked })}
-                  aria-label="Quiet hours"
+                  aria-label={t('Quiet hours')}
                 />
               </CInputGroupText>
-              <CInputGroupText>from</CInputGroupText>
-              <TimeInput value={quiet.on} onChange={(on) => setQuiet({ on })} disabled={!quiet.enabled} aria-label="Quiet from" />
-              <CInputGroupText>to</CInputGroupText>
-              <TimeInput value={quiet.off} onChange={(off) => setQuiet({ off })} disabled={!quiet.enabled} aria-label="Quiet to" />
-              <CInputGroupText>errors sound from</CInputGroupText>
+              <CInputGroupText>{t('from')}</CInputGroupText>
+              <TimeInput value={quiet.on} onChange={(on) => setQuiet({ on })} disabled={!quiet.enabled} aria-label={t('Quiet from')} />
+              <CInputGroupText>{t('to')}</CInputGroupText>
+              <TimeInput value={quiet.off} onChange={(off) => setQuiet({ off })} disabled={!quiet.enabled} aria-label={t('Quiet to')} />
+              <CInputGroupText>{t('errors sound from')}</CInputGroupText>
               <CFormSelect
                 size="sm"
                 value={quiet.errorsFromLevel ?? 1}
                 disabled={!quiet.enabled}
                 onChange={(e) => setQuiet({ errorsFromLevel: Number(e.target.value) })}
-                aria-label="Errors sound from level"
+                aria-label={t('Errors sound from level')}
                 style={{ maxWidth: '8rem' }}
               >
                 {levels
@@ -209,7 +212,7 @@ const MessagesPane = ({ elements, onValueChange, live, edits, services }) => {
                   .sort((a, b) => a.level - b.level)
                   .map((r) => (
                     <option key={r.level} value={r.level}>
-                      Level {r.level}
+                      {t('Level')} {r.level}
                     </option>
                   ))}
               </CFormSelect>

@@ -16,6 +16,9 @@ import { api, request } from 'src/api/client'
 import { useProcessLiveState } from 'src/api/useLiveProcess'
 import { withDosingDefaults } from '../dosingConfig.ts'
 import { PanelFrame, NumberField, sendAction } from './fields'
+import { packageT } from 'src/i18n'
+// the package's words (its own locales/, then the core's)
+const t = packageT('aquarium')
 
 /**
  * Expandable-row panel of "aquarium-nutrient-dosing" (AGENTS_TO_DO.md
@@ -109,7 +112,7 @@ export const useDosingCalibration = (process) => {
   const levelCal = m.levelCal
   const pumpCal = m.pumpCal
   const calibrating = Boolean(levelCal || pumpCal)
-  const simNote = sim ? ' (simulated: done in the model)' : ''
+  const simNote = sim ? t('(simulated: done in the model)') : ''
   return {
     process,
     m,
@@ -140,12 +143,12 @@ export const BottleLevelCalibration = ({ cal, title = true }) => {
   const { process, channels, sim, selected, setSelected, portion, setPortion, busy, step, physical, levelCal, calibrating, simNote } = cal
   return (
     <>
-      {title && <div className="fw-semibold mb-2">Bottle level calibration</div>}
+      {title && <div className="fw-semibold mb-2">{t('Bottle level calibration')}</div>}
       <ChannelPicker channels={channels} selected={levelCal ? levelCal.channels : selected} onChange={setSelected} disabled={calibrating} />
       {!levelCal ? (
         <>
-          <NumberField label="Portion" unit="ml" min={1} value={portion} onChange={setPortion} />
-          <div className="small mb-2">1. Empty the selected bottles{simNote}. 2. Start - the empty point is stored.</div>
+          <NumberField label={t('Portion')} unit="ml" min={1} value={portion} onChange={setPortion} />
+          <div className="small mb-2">{t('1. Empty the selected bottles')}{simNote}{t('. 2. Start - the empty point is stored.')}</div>
           <CButton
             size="sm"
             color="primary"
@@ -155,15 +158,14 @@ export const BottleLevelCalibration = ({ cal, title = true }) => {
               await sendAction(process.id, 'levelCalStart', { channels: selected, portionMl: portion })
             })}
           >
-            {busy === 'level-start' ? 'Waiting for the sensors...' : 'Bottles are empty - start'}
+            {busy === 'level-start' ? t('Waiting for the sensors...') : t('Bottles are empty - start')}
           </CButton>
         </>
       ) : (
         <>
           <div className="small mb-2">
-            Points stored: {levelCal.points.join(' / ')} ({levelCal.portionMl} ml each). Pour {levelCal.portionMl} ml into each selected
-            bottle
-            {simNote}, then Next. Finish when the bottles are full.
+            {t('Points stored:')} {levelCal.points.join(' / ')} ({levelCal.portionMl} {t('ml each). Pour')} {levelCal.portionMl} {t('ml into each selected bottle')}
+            {simNote}{t(', then Next. Finish when the bottles are full.')}
           </div>
           <div className="d-flex gap-1">
             <CButton
@@ -178,7 +180,7 @@ export const BottleLevelCalibration = ({ cal, title = true }) => {
                 await sendAction(process.id, 'levelCalStep')
               })}
             >
-              {busy === 'level-step' ? 'Waiting for the sensors...' : `Poured ${levelCal.portionMl} ml - next`}
+              {busy === 'level-step' ? t('Waiting for the sensors...') : t('Poured {{portionMl}} ml - next', { portionMl: levelCal.portionMl })}
             </CButton>
             <CButton
               size="sm"
@@ -186,7 +188,7 @@ export const BottleLevelCalibration = ({ cal, title = true }) => {
               disabled={Boolean(busy)}
               onClick={step('level-finish', () => sendAction(process.id, 'levelCalFinish'))}
             >
-              Finish
+              {t('Finish')}
             </CButton>
             <CButton
               size="sm"
@@ -195,7 +197,7 @@ export const BottleLevelCalibration = ({ cal, title = true }) => {
               disabled={Boolean(busy)}
               onClick={step('level-cancel', () => sendAction(process.id, 'levelCalCancel'))}
             >
-              Cancel
+              {t('Cancel')}
             </CButton>
           </div>
         </>
@@ -224,22 +226,21 @@ export const PumpCalibration = ({ cal, title = true }) => {
   } = cal
   return (
     <>
-      {title && <div className="fw-semibold mb-2">Pump calibration</div>}
+      {title && <div className="fw-semibold mb-2">{t('Pump calibration')}</div>}
       <ChannelPicker channels={channels} selected={pumpCal ? pumpCal.channels : selected} onChange={setSelected} disabled={calibrating} />
       {!pumpCal ? (
         <>
           <div className="d-flex gap-2">
-            <NumberField label="Pulse" unit="s" min={1} value={pulse} onChange={setPulse} />
-            <NumberField label="Pause" unit="s" min={0} value={pause} onChange={setPause} />
+            <NumberField label={t('Pulse')} unit="s" min={1} value={pulse} onChange={setPulse} />
+            <NumberField label={t('Pause')} unit="s" min={0} value={pause} onChange={setPause} />
           </div>
           <div className="small mb-2">
-            Pulses of {pulse} s with {pause} s pauses until the level sensor shows each bottle empty. Calibrate the level sensors first.
-            Fill the selected bottles to 100 % with water (it goes into the aquarium)
+            {t('Pulses of')} {pulse} {t('s with')} {pause} {t('s pauses until the level sensor shows each bottle empty. Calibrate the level sensors first. Fill the selected bottles to 100 % with water (it goes into the aquarium)')}
             {simNote}.
           </div>
           {channels.some((c, i) => selected.includes(i) && !c.levelCalibrated) && (
             <CAlert color="warning" className="py-1 small">
-              Some selected bottles have no level calibration - recommended first.
+              {t('Some selected bottles have no level calibration - recommended first.')}
             </CAlert>
           )}
           <CButton
@@ -251,14 +252,14 @@ export const PumpCalibration = ({ cal, title = true }) => {
               await sendAction(process.id, 'pumpCalStart', { channels: selected, pulseSeconds: pulse, pauseSeconds: pause })
             })}
           >
-            {busy === 'pump-start' ? 'Waiting for the sensors...' : 'Bottles are full - start'}
+            {busy === 'pump-start' ? t('Waiting for the sensors...') : t('Bottles are full - start')}
           </CButton>
         </>
       ) : (
         <>
           {pumpCal.channels.map((c, k) => (
             <div key={c} className="small mb-1">
-              {channels[c]?.name}: {pumpCal.done[k] ? 'done' : `${pumpCal.pumpSeconds[k]} s pumped`}
+              {channels[c]?.name}: {pumpCal.done[k] ? t('done') : t('{{k}} s pumped', { k: pumpCal.pumpSeconds[k] })}
               <CProgress value={pumpCal.done[k] ? 100 : Math.min(95, 100 - (channels[c]?.percent ?? 0))} height={4} />
             </div>
           ))}
@@ -270,7 +271,7 @@ export const PumpCalibration = ({ cal, title = true }) => {
             disabled={Boolean(busy)}
             onClick={step('pump-cancel', () => sendAction(process.id, 'pumpCalCancel'))}
           >
-            Cancel
+            {t('Cancel')}
           </CButton>
         </>
       )}
@@ -288,54 +289,54 @@ const DosingPanel = ({ process }) => {
       <CTable small hover className="align-middle">
         <CTableHead>
           <CTableRow>
-            <CTableHeaderCell>Channel</CTableHeaderCell>
-            <CTableHeaderCell className="text-end">Daily, ml</CTableHeaderCell>
-            <CTableHeaderCell className="text-end">Bottle</CTableHeaderCell>
-            <CTableHeaderCell className="text-end">Days left</CTableHeaderCell>
-            <CTableHeaderCell className="text-end">Pump, ml/s</CTableHeaderCell>
-            <CTableHeaderCell className="text-end">Current, mA</CTableHeaderCell>
-            <CTableHeaderCell>Status</CTableHeaderCell>
+            <CTableHeaderCell>{t('Channel')}</CTableHeaderCell>
+            <CTableHeaderCell className="text-end">{t('Daily, ml')}</CTableHeaderCell>
+            <CTableHeaderCell className="text-end">{t('Bottle')}</CTableHeaderCell>
+            <CTableHeaderCell className="text-end">{t('Days left')}</CTableHeaderCell>
+            <CTableHeaderCell className="text-end">{t('Pump, ml/s')}</CTableHeaderCell>
+            <CTableHeaderCell className="text-end">{t('Current, mA')}</CTableHeaderCell>
+            <CTableHeaderCell>{t('Status')}</CTableHeaderCell>
           </CTableRow>
         </CTableHead>
         <CTableBody>
           {channels.map((c, i) => (
             <CTableRow key={i}>
               <CTableDataCell className="fw-semibold">{c.name}</CTableDataCell>
-              <CTableDataCell className="text-end">{c.enabled === false ? 'off' : c.dailyMl}</CTableDataCell>
+              <CTableDataCell className="text-end">{c.enabled === false ? t('off') : c.dailyMl}</CTableDataCell>
               <CTableDataCell className="text-end">
                 {c.ml === null || c.ml === undefined ? (
-                  <span className="text-body-secondary">raw {c.raw ?? '-'}</span>
+                  <span className="text-body-secondary">{t('raw')} {c.raw ?? '-'}</span>
                 ) : (
-                  `${c.ml} ml (${c.percent} %)`
+                  t('{{ml}} ml ({{percent}} %)', { ml: c.ml, percent: c.percent })
                 )}
               </CTableDataCell>
               <CTableDataCell className="text-end">{c.daysLeft ?? '-'}</CTableDataCell>
               <CTableDataCell className="text-end">{fmt(c.mlPerSec, 3)}</CTableDataCell>
               <CTableDataCell className="text-end">{fmt(c.current)}</CTableDataCell>
               <CTableDataCell>
-                {m.running?.channel === i && <CBadge color="info">dosing {fmt(m.running.ml, 1)} ml</CBadge>}
+                {m.running?.channel === i && <CBadge color="info">{t('dosing')} {fmt(m.running.ml, 1)} ml</CBadge>}
                 {!c.levelCalibrated && (
                   <CBadge color="warning" className="me-1">
-                    level uncal.
+                    {t('level uncal.')}
                   </CBadge>
                 )}
-                {!c.mlPerSec && <CBadge color="warning">pump uncal.</CBadge>}
+                {!c.mlPerSec && <CBadge color="warning">{t('pump uncal.')}</CBadge>}
               </CTableDataCell>
             </CTableRow>
           ))}
         </CTableBody>
       </CTable>
       <div className="small text-body-secondary mb-3">
-        Today: {m.lastDoseDate === localDate() ? 'dosed' : 'not yet'}
-        {m.queue?.length > 0 && `, queue: ${m.queue.map((i) => channels[i]?.name).join(', ')}`}
+        {t('Today:')} {m.lastDoseDate === localDate() ? t('dosed') : t('not yet')}
+        {m.queue?.length > 0 && t(', queue: {{join}}', { join: m.queue.map((i) => channels[i]?.name).join(', ') })}
         {(m.daily ?? []).length > 0 &&
-          ` | last days, ml: ${(m.daily ?? [])
+          t(' | last days, ml: {{join}}', { join: (m.daily ?? [])
             .slice(-5)
             .map((d) => `${d.date.slice(5)} ${d.ml.reduce((a, b) => a + b, 0).toFixed(0)}`)
-            .join(', ')}`}
+            .join(', ') })}
       </div>
       <div className="small text-body-secondary">
-        The calibrations of the bottle levels and the pumps - in the aquarium&apos;s Service {'->'} Calibration.
+        The calibrations of the bottle levels and the pumps - in the aquarium&apos;s Service {'->'} {t('Calibration.')}
       </div>
     </PanelFrame>
   )

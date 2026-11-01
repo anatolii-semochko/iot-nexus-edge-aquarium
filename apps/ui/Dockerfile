@@ -22,6 +22,8 @@ COPY --from=nexus-edge apps/ui apps/ui
 # devices/ - nexus-edge's own Library UI components (AGENTS.md section
 # 7), needed the same way nexus-edge's own Dockerfile needs it.
 COPY --from=nexus-edge devices devices
+# the user guide - the Docs page renders it (docs/guide, one source with the site and the AI)
+COPY --from=nexus-edge docs/guide docs/guide
 # plugins/ - this project's own DNP UI components, from THIS project's
 # own build context (not the nexus-edge named context).
 # apps/ui/vite.config.mjs's 'plugins/' alias + pluginDeviceTypes.js's

@@ -27,6 +27,9 @@ import { AdvancedTabIcon, ParentsTabIcon, SafetyTabIcon } from '../subTabIcons'
 import { Field, FormCard, numOrNull, SaveRow, Unit } from './formParts'
 import ParentsPane from './ParentsPane'
 import { useConfigEdits } from './useConfigEdits'
+import { packageT } from 'src/i18n'
+// the package's words (its own locales/, then the core's)
+const t = packageT('aquarium-dashboard')
 
 // Service -> System (AGENTS_TO_DO.md 2026-10-12): the safety rules as a
 // matrix - rows: measured conditions (with their threshold), columns: the
@@ -40,7 +43,7 @@ import { useConfigEdits } from './useConfigEdits'
 // services the aquarium has. One Save for Safety and Advanced. The
 // rules' message levels - Settings -> Messages.
 
-const ACTION_LABELS = { stop: 'Stop', force: 'Force on', error: 'Error' }
+const ACTION_LABELS = { stop: t('Stop'), force: t('Force on'), error: t('Error') }
 const ACTION_COLORS = { stop: 'var(--cui-danger)', force: 'var(--cui-success)', error: 'var(--cui-danger)' }
 
 const DEFAULTS = { control: DEFAULT_CONTROL_CONFIG, co2: DEFAULT_CO2_CONFIG, dosing: DEFAULT_DOSING_CONFIG }
@@ -56,7 +59,7 @@ const FixedCell = ({ action }) => (
   <span
     className="d-inline-flex align-items-center gap-1 small fw-semibold"
     style={{ color: ACTION_COLORS[action] }}
-    title="Built in - always on"
+    title={t('Built in - always on')}
   >
     <span style={{ width: '0.9rem', height: '0.9rem' }}>
       <LockIcon />
@@ -101,7 +104,7 @@ const SystemTab = ({ live }) => {
   // eslint-disable-next-line react-hooks/set-state-in-effect
   useEffect(() => setDraft(configsOf(live)), [live.aquarium.id]) // eslint-disable-line react-hooks/exhaustive-deps
 
-  if (!live.control) return <CAlert color="info">This aquarium has no control process.</CAlert>
+  if (!live.control) return <CAlert color="info">{t('This aquarium has no control process.')}</CAlert>
   const snap = live.snap
   const registered = (role) => roleRegistered(snap, role)
   const processOf = { control: live.control, co2: live.co2, dosing: live.dosing }
@@ -164,9 +167,9 @@ const SystemTab = ({ live }) => {
   }
 
   const tabs = [
-    { key: 'safety', label: 'Safety', icon: <SafetyTabIcon /> },
-    { key: 'parents', label: 'Parents', icon: <ParentsTabIcon /> },
-    ...(advanced.length > 0 ? [{ key: 'advanced', label: 'Advanced', icon: <AdvancedTabIcon /> }] : []),
+    { key: 'safety', label: t('Safety'), icon: <SafetyTabIcon /> },
+    { key: 'parents', label: t('Parents'), icon: <ParentsTabIcon /> },
+    ...(advanced.length > 0 ? [{ key: 'advanced', label: t('Advanced'), icon: <AdvancedTabIcon /> }] : []),
   ]
   const active = activeSubTab(tabs, tab)
   // the parents' view shows its edits at once (before the reload)
@@ -180,15 +183,15 @@ const SystemTab = ({ live }) => {
       {active === 'parents' && <ParentsPane services={servicesView(parentsLive)} edits={edits} />}
       {active === 'safety' && (
         <FormCard
-          title="Safety rules"
-          note="What a measured condition does to each service, whatever its schedule or AUTO. Switch a rule off only for an equipment that doesn't need it (e.g. an immersion heater and no flow)."
+          title={t('Safety rules')}
+          note={t('What a measured condition does to each service, whatever its schedule or AUTO. Switch a rule off only for an equipment that doesn\'t need it (e.g. an immersion heater and no flow).')}
         >
           <CTable responsive borderless className="align-middle mb-0">
             <CTableHead>
               <CTableRow>
-                <CTableHeaderCell className="small">Condition</CTableHeaderCell>
+                <CTableHeaderCell className="small">{t('Condition')}</CTableHeaderCell>
                 <CTableHeaderCell className="small" style={{ width: '12rem' }}>
-                  Threshold
+                  {t('Threshold')}
                 </CTableHeaderCell>
                 {services.map((s) => (
                   <CTableHeaderCell key={s.id} className="small text-center" style={{ width: '6.5rem' }}>
@@ -204,8 +207,8 @@ const SystemTab = ({ live }) => {
                     <div className="fw-semibold">
                       {r.name}
                       {inForce.has(r.id) && (
-                        <CBadge color="danger" className="ms-2 align-middle" title="Its condition holds now">
-                          In force
+                        <CBadge color="danger" className="ms-2 align-middle" title={t('Its condition holds now')}>
+                          {t('In force')}
                         </CBadge>
                       )}
                     </div>
@@ -260,7 +263,7 @@ const SystemTab = ({ live }) => {
       )}
 
       {active === 'advanced' && (
-        <FormCard title="Advanced" note="Tuning values of the protections - change only when the defaults don't fit the equipment.">
+        <FormCard title={t('Advanced')} note={t('Tuning values of the protections - change only when the defaults don\'t fit the equipment.')}>
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(22rem, 1fr))', gap: '1rem 1.5rem' }}>
             {advanced.map((a) => (
               <Field key={a.id} label={a.label} hint={a.hint}>
@@ -287,16 +290,16 @@ const SystemTab = ({ live }) => {
           busy={busy}
           onSave={save}
           saved={saved}
-          title="Save the safety rules"
+          title={t('Save the safety rules')}
           actions={
             <CButton
               color="secondary"
               variant="outline"
               disabled={busy}
               onClick={setDefaults}
-              title="Every rule and value back to its default - then Save"
+              title={t('Every rule and value back to its default - then Save')}
             >
-              Set Default
+              {t('Set Default')}
             </CButton>
           }
         />

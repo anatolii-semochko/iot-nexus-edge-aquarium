@@ -6,6 +6,9 @@ import { withControlDefaults } from '../../../aquarium/controlConfig.ts'
 import { withDosingDefaults } from '../../../aquarium/dosingConfig.ts'
 import { bottleCapacityMl, DEFAULT_EQUIPMENT } from '../../../aquarium/model.ts'
 import { Field, FormCard, numOrNull, SaveRow, Unit } from './formParts'
+import { packageT } from 'src/i18n'
+// the package's words (its own locales/, then the core's)
+const t = packageT('aquarium-dashboard')
 
 // Service -> Dosing (AGENTS_TO_DO.md 2026-10-12): how much each service
 // supplies - the schedules (Control) say when. Cards only for what the
@@ -58,7 +61,7 @@ const DosingTab = ({ live }) => {
     water: Boolean(live.control) && registered('fresh-water-valve'),
     nutrients: Boolean(live.dosing) && Boolean(snap.dosing),
   }
-  if (!Object.values(shown).some(Boolean)) return <CAlert color="info">This aquarium has nothing to dose.</CAlert>
+  if (!Object.values(shown).some(Boolean)) return <CAlert color="info">{t('This aquarium has nothing to dose.')}</CAlert>
 
   const edit = (section, changes) => {
     setSaved(false)
@@ -109,36 +112,36 @@ const DosingTab = ({ live }) => {
       {error && <CAlert color="danger">{error}</CAlert>}
 
       {shown.water && (
-        <FormCard title="Water exchange" note="The daily fresh water, split into equal doses at the schedule's times (Control).">
+        <FormCard title={t('Water exchange')} note={t('The daily fresh water, split into equal doses at the schedule\'s times (Control).')}>
           <Field
-            label="Daily exchange"
-            hint={`${dailyL.toFixed(1)} L a day of ${eq.volumeL} L - ${doses} doses of ${(dailyL / doses).toFixed(1)} L`}
+            label={t('Daily exchange')}
+            hint={t('{{toFixed}} L a day of {{volumeL}} L - {{doses}} doses of {{toFixed2}} L', { toFixed: dailyL.toFixed(1), volumeL: eq.volumeL, doses, toFixed2: (dailyL / doses).toFixed(1) })}
           >
-            <Unit unit="% of the volume">
+            <Unit unit={t('% of the volume')}>
               <Num
                 value={form.waterChange.dailyPercent}
                 onChange={(v) => edit('waterChange', { dailyPercent: v })}
-                label="Daily exchange"
+                label={t('Daily exchange')}
                 step={0.5}
               />
             </Unit>
           </Field>
-          <Field label="Minimum supply pressure" hint="A dose is skipped (error) below it.">
+          <Field label={t('Minimum supply pressure')} hint={t('A dose is skipped (error) below it.')}>
             <Unit unit="bar">
               <Num
                 value={form.waterChange.minSupplyBar}
                 onChange={(v) => edit('waterChange', { minSupplyBar: v })}
-                label="Minimum supply pressure"
+                label={t('Minimum supply pressure')}
                 step={0.1}
               />
             </Unit>
           </Field>
-          <Field label="Expected flow" hint="Sets a dose's time limit (twice the expected time).">
+          <Field label={t('Expected flow')} hint={t('Sets a dose\'s time limit (twice the expected time).')}>
             <Unit unit="L/min">
               <Num
                 value={form.waterChange.expectedLpm}
                 onChange={(v) => edit('waterChange', { expectedLpm: v })}
-                label="Expected flow"
+                label={t('Expected flow')}
                 step={0.5}
               />
             </Unit>
@@ -148,26 +151,26 @@ const DosingTab = ({ live }) => {
 
       {shown.nutrients && (
         <FormCard
-          title="Fertilizers"
-          note="The daily dose of each channel in use (Service -> Profile); one dose a day at the schedule's time (Control)."
+          title={t('Fertilizers')}
+          note={t('The daily dose of each channel in use (Service -> Profile); one dose a day at the schedule\'s time (Control).')}
         >
-          {inUse.length === 0 && <div className="text-body-secondary small">No channel is in use.</div>}
+          {inUse.length === 0 && <div className="text-body-secondary small">{t('No channel is in use.')}</div>}
           {inUse.map((c) => {
             const ml = form.channels[c.i].dailyMl
             const bottle = bottleCapacityMl(eq, c.i)
             return (
               <Field
                 key={c.i}
-                label={c.name || `Channel ${c.i + 1}`}
-                hint={ml > 0 ? `A full ${bottle} ml bottle lasts ${Math.floor(bottle / ml)} days` : 'Not dosed'}
+                label={c.name || t('Channel {{v0}}', { v0: c.i + 1 })}
+                hint={ml > 0 ? t('A full {{bottle}} ml bottle lasts {{floor}} days', { bottle, floor: Math.floor(bottle / ml) }) : t('Not dosed')}
               >
-                <Unit unit="ml a day">
-                  <Num value={ml} onChange={(v) => setChannel(c.i, v)} label={`${c.name} daily dose`} step={0.5} />
+                <Unit unit={t('ml a day')}>
+                  <Num value={ml} onChange={(v) => setChannel(c.i, v)} label={t('{{name}} daily dose', { name: c.name })} step={0.5} />
                 </Unit>
               </Field>
             )
           })}
-          <Field label="Pause between channels" hint="So that e.g. Fe and P never mix at once.">
+          <Field label={t('Pause between channels')} hint={t('So that e.g. Fe and P never mix at once.')}>
             <Unit unit="s">
               <Num
                 value={form.pauseSeconds}
@@ -175,7 +178,7 @@ const DosingTab = ({ live }) => {
                   setSaved(false)
                   setForm({ ...form, pauseSeconds: v })
                 }}
-                label="Pause between channels"
+                label={t('Pause between channels')}
                 step={5}
               />
             </Unit>
@@ -183,7 +186,7 @@ const DosingTab = ({ live }) => {
         </FormCard>
       )}
 
-      <SaveRow busy={busy} onSave={save} saved={saved} title="Save the dosing" />
+      <SaveRow busy={busy} onSave={save} saved={saved} title={t('Save the dosing')} />
     </div>
   )
 }

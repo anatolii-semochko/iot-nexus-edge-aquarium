@@ -13,6 +13,9 @@ import { DEVICE_ICONS } from '../deviceIcons'
 import NestedDialog from '../NestedDialog'
 import { Field, Unit } from './formParts'
 import { STATE_COLORS, ZONE_COLORS } from '../panelTheme'
+import { packageT } from 'src/i18n'
+// the package's words (its own locales/, then the core's)
+const t = packageT('aquarium-dashboard')
 
 // Service -> Calibration (AGENTS_TO_DO.md 2026-10-12): a card per
 // calibration the aquarium has - like the Devices cards - each starting
@@ -27,11 +30,11 @@ const PROBE_ICONS = { ph: 'ph', ec: 'ec', no3: 'no3', nh4: 'nh4', do: 'o2' }
 const PROBE_LABELS = { ph: 'pH', ec: 'EC', no3: 'NO3', nh4: 'NH4', do: 'DO' }
 
 const STATUS = {
-  never: { label: 'Never calibrated', color: ZONE_COLORS.red },
-  due: { label: 'Due', color: '#b07d00' },
-  partly: { label: 'Partly calibrated', color: '#b07d00' },
-  ok: { label: 'Calibrated', color: STATE_COLORS.active },
-  running: { label: 'In progress', color: 'var(--cui-primary)' },
+  never: { label: t('Never calibrated'), color: ZONE_COLORS.red },
+  due: { label: t('Due'), color: '#b07d00' },
+  partly: { label: t('Partly calibrated'), color: '#b07d00' },
+  ok: { label: t('Calibrated'), color: STATE_COLORS.active },
+  running: { label: t('In progress'), color: 'var(--cui-primary)' },
 }
 
 // `info` - what the calibration is and how it goes (the card's tooltip)
@@ -51,10 +54,10 @@ const CalibrationCard = ({ icon, name, note, info, status, last, author, onCalib
         </div>
         <div className="small text-body-secondary d-flex align-items-center gap-2" style={{ minHeight: '1.75rem' }}>
           {author && <AuthorAvatar user={author} />}
-          {last ? formatSmartDateTime(last) : status === 'never' ? 'Never' : ''}
+          {last ? formatSmartDateTime(last) : status === 'never' ? t('Never') : ''}
         </div>
-        <CButton color="primary" variant="outline" className="mt-auto" onClick={onCalibrate} title={`Calibrate - ${name}`}>
-          {status === 'running' ? 'Open' : 'Calibrate'}
+        <CButton color="primary" variant="outline" className="mt-auto" onClick={onCalibrate} title={t('Calibrate - {{name}}', { name })}>
+          {status === 'running' ? t('Open') : t('Calibrate')}
         </CButton>
       </CCardBody>
     </CCard>
@@ -96,8 +99,8 @@ export const FlowCalibration = ({ live }) => {
   const setInLine = (inLine) => () => api.setProcessConfig(live.control.id, { optionalFilter: { ...cfg.optionalFilter, inLine } })
   const setPump = (changes) => api.setProcessConfig(live.control.id, { pump: { ...cfg.pump, ...changes } }).then(live.refresh)
   const stages = [
-    { key: 'clean', title: optional ? 'Bio-filter only' : 'Flow curve', inLine: false },
-    ...(optional && cfg.optionalFilter.present ? [{ key: 'optional', title: `With ${filterName}`, inLine: true }] : []),
+    { key: 'clean', title: optional ? t('Bio-filter only') : t('Flow curve'), inLine: false },
+    ...(optional && cfg.optionalFilter.present ? [{ key: 'optional', title: t('With {{filterName}}', { filterName }), inLine: true }] : []),
   ].map((st) => ({ ...st, at: m.curves?.[st.key] ?? null, done: Number(m.curves?.[st.key] ?? 0) >= since }))
   const current = stages.find((st) => !st.done) ?? null
   const pathRight = current && Boolean(m.optionalFilterInLine) === current.inLine
@@ -106,11 +109,10 @@ export const FlowCalibration = ({ live }) => {
     <div className="d-flex flex-column gap-3">
       {error && <CAlert color="danger">{error}</CAlert>}
       <div className="small">
-        The pump stops until the flow settles, then sweeps 0 to 100 % and stores the flow at every percent - the reference for the flow
-        control and the bio-filter clogging. Run it with clean filters.
+        {t('The pump stops until the flow settles, then sweeps 0 to 100 % and stores the flow at every percent - the reference for the flow control and the bio-filter clogging. Run it with clean filters.')}
       </div>
       <div className="d-flex flex-wrap gap-3">
-        <Field label="Sweep length">
+        <Field label={t('Sweep length')}>
           <Unit unit="min">
             <CFormInput
               type="number"
@@ -122,12 +124,12 @@ export const FlowCalibration = ({ live }) => {
                 Number(e.target.value) !== cfg.pump.calibrationMinutes &&
                 setPump({ calibrationMinutes: Number(e.target.value) })
               }
-              aria-label="Sweep length, min"
+              aria-label={t('Sweep length, min')}
               style={{ maxWidth: '6rem' }}
             />
           </Unit>
         </Field>
-        <Field label="Flow meter lag">
+        <Field label={t('Flow meter lag')}>
           <Unit unit="s">
             <CFormInput
               type="number"
@@ -139,7 +141,7 @@ export const FlowCalibration = ({ live }) => {
                 Number(e.target.value) !== cfg.pump.calibrationLagSeconds &&
                 setPump({ calibrationLagSeconds: Number(e.target.value) })
               }
-              aria-label="Flow meter lag, s"
+              aria-label={t('Flow meter lag, s')}
               style={{ maxWidth: '6rem' }}
             />
           </Unit>
@@ -149,15 +151,15 @@ export const FlowCalibration = ({ live }) => {
         {stages.map((st) => (
           <li key={st.key} className={st === current ? 'fw-semibold' : st.done ? 'text-success' : 'text-body-secondary'}>
             {st.title}
-            {optional && (st.inLine ? ` - ${filterName} in line` : ` - ${filterName} bypassed`)}
-            <span className="small fw-normal text-body-secondary"> (last: {st.at ? formatSmartDateTime(st.at) : 'never'})</span>
-            {st.done && ' - done'}
+            {optional && (st.inLine ? t(' - {{filterName}} in line', { filterName }) : t(' - {{filterName}} bypassed', { filterName }))}
+            <span className="small fw-normal text-body-secondary"> {t('(last:')} {st.at ? formatSmartDateTime(st.at) : t('never')})</span>
+            {st.done && t('- done')}
           </li>
         ))}
       </ol>
       {m.calibration ? (
         <>
-          <div className="small">{m.calibration.phase === 'settle' ? 'Stopping the pump...' : 'Sweeping 0-100 %'}</div>
+          <div className="small">{m.calibration.phase === 'settle' ? t('Stopping the pump...') : t('Sweeping 0-100 %')}</div>
           <CProgress value={Math.round((m.calibration.progress ?? 0) * 100)} />
           <div className="d-flex justify-content-end">
             <CButton
@@ -166,28 +168,28 @@ export const FlowCalibration = ({ live }) => {
               disabled={busy}
               onClick={run(() => sendAction(live.control.id, 'cancelCalibration'))}
             >
-              Cancel calibration
+              {t('Cancel calibration')}
             </CButton>
           </div>
         </>
       ) : !current ? (
         <div className="d-flex align-items-center justify-content-end gap-3">
-          <span className="small text-success fw-semibold">Calibrated.</span>
+          <span className="small text-success fw-semibold">{t('Calibrated.')}</span>
           <CButton color="secondary" variant="outline" disabled={busy} onClick={() => setAgain(Date.now())}>
-            Calibrate again
+            {t('Calibrate again')}
           </CButton>
         </div>
       ) : !pathRight ? (
         <div className="d-flex align-items-center justify-content-end gap-3">
-          <span className="small">{current.inLine ? `Put ${filterName} in line` : `Bypass ${filterName}`} - then confirm.</span>
+          <span className="small">{current.inLine ? t('Put {{filterName}} in line', { filterName }) : t('Bypass {{filterName}}', { filterName })} {t('- then confirm.')}</span>
           <CButton color="primary" disabled={busy} onClick={run(setInLine(current.inLine))}>
-            {current.inLine ? 'It is in line' : 'It is bypassed'}
+            {current.inLine ? t('It is in line') : t('It is bypassed')}
           </CButton>
         </div>
       ) : (
         <div className="d-flex justify-content-end">
           <CButton color="primary" disabled={busy} onClick={run(() => sendAction(live.control.id, 'calibrateFlow'))}>
-            Start: {current.title.toLowerCase()}
+            {t('Start:')} {current.title.toLowerCase()}
           </CButton>
         </div>
       )}
@@ -243,7 +245,7 @@ const CalibrationTab = ({ live }) => {
         key: p,
         icon: PROBE_ICONS[p],
         name: PROCEDURES[p].label,
-        note: 'Probe',
+        note: t('Probe'),
         info: CALIBRATION_INFO[p],
         status: !last ? 'never' : calDue.has(PROBE_LABELS[p]) ? 'due' : 'ok',
         last: last?.calibrated_at,
@@ -255,8 +257,8 @@ const CalibrationTab = ({ live }) => {
           {
             key: 'flow',
             icon: 'flowMeter',
-            name: 'Flow curve',
-            note: 'Circulation pump and flow meter',
+            name: t('Flow curve'),
+            note: t('Circulation pump and flow meter'),
             status: m.calibration ? 'running' : (m.optionalFilterInLine ? m.curves?.optional : m.curves?.clean) ? 'ok' : 'never',
             last: m.optionalFilterInLine ? m.curves?.optional : m.curves?.clean,
           },
@@ -267,22 +269,22 @@ const CalibrationTab = ({ live }) => {
           {
             key: 'levels',
             icon: 'bottle',
-            name: 'Bottle levels',
-            note: 'Fertilizer level sensors',
+            name: t('Bottle levels'),
+            note: t('Fertilizer level sensors'),
             status: dosingM.levelCal ? 'running' : all('levelCalibrated'),
           },
           {
             key: 'pumps',
             icon: 'dosingPump',
-            name: 'Dosing pumps',
-            note: 'Fertilizer pump rates',
+            name: t('Dosing pumps'),
+            note: t('Fertilizer pump rates'),
             status: dosingM.pumpCal ? 'running' : all('pumpCalibratedAt'),
             last: pumpsAt,
           },
         ]
       : []),
   ]
-  if (cards.length === 0) return <CAlert color="info">This aquarium has nothing to calibrate.</CAlert>
+  if (cards.length === 0) return <CAlert color="info">{t('This aquarium has nothing to calibrate.')}</CAlert>
   const container = root.current?.closest('.modal') ?? null
   const openCard = cards.find((c) => c.key === open)
   const close = () => setOpen(null)
@@ -308,12 +310,12 @@ const CalibrationTab = ({ live }) => {
       {openCard && !PROCEDURES[openCard.key] && (
         <NestedDialog
           container={container}
-          title={`Calibration - ${openCard.name}`}
+          title={t('Calibration - {{name}}', { name: openCard.name })}
           onClose={close}
           width="40rem"
           footer={
             <CButton color="secondary" variant="outline" onClick={close}>
-              Close
+              {t('Close')}
             </CButton>
           }
         >

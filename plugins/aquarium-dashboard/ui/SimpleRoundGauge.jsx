@@ -4,6 +4,9 @@ import { INK, STATE_COLORS, ZONE_COLORS } from './panelTheme'
 import { PERIODS, SERIES_COLORS, formatValue, hasReading, periodDomain, valuesForMode, worstZone } from './gaugeModel'
 import { useSeriesSource } from './seriesSource'
 import SevenSegment, { sevenSegmentWidth } from './SevenSegment'
+import { packageT } from 'src/i18n'
+// the package's words (its own locales/, then the core's)
+const tr = packageT('aquarium-dashboard')
 
 // Simple round gauge for the aquarium info panel (AGENTS_TO_DO.md
 // 2026-10-01) - a readable sibling of the core's PrecisionRoundGauge.
@@ -601,7 +604,7 @@ const GraphFace = ({ gaugeId, values, r, label, muted, period, now, onCyclePerio
           onCyclePeriod?.()
         }}
       >
-        <title>{`${periodInfo.title} - click for the next period`}</title>
+        <title>{tr('{{title}} - click for the next period', { title: periodInfo.title })}</title>
         <rect x={-r * 0.14} y={-r * 0.085} width={r * 0.28} height={r * 0.17} rx={r * 0.085} fill="#fff" opacity={0.92} stroke="#c3cad3" strokeWidth={r * 0.012} />
         <text y={r * 0.045} textAnchor="middle" fontSize={r * 0.12} fontWeight={700} fill={MUTED_TEXT}>
           {periodInfo.label}
@@ -635,7 +638,7 @@ const Gear = ({ r, onClick, at = GEAR, shift = { x: 0, y: 0 } }) => (
       onClick?.()
     }}
   >
-    <title>Configure</title>
+    <title>{tr('Configure')}</title>
     <circle r={1.3} fill="#fff" opacity={0} />
     <path d={COG_PATH} fill="none" stroke={MUTED_TEXT} strokeWidth={0.16} strokeLinejoin="round" />
     <circle r={0.36} fill="none" stroke={MUTED_TEXT} strokeWidth={0.16} />
@@ -665,7 +668,7 @@ const SimpleRoundGauge = ({ x, y, r, element, mode = 'analog', period = '2d', mo
       style={clickable ? { cursor: 'pointer' } : undefined}
       onClick={clickable ? onCycleMode : undefined}
     >
-      {clickable && <title>{`${element.name} - click to switch the view`}</title>}
+      {clickable && <title>{tr('{{name}} - click to switch the view', { name: element.name })}</title>}
       <circle r={r} fill="#fff" stroke={rimColor} strokeWidth={r * 0.1} />
       {alarm && <circle r={r * 0.95} fill={ZONE_COLORS[alarm]} opacity={ALARM_TINT_OPACITY} />}
       {mode === 'digital' ? (

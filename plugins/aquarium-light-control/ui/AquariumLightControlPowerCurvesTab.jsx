@@ -34,6 +34,9 @@ import {
   isSameTestTarget,
   useTestVirtualMinute,
 } from './aquariumTest'
+import { packageT } from 'src/i18n'
+// the package's words (its own locales/, then the core's)
+const tr = packageT('aquarium-light-control')
 
 const STEP_OPTIONS = [1, 5, 10, 15, 20, 30, 60]
 // Same discrete zoom selector as `AquariumLightControlProgramsTab.jsx`'s
@@ -183,10 +186,10 @@ const AquariumLightControlPowerCurvesTab = ({ process }) => {
   // delete-protection Q&A) - proactive UI half of the guards api.ts
   // already enforces server-side.
   const deleteBlockReason = (c) => {
-    if (c.is_default) return 'Cannot delete the default power curve - set a different default first'
-    if (curves.length <= 1) return 'Cannot delete the last remaining power curve'
+    if (c.is_default) return tr('Cannot delete the default power curve - set a different default first')
+    if (curves.length <= 1) return tr('Cannot delete the last remaining power curve')
     const usedBy = programs?.find((p) => p.power_curve_id === c.id)
-    if (usedBy) return `Used by Program "${usedBy.name}" - assign it a different curve first`
+    if (usedBy) return tr('Used by Program "{{name}}" - assign it a different curve first', { name: usedBy.name })
     return null
   }
 
@@ -305,11 +308,11 @@ const AquariumLightControlPowerCurvesTab = ({ process }) => {
           <CFormInput
             size="sm"
             className="flex-grow-1"
-            placeholder={'Name'}
+            placeholder={tr('Name')}
             value={draft.name}
             onChange={(e) => updateDraft(id, { name: e.target.value })}
           />
-          <span className="text-body-secondary small text-nowrap">Step:</span>
+          <span className="text-body-secondary small text-nowrap">{tr('Step:')}</span>
           <CFormSelect
             size="sm"
             style={{ width: 'auto' }}
@@ -325,31 +328,31 @@ const AquariumLightControlPowerCurvesTab = ({ process }) => {
           <CFormSelect
             size="sm"
             style={{ width: 'auto' }}
-            title="Calc method"
+            title={tr('Calc method')}
             value={draft.calcMethod}
             onChange={(e) => updateDraft(id, { calcMethod: e.target.value })}
           >
-            <option value="raw">Raw</option>
-            <option value="smooth">Smooth</option>
+            <option value="raw">{tr('Raw')}</option>
+            <option value="smooth">{tr('Smooth')}</option>
           </CFormSelect>
           <CFormSelect
             size="sm"
             style={{ width: 'auto' }}
-            title="Diagram zoom"
+            title={tr('Diagram zoom')}
             value={draft.zoom}
             onChange={(e) => updateDraft(id, { zoom: Number(e.target.value) })}
           >
             {ZOOM_OPTIONS.map((z) => (
               <option key={z} value={z}>
-                {z === 1 ? 'Fit' : `${z}x`}
+                {z === 1 ? tr('Fit') : `${z}x`}
               </option>
             ))}
           </CFormSelect>
-          <span className="text-body-secondary small text-nowrap">Test:</span>
+          <span className="text-body-secondary small text-nowrap">{tr('Test:')}</span>
           <CFormSelect
             size="sm"
             style={{ width: 'auto' }}
-            title="Spectrum Profile to preview against - a Day Curve has no spectrum of its own"
+            title={tr('Spectrum Profile to preview against - a Day Curve has no spectrum of its own')}
             value={testSpectrumId ?? ''}
             onChange={(e) => updateDraft(id, { testSpectrumId: Number(e.target.value) })}
           >
@@ -367,7 +370,7 @@ const AquariumLightControlPowerCurvesTab = ({ process }) => {
           >
             {TEST_DURATION_OPTIONS_SEC.map((s) => (
               <option key={s} value={s}>
-                {s} sec
+                {s} {tr('sec')}
               </option>
             ))}
           </CFormSelect>
@@ -384,7 +387,7 @@ const AquariumLightControlPowerCurvesTab = ({ process }) => {
               })
             }
             onStop={() => stopAquariumTest(process.id)}
-            label={draft.name || 'Test'}
+            label={draft.name || tr('Test')}
           />
         </div>
           </CCol>
@@ -393,7 +396,7 @@ const AquariumLightControlPowerCurvesTab = ({ process }) => {
               className="h-100"
               size="sm"
               rows={2}
-              placeholder="Description"
+              placeholder={tr('Description')}
               value={draft.description}
               onChange={(e) => updateDraft(id, { description: e.target.value })}
             />
@@ -419,14 +422,14 @@ const AquariumLightControlPowerCurvesTab = ({ process }) => {
         <div className="d-flex justify-content-end align-items-center gap-3 mt-2 mb-1">
           {dragInfo?.id === id && (
             <span className="text-body-secondary small">
-              Editing {minuteToHHMM(dragInfo.minute)}: <span style={{ fontWeight: 600 }}>{dragInfo.powerWatts.toFixed(1)}W</span>
+              {tr('Editing')} {minuteToHHMM(dragInfo.minute)}: <span style={{ fontWeight: 600 }}>{dragInfo.powerWatts.toFixed(1)}W</span>
             </span>
           )}
           <span className="text-body-secondary small">
-            Total: <span style={{ fontWeight: 600 }}>{totalWh.toFixed(0)}Wh</span>
+            {tr('Total:')} <span style={{ fontWeight: 600 }}>{totalWh.toFixed(0)}Wh</span>
           </span>
           <CButton size="sm" color="success" disabled={busyId === id} onClick={() => save(id)}>
-            Save
+            {tr('Save')}
           </CButton>
           <CButton
             size="sm"
@@ -435,7 +438,7 @@ const AquariumLightControlPowerCurvesTab = ({ process }) => {
             disabled={busyId === id}
             onClick={() => (id === 'new' ? cancelNew() : toggleOne(id))}
           >
-            Cancel
+            {tr('Cancel')}
           </CButton>
         </div>
       </div>
@@ -448,16 +451,16 @@ const AquariumLightControlPowerCurvesTab = ({ process }) => {
       <CTable responsive className="table-no-last-border mb-0">
         <CTableHead>
           <CTableRow>
-            <CTableHeaderCell>Name</CTableHeaderCell>
-            <CTableHeaderCell>Preview</CTableHeaderCell>
-            <CTableHeaderCell>Smooth</CTableHeaderCell>
-            <CTableHeaderCell>Step</CTableHeaderCell>
-            <CTableHeaderCell>Max</CTableHeaderCell>
-            <CTableHeaderCell>Total</CTableHeaderCell>
-            <CTableHeaderCell>Max Total</CTableHeaderCell>
+            <CTableHeaderCell>{tr('Name')}</CTableHeaderCell>
+            <CTableHeaderCell>{tr('Preview')}</CTableHeaderCell>
+            <CTableHeaderCell>{tr('Smooth')}</CTableHeaderCell>
+            <CTableHeaderCell>{tr('Step')}</CTableHeaderCell>
+            <CTableHeaderCell>{tr('Max')}</CTableHeaderCell>
+            <CTableHeaderCell>{tr('Total')}</CTableHeaderCell>
+            <CTableHeaderCell>{tr('Max Total')}</CTableHeaderCell>
             <CTableHeaderCell className="text-end">
               <CButton size="sm" variant="outline" color="secondary" disabled={creating} onClick={startNew}>
-                Create
+                {tr('Create')}
               </CButton>
             </CTableHeaderCell>
           </CTableRow>
@@ -467,7 +470,7 @@ const AquariumLightControlPowerCurvesTab = ({ process }) => {
             <React.Fragment key="new">
               <CTableRow active>
                 <CTableDataCell colSpan={8} className="text-body-secondary small border-bottom-0">
-                  New power curve
+                  {tr('New power curve')}
                 </CTableDataCell>
               </CTableRow>
               <CTableRow>
@@ -488,25 +491,25 @@ const AquariumLightControlPowerCurvesTab = ({ process }) => {
                 </CTableDataCell>
                 <CTableDataCell className={noBorderWhenExpanded}>
                   <CBadge color={c.calc_method === 'smooth' ? 'info' : 'secondary'}>
-                    {c.calc_method === 'smooth' ? 'Smooth' : 'Raw'}
+                    {c.calc_method === 'smooth' ? tr('Smooth') : tr('Raw')}
                   </CBadge>
                 </CTableDataCell>
                 <CTableDataCell className={noBorderWhenExpanded}>{c.step_minutes} min</CTableDataCell>
                 <CTableDataCell
                   className={noBorderWhenExpanded}
-                  title="Peak power (W) this curve declares at any point of the day - its own ceiling, not scaled by Total/Day."
+                  title={tr('Peak power (W) this curve declares at any point of the day - its own ceiling, not scaled by Total/Day.')}
                 >
                   {Math.max(...c.points.map((p) => p.powerWatts), 0).toFixed(1)}W
                 </CTableDataCell>
                 <CTableDataCell
                   className={noBorderWhenExpanded}
-                  title="Energy (Wh) this curve would deliver over a full day at its own native power, before any Total/Day scaling."
+                  title={tr('Energy (Wh) this curve would deliver over a full day at its own native power, before any Total/Day scaling.')}
                 >
                   {computeTotalWh(c.points, c.step_minutes, c.calc_method).toFixed(0)}Wh
                 </CTableDataCell>
                 <CTableDataCell
                   className={noBorderWhenExpanded}
-                  title="The largest Total/Day (Wh) this curve could reach via uniform scaling before a channel's own power cap would distort the spectrum."
+                  title={tr('The largest Total/Day (Wh) this curve could reach via uniform scaling before a channel\'s own power cap would distort the spectrum.')}
                 >
                   {c.max_total_wh != null ? `${c.max_total_wh.toFixed(0)}Wh` : '-'}
                 </CTableDataCell>

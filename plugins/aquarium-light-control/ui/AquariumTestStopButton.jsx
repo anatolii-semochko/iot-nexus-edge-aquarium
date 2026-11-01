@@ -2,6 +2,9 @@ import React from 'react'
 import { CButton } from '@coreui/react'
 import CIcon from '@coreui/icons-react'
 import { cilMediaPlay, cilMediaStop } from '@coreui/icons'
+import { packageT } from 'src/i18n'
+// the package's words (its own locales/, then the core's)
+const t = packageT('aquarium-light-control')
 
 // Shared Test/Stop playback control (AGENTS_TO_DO.md 2026-09-21,
 // Test/Stop epic) - same "wrap a plain button, own domain logic" shape
@@ -35,8 +38,8 @@ const AquariumTestStopButton = ({ active, onStart, onStop, disabled, showLabel =
   const isRunning = Boolean(active)
   const icon = isRunning ? cilMediaStop : cilMediaPlay
   const color = isRunning ? 'danger' : 'success'
-  const text = isRunning ? 'Stop' : 'Test'
-  const ariaLabel = isRunning ? `Stop ${label ?? 'test'}` : `Test ${label ?? ''}`.trim()
+  const text = isRunning ? t('Stop') : t('Test')
+  const ariaLabel = isRunning ? t('Stop {{v0}}', { v0: label ?? 'test' }) : t('Test {{v0}}', { v0: label ?? '' }).trim()
 
   return (
     <CButton

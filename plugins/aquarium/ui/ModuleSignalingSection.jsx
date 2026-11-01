@@ -1,5 +1,8 @@
 import React, { useState } from 'react'
 import { SignalingField } from './fields'
+import { packageT } from 'src/i18n'
+// the package's words (its own locales/, then the core's)
+const t = packageT('aquarium')
 
 /**
  * The process settings of an aquarium module (Processes -> settings,
@@ -17,7 +20,7 @@ export const makeModuleSignalingSection = ({ hasLeds = true } = {}) => {
       <>
         <div className="small text-body-secondary mb-3">
           The aquarium&apos;s settings - its equipment, targets, schedules, safety, dosing and calibration - are in the aquarium
-          dashboard&apos;s Service popup. Here: who gets this process&apos;s messages{hasLeds ? " and its node's signal LEDs" : ''}.
+          dashboard&apos;s Service popup. Here: who gets this process&apos;s messages{hasLeds ? t('and its node\'s signal LEDs') : ''}.
         </div>
         <SignalingField
           groups={groups}

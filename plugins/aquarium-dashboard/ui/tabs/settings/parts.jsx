@@ -1,6 +1,9 @@
 import React, { useEffect, useState } from 'react'
 import { CFormInput, CFormSelect, CInputGroupText } from '@coreui/react'
 import { api } from 'src/api/client'
+import { packageT } from 'src/i18n'
+// the package's words (its own locales/, then the core's)
+const t = packageT('aquarium-dashboard')
 
 // The building blocks of Service -> Settings' panes (AGENTS_TO_DO.md
 // 2026-10-14): the commit-on-blur number field, the row label, the limit
@@ -48,7 +51,7 @@ export const NumberCell = ({ value, onCommit, check = () => true, placeholder, l
       invalid={bad}
       disabled={disabled}
       aria-label={label}
-      title={bad ? `${label}: not a valid value` : label}
+      title={bad ? t('{{label}}: not a valid value', { label }) : label}
       style={width ? { maxWidth: width } : undefined}
       onChange={(e) => setText(e.target.value)}
       onBlur={commit}
@@ -74,7 +77,7 @@ export const soundOf = (row) => {
   if (!row || row.mode === 'off') return 'silent'
   if (row.mode === 'constant') return 'continuous'
   const beeps = `${row.beep_count ?? 1} ${row.mode === 'longBeep' ? 'long' : 'short'} beep${row.beep_count === 1 ? '' : 's'}`
-  return row.repeat_seconds > 0 ? `${beeps} every ${row.repeat_seconds} s` : `${beeps} once`
+  return row.repeat_seconds > 0 ? t('{{beeps}} every {{repeat_seconds}} s', { beeps, repeat_seconds: row.repeat_seconds }) : `${beeps} once`
 }
 
 // The core Message Levels (nexus-edge Settings -> Message Levels): rows
@@ -99,13 +102,13 @@ export const LevelSelect = ({ rows, type, value, onChange, label, size }) => (
     title={label}
     onChange={(e) => onChange(e.target.value === '' ? null : Number(e.target.value))}
   >
-    <option value="">No message</option>
+    <option value="">{t('No message')}</option>
     {rows
       .filter((r) => r.type === type)
       .sort((a, b) => a.level - b.level)
       .map((r) => (
         <option key={r.level} value={r.level}>
-          Level {r.level} - {soundOf(r)}
+          {t('Level')} {r.level} - {soundOf(r)}
         </option>
       ))}
   </CFormSelect>

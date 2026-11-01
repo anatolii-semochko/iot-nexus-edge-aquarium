@@ -22,6 +22,9 @@ import { useExpandableRows } from 'src/hooks/useExpandableRows'
 import ConfirmDeleteButton from './ConfirmDeleteButton'
 import AquariumProfileChart from './AquariumProfileChart'
 import AquariumHierarchyPreview from './AquariumHierarchyPreview'
+import { packageT } from 'src/i18n'
+// the package's words (its own locales/, then the core's)
+const t = packageT('aquarium-light-control')
 
 // "Week Profiles" tab (AGENTS_TO_DO.md 2026-09-12, Seasons/profile-
 // hierarchy spec, step 3) - the first of three new levels above Day
@@ -61,15 +64,15 @@ const formatSplit = (common, plant, hasPlantChannels, unit, digits, commonTitle,
 
 const WEEKDAYS = ['monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday']
 const WEEKDAY_LABELS = {
-  monday: 'Monday',
-  tuesday: 'Tuesday',
-  wednesday: 'Wednesday',
-  thursday: 'Thursday',
-  friday: 'Friday',
-  saturday: 'Saturday',
-  sunday: 'Sunday',
+  monday: t('Monday'),
+  tuesday: t('Tuesday'),
+  wednesday: t('Wednesday'),
+  thursday: t('Thursday'),
+  friday: t('Friday'),
+  saturday: t('Saturday'),
+  sunday: t('Sunday'),
 }
-const WEEKDAY_SHORT = { monday: 'Mo', tuesday: 'Tu', wednesday: 'We', thursday: 'Th', friday: 'Fr', saturday: 'Sa', sunday: 'Su' }
+const WEEKDAY_SHORT = { monday: t('Mo'), tuesday: t('Tu'), wednesday: t('We'), thursday: t('Th'), friday: t('Fr'), saturday: t('Sa'), sunday: t('Su') }
 // Diagram-only axis order (AGENTS_TO_DO.md 2026-09-21 - "На нулі має
 // бути Su. На першій роздільній лінії - Mo") - the data model/editor
 // rows above stay Monday-first (`WEEKDAYS`, unchanged - the schema's
@@ -129,7 +132,7 @@ const AquariumLightControlWeekProfilesTab = ({ process }) => {
   // "used by a Month/Year Profile" case this client can't reach yet
   // (no UI to create that reference exists in this step).
   const deleteBlockReason = (w) => {
-    if (weekProfiles.length <= 1) return 'Cannot delete the last remaining week profile'
+    if (weekProfiles.length <= 1) return t('Cannot delete the last remaining week profile')
     return null
   }
 
@@ -234,26 +237,26 @@ const AquariumLightControlWeekProfilesTab = ({ process }) => {
           <CFormInput
             size="sm"
             className="flex-grow-1"
-            placeholder="Name"
+            placeholder={t('Name')}
             value={draft.name}
             onChange={(e) => updateDraft(id, { name: e.target.value })}
           />
-          <span className="text-body-secondary small text-nowrap align-self-center">Calc:</span>
+          <span className="text-body-secondary small text-nowrap align-self-center">{t('Calc:')}</span>
           <CFormSelect
             size="sm"
             style={{ width: 'auto' }}
             value={draft.calcMethod}
             onChange={(e) => updateDraft(id, { calcMethod: e.target.value })}
           >
-            <option value="raw">Raw</option>
-            <option value="smooth">Smooth</option>
+            <option value="raw">{t('Raw')}</option>
+            <option value="smooth">{t('Smooth')}</option>
           </CFormSelect>
         </div>
         <CFormTextarea
           className="mb-2"
           size="sm"
           rows={2}
-          placeholder="Description"
+          placeholder={t('Description')}
           value={draft.description}
           onChange={(e) => updateDraft(id, { description: e.target.value })}
         />
@@ -323,14 +326,14 @@ const AquariumLightControlWeekProfilesTab = ({ process }) => {
                 <CTableDataCell style={{ backgroundColor: hoverBg }}>
                   <div
                     style={referencedConflict ? { boxShadow: '0 0 0 2px var(--cui-danger, #e55353)', borderRadius: '0.25rem' } : undefined}
-                    title={referencedConflict ? 'This day references a Day Profile that already has a conflicting period.' : undefined}
+                    title={referencedConflict ? t('This day references a Day Profile that already has a conflicting period.') : undefined}
                   >
                     <CFormSelect
                       size="sm"
                       value={p.dailyProfileId ?? ''}
                       onChange={(e) => setDay(id, p.weekday, e.target.value ? Number(e.target.value) : null)}
                     >
-                      <option value="">- none -</option>
+                      <option value="">{t('- none -')}</option>
                       {dailyProfiles.map((dp) => (
                         <option key={dp.id} value={dp.id}>
                           {dp.name}
@@ -346,8 +349,8 @@ const AquariumLightControlWeekProfilesTab = ({ process }) => {
                       size="sm"
                       variant="ghost"
                       disabled={i === 0}
-                      ariaLabel={`Swap ${WEEKDAY_LABELS[p.weekday]} with previous day`}
-                      title="Swap with previous day"
+                      ariaLabel={t('Swap {{v0}} with previous day', { v0: WEEKDAY_LABELS[p.weekday] })}
+                      title={t('Swap with previous day')}
                       onClick={() => swapDays(id, i, -1)}
                     />
                     <IconButton
@@ -355,8 +358,8 @@ const AquariumLightControlWeekProfilesTab = ({ process }) => {
                       size="sm"
                       variant="ghost"
                       disabled={i === draft.periods.length - 1}
-                      ariaLabel={`Swap ${WEEKDAY_LABELS[p.weekday]} with next day`}
-                      title="Swap with next day"
+                      ariaLabel={t('Swap {{v0}} with next day', { v0: WEEKDAY_LABELS[p.weekday] })}
+                      title={t('Swap with next day')}
                       onClick={() => swapDays(id, i, 1)}
                     />
                   </div>
@@ -388,14 +391,14 @@ const AquariumLightControlWeekProfilesTab = ({ process }) => {
             <div
               className="text-danger small text-truncate"
               style={{ flex: '1 1 auto', minWidth: 0 }}
-              title={`These days reference a Day Profile whose own assigned templates can't deliver the requested power: ${conflictingDayLabels}`}
+              title={t('These days reference a Day Profile whose own assigned templates can\'t deliver the requested power: {{conflictingDayLabels}}', { conflictingDayLabels })}
             >
-              Referenced profiles can't deliver requested power on: {conflictingDayLabels}
+              {t('Referenced profiles can\'t deliver requested power on:')} {conflictingDayLabels}
             </div>
           )}
           <div className="d-flex align-items-center gap-2 ms-auto flex-shrink-0">
             <CButton size="sm" color="success" disabled={busyId === id} onClick={() => save(id)}>
-              Save
+              {t('Save')}
             </CButton>
             <CButton
               size="sm"
@@ -404,7 +407,7 @@ const AquariumLightControlWeekProfilesTab = ({ process }) => {
               disabled={busyId === id}
               onClick={() => (id === 'new' ? cancelNew() : toggleOne(id))}
             >
-              Cancel
+              {t('Cancel')}
             </CButton>
           </div>
         </div>
@@ -420,15 +423,15 @@ const AquariumLightControlWeekProfilesTab = ({ process }) => {
       <CTable responsive className="table-no-last-border mb-0">
         <CTableHead>
           <CTableRow>
-            <CTableHeaderCell>Name</CTableHeaderCell>
-            <CTableHeaderCell>Preview</CTableHeaderCell>
-            <CTableHeaderCell>Smooth</CTableHeaderCell>
-            <CTableHeaderCell>Max</CTableHeaderCell>
-            <CTableHeaderCell>Total</CTableHeaderCell>
-            <CTableHeaderCell>Max Total</CTableHeaderCell>
+            <CTableHeaderCell>{t('Name')}</CTableHeaderCell>
+            <CTableHeaderCell>{t('Preview')}</CTableHeaderCell>
+            <CTableHeaderCell>{t('Smooth')}</CTableHeaderCell>
+            <CTableHeaderCell>{t('Max')}</CTableHeaderCell>
+            <CTableHeaderCell>{t('Total')}</CTableHeaderCell>
+            <CTableHeaderCell>{t('Max Total')}</CTableHeaderCell>
             <CTableHeaderCell className="text-end">
               <CButton size="sm" variant="outline" color="secondary" disabled={creating} onClick={startNew}>
-                Create
+                {t('Create')}
               </CButton>
             </CTableHeaderCell>
           </CTableRow>
@@ -438,7 +441,7 @@ const AquariumLightControlWeekProfilesTab = ({ process }) => {
             <React.Fragment key="new">
               <CTableRow active>
                 <CTableDataCell colSpan={columnCount} className="text-body-secondary small border-bottom-0">
-                  New week profile
+                  {t('New week profile')}
                 </CTableDataCell>
               </CTableRow>
               <CTableRow>
@@ -459,7 +462,7 @@ const AquariumLightControlWeekProfilesTab = ({ process }) => {
                   </CTableDataCell>
                   <CTableDataCell className={noBorderWhenExpanded}>
                     <CBadge color={w.calc_method === 'smooth' ? 'info' : 'secondary'}>
-                      {w.calc_method === 'smooth' ? 'Smooth' : 'Raw'}
+                      {w.calc_method === 'smooth' ? t('Smooth') : t('Raw')}
                     </CBadge>
                   </CTableDataCell>
                   <CTableDataCell className={noBorderWhenExpanded}>
@@ -469,8 +472,8 @@ const AquariumLightControlWeekProfilesTab = ({ process }) => {
                       hasPlantChannels,
                       'W',
                       1,
-                      'Peak power (W) any single day in this week could draw, across ALL channels - the highest across all 7 days.',
-                      'Peak power (W) any single day in this week could draw, from PLANT channels only - the highest across all 7 days.',
+                      t('Peak power (W) any single day in this week could draw, across ALL channels - the highest across all 7 days.'),
+                      t('Peak power (W) any single day in this week could draw, from PLANT channels only - the highest across all 7 days.'),
                     )}
                   </CTableDataCell>
                   <CTableDataCell className={noBorderWhenExpanded}>
@@ -480,8 +483,8 @@ const AquariumLightControlWeekProfilesTab = ({ process }) => {
                       hasPlantChannels,
                       'Wh',
                       0,
-                      'Energy (Wh) the tightest day in this week would deliver at its own native power, across ALL channels - a minimum across the 7 days, not an average, since Total/Day is one persistent dial.',
-                      'Energy (Wh) the tightest day in this week would deliver at its own native power, from PLANT channels only - a minimum across the 7 days, not an average.',
+                      t('Energy (Wh) the tightest day in this week would deliver at its own native power, across ALL channels - a minimum across the 7 days, not an average, since Total/Day is one persistent dial.'),
+                      t('Energy (Wh) the tightest day in this week would deliver at its own native power, from PLANT channels only - a minimum across the 7 days, not an average.'),
                     )}
                   </CTableDataCell>
                   <CTableDataCell className={noBorderWhenExpanded}>
@@ -491,8 +494,8 @@ const AquariumLightControlWeekProfilesTab = ({ process }) => {
                       hasPlantChannels,
                       'Wh',
                       0,
-                      'The largest Total/Day (Wh) safe for EVERY day in this week, across ALL channels - the tightest (minimum) ceiling across all 7.',
-                      'The largest Total/Day (Wh) safe for EVERY day in this week, from PLANT channels only - the tightest (minimum) ceiling across all 7.',
+                      t('The largest Total/Day (Wh) safe for EVERY day in this week, across ALL channels - the tightest (minimum) ceiling across all 7.'),
+                      t('The largest Total/Day (Wh) safe for EVERY day in this week, from PLANT channels only - the tightest (minimum) ceiling across all 7.'),
                     )}
                   </CTableDataCell>
                   <CTableDataCell className={`text-end ${noBorderWhenExpanded ?? ''}`}>

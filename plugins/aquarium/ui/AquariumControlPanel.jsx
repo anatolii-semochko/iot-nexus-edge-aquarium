@@ -3,6 +3,9 @@ import { CAlert, CBadge, CButton, CCol, CProgress, CRow } from '@coreui/react'
 import { useProcessLiveState } from 'src/api/useLiveProcess'
 import { optionalFiltersOf, optionalPackName, withControlDefaults } from '../controlConfig.ts'
 import { PanelFrame, sendAction, Stat } from './fields'
+import { packageT } from 'src/i18n'
+// the package's words (its own locales/, then the core's)
+const t = packageT('aquarium')
 
 /**
  * Expandable-row panel of the "aquarium-control" process kind
@@ -57,45 +60,45 @@ const AquariumControlPanel = ({ process }) => {
       {error && <CAlert color="danger">{error}</CAlert>}
       <CRow className="g-2">
         <CCol md={6} xl={4}>
-          <Card title="Water" right={<CBadge color={levelTone}>Level: {m.level ?? '-'}</CBadge>}>
-            <Stat label="Water temperature" value={fmt(m.waterTemp, 2)} unit="C" tone={m.waterTemp === null ? 'danger' : undefined} />
-            <Stat label="Room temperature" value={fmt(m.roomTemp, 1)} unit="C" />
+          <Card title={t('Water')} right={<CBadge color={levelTone}>{t('Level:')} {m.level ?? '-'}</CBadge>}>
+            <Stat label={t('Water temperature')} value={fmt(m.waterTemp, 2)} unit="C" tone={m.waterTemp === null ? 'danger' : undefined} />
+            <Stat label={t('Room temperature')} value={fmt(m.roomTemp, 1)} unit="C" />
             <Stat
-              label={`Heater (${cfg.heater.onBelow}-${cfg.heater.offAbove} C)`}
+              label={t('Heater ({{onBelow}}-{{offAbove}} C)', { onBelow: cfg.heater.onBelow, offAbove: cfg.heater.offAbove })}
               value={m.heaterOn ? 'ON' : 'off'}
               tone={m.heaterBlocked ? 'warning' : undefined}
             />
-            {m.heaterBlocked && <div className="small text-warning">Blocked: {m.heaterBlocked}</div>}
+            {m.heaterBlocked && <div className="small text-warning">{t('Blocked:')} {m.heaterBlocked}</div>}
           </Card>
         </CCol>
 
         <CCol md={6} xl={4}>
-          <Card title="Circulation">
+          <Card title={t('Circulation')}>
             <Stat
-              label="Flow / target"
+              label={t('Flow / target')}
               value={m.flowLph !== undefined ? `${fmt(m.flowLph) ?? '-'} / ${m.targetFlowLph}` : null}
               unit="L/h"
             />
-            <Stat label="Pump power" value={fmt(m.pumpPower, 1)} unit="%" />
-            <Stat label="Biofilter clogging" value={fmt(m.clogPercent, 1)} unit="%" />
-            <Stat label={`Path`} value={m.optionalFilterInLine ? `through ${filterName}` : 'bypass'} />
+            <Stat label={t('Pump power')} value={fmt(m.pumpPower, 1)} unit="%" />
+            <Stat label={t('Biofilter clogging')} value={fmt(m.clogPercent, 1)} unit="%" />
+            <Stat label={t('Path')} value={m.optionalFilterInLine ? `through ${filterName}` : 'bypass'} />
             <div className="small text-body-secondary mt-1">
-              Calibrated: biofilter {when(m.curves?.clean)}
+              {t('Calibrated: biofilter')} {when(m.curves?.clean)}
               {optional && cfg.optionalFilter.present && (
                 <>
-                  , with {filterName} {when(m.curves?.optional)}
+                  {t(', with')} {filterName} {when(m.curves?.optional)}
                 </>
               )}
             </div>
             {calibrating ? (
               <div className="mt-2">
                 <div className="small mb-1">
-                  Calibrating ({m.calibration.inLine ? `with ${filterName}` : 'biofilter only'}) -{' '}
-                  {m.calibration.phase === 'settle' ? 'stopping the pump...' : 'sweeping 0-100 %'}
+                  {t('Calibrating (')}{m.calibration.inLine ? t('with {{filterName}}', { filterName }) : t('biofilter only')}) -{' '}
+                  {m.calibration.phase === 'settle' ? t('stopping the pump...') : t('sweeping 0-100 %')}
                 </div>
                 <CProgress value={Math.round((m.calibration.progress ?? 0) * 100)} className="mb-2" />
                 <CButton size="sm" color="secondary" variant="outline" disabled={busy} onClick={() => action('cancelCalibration')}>
-                  Cancel calibration
+                  {t('Cancel calibration')}
                 </CButton>
               </div>
             ) : null}
@@ -103,19 +106,19 @@ const AquariumControlPanel = ({ process }) => {
         </CCol>
 
         <CCol md={6} xl={4}>
-          <Card title="Water change">
+          <Card title={t('Water change')}>
             <Stat
-              label="Daily"
+              label={t('Daily')}
               value={`${cfg.waterChange.dailyPercent} %, ${cfg.waterChange.times.length} doses of ${fmt(m.dosePerSlotL, 1) ?? '-'} L`}
             />
-            <Stat label="Now" value={m.dose ? `dosing ${fmt(m.dose.doseL, 1)} L (${m.dose.slot})` : 'idle'} />
-            <Stat label="Supply pressure" value={fmt(m.supplyBar, 2)} unit="bar" />
-            <Stat label="Fresh water total" value={fmt(m.freshTotalL, 1)} unit="L" />
+            <Stat label={t('Now')} value={m.dose ? `dosing ${fmt(m.dose.doseL, 1)} L (${m.dose.slot})` : 'idle'} />
+            <Stat label={t('Supply pressure')} value={fmt(m.supplyBar, 2)} unit="bar" />
+            <Stat label={t('Fresh water total')} value={fmt(m.freshTotalL, 1)} unit="L" />
             {(m.cartridges ?? []).map((c, i) => (
               <div key={i} className="d-flex align-items-center gap-2">
                 <div className="flex-grow-1">
                   <Stat
-                    label={`${c.name || `Cartridge ${i + 1}`} left`}
+                    label={t('{{v0}} left', { v0: c.name || `Cartridge ${i + 1}` })}
                     value={c.leftL === null ? null : `${Math.max(0, c.leftL)} L, ${c.daysLeft ?? '-'} d`}
                     tone={c.zone === 'error' ? 'danger' : c.zone === 'warning' ? 'warning' : undefined}
                   />
@@ -126,23 +129,22 @@ const AquariumControlPanel = ({ process }) => {
         </CCol>
 
         <CCol md={6} xl={4}>
-          <Card title="Aeration">
-            <Stat label="Compressor" value={m.aerationOn ? 'ON' : 'off'} />
-            <Stat label="Controlled by" value={m.aerationBy} />
+          <Card title={t('Aeration')}>
+            <Stat label={t('Compressor')} value={m.aerationOn ? 'ON' : 'off'} />
+            <Stat label={t('Controlled by')} value={m.aerationBy} />
           </Card>
         </CCol>
 
         <CCol md={6} xl={4}>
-          <Card title="UV sterilizer">
-            <Stat label="Lamp" value={m.uvOn ? 'ON' : 'off'} />
-            <Stat label="Lamp life left" value={m.uvLampHoursLeft} unit="h" />
+          <Card title={t('UV sterilizer')}>
+            <Stat label={t('Lamp')} value={m.uvOn ? 'ON' : 'off'} />
+            <Stat label={t('Lamp life left')} value={m.uvLampHoursLeft} unit="h" />
           </Card>
         </CCol>
 
         <CCol xs={12}>
           <div className="small text-body-secondary">
-            Maintenance - cleaning, replacements, calibrations, manual tests - on the aquarium dashboard (its MAINTENANCE labels and the
-            Service popup).
+            {t('Maintenance - cleaning, replacements, calibrations, manual tests - on the aquarium dashboard (its MAINTENANCE labels and the Service popup).')}
           </div>
         </CCol>
       </CRow>

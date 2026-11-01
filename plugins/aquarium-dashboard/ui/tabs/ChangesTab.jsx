@@ -3,6 +3,9 @@ import { CAlert, CButton, CSpinner, CTable, CTableBody, CTableDataCell, CTableHe
 import { api } from 'src/api/client'
 import { formatSmartDateTime } from 'src/utils/format'
 import AuthorAvatar from '../../../aquarium/ui/AuthorAvatar'
+import { packageT } from 'src/i18n'
+// the package's words (its own locales/, then the core's)
+const t = packageT('aquarium-dashboard')
 
 // History -> Changes (AGENTS_TO_DO.md 2026-10-13): who changed which
 // setting of this aquarium and when - the core command log's config
@@ -49,10 +52,10 @@ const ChangesTab = ({ live }) => {
       <CTable small hover responsive className="align-middle mb-0">
         <CTableHead>
           <CTableRow>
-            <CTableHeaderCell>When</CTableHeaderCell>
-            <CTableHeaderCell>Who</CTableHeaderCell>
-            <CTableHeaderCell>Process</CTableHeaderCell>
-            <CTableHeaderCell>What</CTableHeaderCell>
+            <CTableHeaderCell>{t('When')}</CTableHeaderCell>
+            <CTableHeaderCell>{t('Who')}</CTableHeaderCell>
+            <CTableHeaderCell>{t('Process')}</CTableHeaderCell>
+            <CTableHeaderCell>{t('What')}</CTableHeaderCell>
           </CTableRow>
         </CTableHead>
         <CTableBody>
@@ -71,16 +74,16 @@ const ChangesTab = ({ live }) => {
           ))}
         </CTableBody>
       </CTable>
-      {data.items.length === 0 && <div className="small text-body-secondary">No changes yet.</div>}
+      {data.items.length === 0 && <div className="small text-body-secondary">{t('No changes yet.')}</div>}
       <div className="d-flex align-items-center justify-content-end gap-2">
         <span className="small text-body-secondary">
-          Page {page} of {pages} ({data.total})
+          {t('Page')} {page} {t('of')} {pages} ({data.total})
         </span>
         <CButton size="sm" color="secondary" variant="outline" disabled={page <= 1} onClick={() => setPage(page - 1)}>
-          Newer
+          {t('Newer')}
         </CButton>
         <CButton size="sm" color="secondary" variant="outline" disabled={page >= pages} onClick={() => setPage(page + 1)}>
-          Older
+          {t('Older')}
         </CButton>
       </div>
     </div>

@@ -33,6 +33,9 @@ import {
 } from './aquariumTest'
 import { TOTAL_POWER_COLOR } from './theme'
 import { ControlTabIcon, CurvesTabIcon, DayTabIcon, MonthTabIcon, SpectrumTabIcon, WeekTabIcon, YearTabIcon } from './tabIcons'
+import { packageT } from 'src/i18n'
+// the package's words (its own locales/, then the core's)
+const tr = packageT('aquarium-light-control')
 
 // Labels renamed 2026-09-12 (Seasons/profile-hierarchy spec,
 // AGENTS_TO_DO.md) - these three become the bottom three levels of a
@@ -51,13 +54,13 @@ import { ControlTabIcon, CurvesTabIcon, DayTabIcon, MonthTabIcon, SpectrumTabIco
 // (see mpt.ts's own `CONFLICT_CAPABLE`), so their own tabs never show
 // a badge.
 const TABS = [
-  { key: 'control', label: 'Control', Icon: ControlTabIcon },
-  { key: 'year-profiles', label: 'Year', Icon: YearTabIcon, conflictRoute: '/yearly-profiles' },
-  { key: 'month-profiles', label: 'Month', Icon: MonthTabIcon, conflictRoute: '/monthly-profiles' },
-  { key: 'week-profiles', label: 'Week', Icon: WeekTabIcon, conflictRoute: '/weekly-profiles' },
-  { key: 'programs', label: 'Day', Icon: DayTabIcon, conflictRoute: '/light-programs' },
-  { key: 'power-curves', label: 'Day Curves', Icon: CurvesTabIcon },
-  { key: 'templates', label: 'Spectrum Profiles', Icon: SpectrumTabIcon },
+  { key: 'control', label: tr('Control'), Icon: ControlTabIcon },
+  { key: 'year-profiles', label: tr('Year'), Icon: YearTabIcon, conflictRoute: '/yearly-profiles' },
+  { key: 'month-profiles', label: tr('Month'), Icon: MonthTabIcon, conflictRoute: '/monthly-profiles' },
+  { key: 'week-profiles', label: tr('Week'), Icon: WeekTabIcon, conflictRoute: '/weekly-profiles' },
+  { key: 'programs', label: tr('Day'), Icon: DayTabIcon, conflictRoute: '/light-programs' },
+  { key: 'power-curves', label: tr('Day Curves'), Icon: CurvesTabIcon },
+  { key: 'templates', label: tr('Spectrum Profiles'), Icon: SpectrumTabIcon },
 ]
 
 // Every value live-metrics `mode` can report (process.ts's own
@@ -113,12 +116,12 @@ const COMMON_COLOR = TOTAL_POWER_COLOR
 // `route` is that level's own API path, `list` is the state key holding
 // its already-fetched rows below.
 const PROFILE_TYPES = [
-  { type: 'yearlyProfile', label: 'Year Profile', route: '/yearly-profiles' },
-  { type: 'monthlyProfile', label: 'Month Profile', route: '/monthly-profiles' },
-  { type: 'weeklyProfile', label: 'Week Profile', route: '/weekly-profiles' },
-  { type: 'dailyProfile', label: 'Day Profile', route: '/light-programs' },
-  { type: 'dailyCurve', label: 'Day Curve', route: '/power-curves' },
-  { type: 'lightProfile', label: 'Spectrum Profile', route: '/light-templates' },
+  { type: 'yearlyProfile', label: tr('Year Profile'), route: '/yearly-profiles' },
+  { type: 'monthlyProfile', label: tr('Month Profile'), route: '/monthly-profiles' },
+  { type: 'weeklyProfile', label: tr('Week Profile'), route: '/weekly-profiles' },
+  { type: 'dailyProfile', label: tr('Day Profile'), route: '/light-programs' },
+  { type: 'dailyCurve', label: tr('Day Curve'), route: '/power-curves' },
+  { type: 'lightProfile', label: tr('Spectrum Profile'), route: '/light-templates' },
 ]
 
 // Duplicated from AquariumLightControlProgramsTab.jsx's own module-level
@@ -568,14 +571,14 @@ const ControlTab = ({ process, controls = 'all' }) => {
       <div className="d-flex flex-wrap align-items-center column-gap-4 row-gap-2">
         {controls === 'all' && (
         <div className="d-flex align-items-center gap-2">
-          <span className="text-body-secondary small text-nowrap">Active Template:</span>
+          <span className="text-body-secondary small text-nowrap">{tr('Active Template:')}</span>
           <CInputGroup size="sm" className="flex-nowrap">
             {/* Off/Auto switch - Off silences AUTO only; Manual and Test
                 keep working in both states. */}
             <CButton
               color={lightOn ? 'success' : 'secondary'}
               onClick={() => commitLightOn(!lightOn)}
-              title="Power On/Off"
+              title={tr('Power On/Off')}
               aria-pressed={lightOn}
             >
               <CIcon icon={cilPowerStandby} />
@@ -584,7 +587,7 @@ const ControlTab = ({ process, controls = 'all' }) => {
               style={{ flex: '0 0 10rem' }}
               value={activeType}
               onChange={(e) => commitProfile(e.target.value, null)}
-              aria-label="Template type"
+              aria-label={tr('Template type')}
             >
               {PROFILE_TYPES.map(({ type, label }) => (
                 <option key={type} value={type}>
@@ -597,12 +600,12 @@ const ControlTab = ({ process, controls = 'all' }) => {
               style={{ flex: '0 0 16rem', zIndex: activeHasConflict ? 5 : undefined }}
               value={activeId ?? ''}
               onChange={(e) => commitProfile(activeType, e.target.value ? Number(e.target.value) : null)}
-              aria-label="Template"
+              aria-label={tr('Template')}
             >
-              <option value="">- none -</option>
+              <option value="">{tr('- none -')}</option>
               {(listForType(activeType) ?? []).map((t) => (
                 <option key={t.id} value={t.id}>
-                  {t.max_total_wh != null ? `${t.name}, ${t.max_total_wh.toFixed(0)}Wh/day` : t.name}
+                  {t.max_total_wh != null ? tr('{{name}}, {{toFixed}}Wh/day', { name: t.name, toFixed: t.max_total_wh.toFixed(0) }) : t.name}
                 </option>
               ))}
             </CFormSelect>
@@ -611,25 +614,25 @@ const ControlTab = ({ process, controls = 'all' }) => {
                 activeCalcMethod ? (activeCalcMethod === 'smooth' ? 'text-bg-info' : 'text-bg-secondary') : undefined
               }
               style={{ width: '4.5rem' }}
-              title="Calculation method of the active template"
+              title={tr('Calculation method of the active template')}
             >
-              {activeCalcMethod ? (activeCalcMethod === 'smooth' ? 'Smooth' : 'Raw') : '-'}
+              {activeCalcMethod ? (activeCalcMethod === 'smooth' ? tr('Smooth') : tr('Raw')) : '-'}
             </CInputGroupText>
           </CInputGroup>
         </div>
         )}
         <div className="d-flex align-items-center gap-2">
-          <span className="text-body-secondary small text-nowrap">Fast Test:</span>
+          <span className="text-body-secondary small text-nowrap">{tr('Fast Test:')}</span>
           <CInputGroup size="sm" className="flex-nowrap">
             <CFormSelect
               style={{ flex: '0 0 6rem' }}
               value={testDurationSec}
               onChange={(e) => setTestDurationSec(Number(e.target.value))}
-              aria-label="Test duration"
+              aria-label={tr('Test duration')}
             >
               {TEST_DURATION_OPTIONS_SEC.map((s) => (
                 <option key={s} value={s}>
-                  {s} sec
+                  {s} {tr('sec')}
                 </option>
               ))}
             </CFormSelect>
@@ -653,21 +656,21 @@ const ControlTab = ({ process, controls = 'all' }) => {
         <div className="aq-control-block" data-coreui-theme="dark">
           <div className="aq-control-left">
             <ModeText mode={mode} />
-            <div className="aq-control-item" title="Target Wh a day - set in the aquarium's Service -> Settings">
+            <div className="aq-control-item" title={tr('Target Wh a day - set in the aquarium\'s Service -> Settings')}>
               <span className={overBudget ? 'aq-overbudget-blink d-inline-block aq-control-muted' : 'aq-control-muted'}>{whDay} Wh/D</span>
             </div>
             <div
               className="aq-control-item"
-              title="Max Power - peak power (W) today (Plant/Common), after Total/Day scaling and hardware clamping"
+              title={tr('Max Power - peak power (W) today (Plant/Common), after Total/Day scaling and hardware clamping')}
             >
               <span className="aq-control-muted">
-                Max{' '}
+                {tr('Max')}{' '}
                 {liveMax
                   ? `${hasPlantChannels ? `${liveMax.plant.toFixed(1)}/` : ''}${liveMax.common.toFixed(1)}W`
                   : '-'}
               </span>
             </div>
-            <div className="aq-control-item aq-control-muted" title="Server Time">
+            <div className="aq-control-item aq-control-muted" title={tr('Server Time')}>
               {nowMinute !== null ? (
                 <span>
                   {minuteToHHMM(nowMinute).slice(0, 2)}
@@ -684,7 +687,7 @@ const ControlTab = ({ process, controls = 'all' }) => {
               <div
                 className="aq-control-power"
                 style={{ color: PLANT_COLOR }}
-                title={powerTitle('Plant Power', metrics.plantPowerW, liveMax?.plant)}
+                title={powerTitle(tr('Plant Power'), metrics.plantPowerW, liveMax?.plant)}
               >
                 <PlantLevelIcon
                   level={powerLevel(metrics.plantPowerW, liveMax?.plant)}
@@ -699,7 +702,7 @@ const ControlTab = ({ process, controls = 'all' }) => {
             <div
               className="aq-control-power"
               style={{ color: COMMON_COLOR }}
-              title={powerTitle('Light Power', metrics.totalPowerW, liveMax?.common)}
+              title={powerTitle(tr('Light Power'), metrics.totalPowerW, liveMax?.common)}
             >
               <LightBulbLevelIcon
                 level={powerLevel(metrics.totalPowerW, liveMax?.common)}
@@ -738,9 +741,8 @@ const ControlTab = ({ process, controls = 'all' }) => {
         // Total/Day input above already carries the urgency, this is just
         // the explanation, so it stays a calmer `warning`.
         <CAlert color="warning" className="mt-3 mb-0">
-          The selected template can't reach a Total/Day of {whDay}Wh - its own maximum is{' '}
-          {maxPlant.maxTotalWh.toFixed(0)}Wh before the spectrum would shift. Choose a different template, or lower
-          the Total/Day target.
+          {tr('The selected template can\'t reach a Total/Day of')} {whDay}{tr('Wh - its own maximum is')}{' '}
+          {maxPlant.maxTotalWh.toFixed(0)}{tr('Wh before the spectrum would shift. Choose a different template, or lower the Total/Day target.')}
         </CAlert>
       )}
       {activeHasConflict && (
@@ -749,8 +751,7 @@ const ControlTab = ({ process, controls = 'all' }) => {
         // independent of Total/Day) - the blinking Template selector
         // above already carries the urgency, same calmer `warning` here.
         <CAlert color="warning" className={overBudget ? 'mt-2 mb-0' : 'mt-3 mb-0'}>
-          The active template has at least one period that clips a channel against its own curve, regardless of
-          Total/Day - see its own tab (row highlighted) for which period.
+          {tr('The active template has at least one period that clips a channel against its own curve, regardless of Total/Day - see its own tab (row highlighted) for which period.')}
         </CAlert>
       )}
     </div>

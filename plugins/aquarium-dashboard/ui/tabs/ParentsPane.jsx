@@ -1,6 +1,9 @@
 import React from 'react'
 import { CCard, CCardBody, CFormCheck, CTable, CTableBody, CTableDataCell, CTableHead, CTableHeaderCell, CTableRow } from '@coreui/react'
 import { LIGHT_PARENT, servicesInCycles, wouldCycle } from '../../../aquarium/services.ts'
+import { packageT } from 'src/i18n'
+// the package's words (its own locales/, then the core's)
+const t = packageT('aquarium-dashboard')
 
 // Service -> System -> Parents (AGENTS_TO_DO.md 2026-10-14/15; was the
 // gear on each Control card, then a Settings sub-tab): which services
@@ -25,11 +28,11 @@ const ParentsPane = ({ services, edits }) => {
   return (
     <CCard className="shadow-sm">
       <CCardBody className="p-3">
-        <div className="form-text mt-0 mb-2">A service runs only while the services ticked in its row work.</div>
+        <div className="form-text mt-0 mb-2">{t('A service runs only while the services ticked in its row work.')}</div>
         <CTable small borderless responsive className="align-middle text-center mb-0">
           <CTableHead>
             <CTableRow>
-              <CTableHeaderCell className="small text-start">Service needs</CTableHeaderCell>
+              <CTableHeaderCell className="small text-start">{t('Service needs')}</CTableHeaderCell>
               {shown.map((p) => (
                 <CTableHeaderCell key={p.id} className="small" style={{ width: '6.5rem' }}>
                   {p.name}
@@ -53,14 +56,14 @@ const ParentsPane = ({ services, edits }) => {
                     const on = parents.includes(p.id)
                     const loop = wouldCycle(cfgServices, s.id, p.id)
                     return (
-                      <CTableDataCell key={p.id} title={loop && !on ? `${p.name} already depends on ${s.name} - a loop` : undefined}>
+                      <CTableDataCell key={p.id} title={loop && !on ? t('{{name}} already depends on {{name2}} - a loop', { name: p.name, name2: s.name }) : undefined}>
                         <CFormCheck
                           className="d-inline-block"
                           checked={on}
                           disabled={loop && !on}
                           invalid={on && cycles.has(s.id) && loop}
                           onChange={() => toggle(s.id, p.id)}
-                          aria-label={`${s.name} needs ${p.name}`}
+                          aria-label={t('{{name}} needs {{name2}}', { name: s.name, name2: p.name })}
                         />
                       </CTableDataCell>
                     )

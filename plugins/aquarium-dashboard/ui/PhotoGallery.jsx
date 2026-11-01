@@ -22,6 +22,9 @@ import AuthorAvatar, { authorOf } from '../../aquarium/ui/AuthorAvatar'
 import ConfirmDeleteButton from '../../aquarium-light-control/ui/ConfirmDeleteButton'
 import { photoUrl, photosApi } from './photosApi'
 import PhotoViewer from './PhotoViewer'
+import { packageT } from 'src/i18n'
+// the package's words (its own locales/, then the core's)
+const t = packageT('aquarium-dashboard')
 
 // The aquarium's photo gallery (AGENTS_TO_DO.md 2026-10-11, AQUARIUM V5) -
 // the content of the photo block's popup: every photo of the aquarium,
@@ -37,9 +40,9 @@ import PhotoViewer from './PhotoViewer'
 // (its analysis).
 
 const SOURCES = [
-  ['', 'All sources'],
-  ['upload', 'Uploaded'],
-  ['camera', 'Camera'],
+  ['', t('All sources')],
+  ['upload', t('Uploaded')],
+  ['camera', t('Camera')],
 ]
 const IMAGE_TYPES = 'image/jpeg,image/png,image/webp'
 const THUMB = { width: '6rem', height: '4rem', objectFit: 'cover', borderRadius: '0.25rem', cursor: 'zoom-in', display: 'block' }
@@ -50,15 +53,15 @@ const MEDIUM = { width: '100%', maxHeight: '22rem', objectFit: 'contain', border
 // the next development section; not the demo package's).
 const SAMPLE_ANALYSIS = {
   sample: true,
-  summary: 'Healthy planted tank, clear water, light algae on the front glass.',
+  summary: t('Healthy planted tank, clear water, light algae on the front glass.'),
   items: [
-    ['Water clarity', 'clear'],
-    ['Plants', 'healthy, dense growth in the background'],
-    ['Algae', 'low - green spots on the glass'],
-    ['Fish', '14 counted, behaviour normal'],
-    ['Substrate', 'clean, no debris'],
+    [t('Water clarity'), 'clear'],
+    [t('Plants'), t('healthy, dense growth in the background')],
+    [t('Algae'), t('low - green spots on the glass')],
+    [t('Fish'), t('14 counted, behaviour normal')],
+    [t('Substrate'), t('clean, no debris')],
   ],
-  advice: ['Clean the front glass', 'Trim the background stems within a week'],
+  advice: [t('Clean the front glass'), t('Trim the background stems within a week')],
 }
 
 const sizeText = (bytes) =>
@@ -75,8 +78,8 @@ const NameField = ({ photo, onSave }) => {
   return (
     <CFormInput
       value={text}
-      placeholder="Untitled"
-      title="Photo name - edit to rename it"
+      placeholder={t('Untitled')}
+      title={t('Photo name - edit to rename it')}
       onChange={(e) => setText(e.target.value)}
       onBlur={save}
       onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()}
@@ -100,7 +103,7 @@ const PhotoDetails = ({ photo, onOpen, onRename }) => {
   return (
     <div className="d-flex flex-column flex-lg-row gap-3 p-2">
       <div className="flex-shrink-0" style={{ flexBasis: '45%' }}>
-        <img src={photoUrl(photo, 'preview')} alt={photo.title} style={MEDIUM} title="Open the photo" onClick={onOpen} />
+        <img src={photoUrl(photo, 'preview')} alt={photo.title} style={MEDIUM} title={t('Open the photo')} onClick={onOpen} />
         {/* the original's own size (the preview is smaller) */}
         <img
           src={photoUrl(photo)}
@@ -112,22 +115,22 @@ const PhotoDetails = ({ photo, onOpen, onRename }) => {
       <div className="flex-grow-1 d-flex flex-column gap-2" style={{ minWidth: 0 }}>
         <NameField photo={photo} onSave={onRename} />
         <div className="small">
-          <Detail label="Added">{formatSmartDateTime(photo.created_at)}</Detail>
-          <Detail label="By">
+          <Detail label={t('Added')}>{formatSmartDateTime(photo.created_at)}</Detail>
+          <Detail label={t('By')}>
             <AuthorCell photo={photo} />
           </Detail>
-          <Detail label="Source">{photo.source === 'camera' ? 'Camera' : 'Uploaded'}</Detail>
-          {photo.data?.file?.name && <Detail label="File">{photo.data.file.name}</Detail>}
+          <Detail label={t('Source')}>{photo.source === 'camera' ? t('Camera') : t('Uploaded')}</Detail>
+          {photo.data?.file?.name && <Detail label={t('File')}>{photo.data.file.name}</Detail>}
           {(pixels || photo.data?.file?.sizeBytes) && (
-            <Detail label="Size">{[pixels, sizeText(photo.data?.file?.sizeBytes)].filter(Boolean).join(', ')}</Detail>
+            <Detail label={t('Size')}>{[pixels, sizeText(photo.data?.file?.sizeBytes)].filter(Boolean).join(', ')}</Detail>
           )}
         </div>
         <div className="border rounded p-2 small">
           <div className="d-flex align-items-center gap-2 mb-1">
-            <span className="fw-semibold">AI analysis</span>
+            <span className="fw-semibold">{t('AI analysis')}</span>
             {ai.sample && (
-              <CBadge color="secondary" title="A static sample - the photo is not analysed yet">
-                sample
+              <CBadge color="secondary" title={t('A static sample - the photo is not analysed yet')}>
+                {t('sample')}
               </CBadge>
             )}
           </div>
@@ -139,7 +142,7 @@ const PhotoDetails = ({ photo, onOpen, onRename }) => {
           ))}
           {ai.advice?.length > 0 && (
             <div className="mt-2">
-              <div className="text-body-secondary">Advice</div>
+              <div className="text-body-secondary">{t('Advice')}</div>
               <ul className="mb-0 ps-3">
                 {ai.advice.map((a) => (
                   <li key={a}>{a}</li>
@@ -154,12 +157,12 @@ const PhotoDetails = ({ photo, onOpen, onRename }) => {
 }
 
 const AuthorCell = ({ photo }) => {
-  if (photo.source === 'camera') return <span className="text-body-secondary">Camera</span>
+  if (photo.source === 'camera') return <span className="text-body-secondary">{t('Camera')}</span>
   const user = authorOf(photo)
   return (
     <span className="d-inline-flex align-items-center gap-2">
       <AuthorAvatar user={user} />
-      <span className="text-truncate">{user ? (user.display_name ?? user.username) : 'Unknown user'}</span>
+      <span className="text-truncate">{user ? (user.display_name ?? user.username) : t('Unknown user')}</span>
     </span>
   )
 }
@@ -174,7 +177,7 @@ const PhotoGallery = ({ aquariumNodeId, onChanged }) => {
   const [expandedIds, setExpandedIds] = useState([])
   const { isExpanded, toggleOne } = useExpandableRows(expandedIds, setExpandedIds)
   const view = (photo) =>
-    setOpen({ src: photoUrl(photo), title: `${photo.title || 'Untitled'} - ${formatSmartDateTime(photo.created_at)}` })
+    setOpen({ src: photoUrl(photo), title: `${photo.title || t('Untitled')} - ${formatSmartDateTime(photo.created_at)}` })
   const list = useServerPaginatedList(
     (page, pageSize) => photosApi.list(aquariumNodeId, { search, source, offset: (page - 1) * pageSize, limit: pageSize }),
     [aquariumNodeId, search, source],
@@ -195,13 +198,13 @@ const PhotoGallery = ({ aquariumNodeId, onChanged }) => {
     <div>
       <div className="d-flex flex-wrap align-items-center gap-2 mb-3">
         <div style={{ width: '16rem' }}>
-          <TableSearchInput value={search} onSearch={setSearch} placeholder="Search by name..." />
+          <TableSearchInput value={search} onSearch={setSearch} placeholder={t('Search by name...')} />
         </div>
         <CFormSelect
           size="sm"
           style={{ width: 'auto' }}
           value={source}
-          title="Show photos from one source only"
+          title={t('Show photos from one source only')}
           onChange={(e) => setSource(e.target.value)}
         >
           {SOURCES.map(([value, label]) => (
@@ -210,20 +213,20 @@ const PhotoGallery = ({ aquariumNodeId, onChanged }) => {
             </option>
           ))}
         </CFormSelect>
-        <div className="ms-auto" title="Add a photo of this aquarium (JPEG, PNG or WebP)">
-          <FileUploadButton accept={IMAGE_TYPES} label="Add photo" onFile={(file) => run(() => photosApi.upload(aquariumNodeId, file))} />
+        <div className="ms-auto" title={t('Add a photo of this aquarium (JPEG, PNG or WebP)')}>
+          <FileUploadButton accept={IMAGE_TYPES} label={t('Add photo')} onFile={(file) => run(() => photosApi.upload(aquariumNodeId, file))} />
         </div>
       </div>
       {(error || list.error) && <div className="text-danger small mb-2">{error || list.error}</div>}
       <CTable small align="middle" className="mb-0 table-no-last-border">
         <CTableHead>
           <CTableRow>
-            <CTableHeaderCell style={{ width: '7rem' }}>Photo</CTableHeaderCell>
-            <CTableHeaderCell>Name</CTableHeaderCell>
-            <CTableHeaderCell style={{ width: '12rem' }}>Added</CTableHeaderCell>
-            <CTableHeaderCell style={{ width: '14rem' }}>Author</CTableHeaderCell>
+            <CTableHeaderCell style={{ width: '7rem' }}>{t('Photo')}</CTableHeaderCell>
+            <CTableHeaderCell>{t('Name')}</CTableHeaderCell>
+            <CTableHeaderCell style={{ width: '12rem' }}>{t('Added')}</CTableHeaderCell>
+            <CTableHeaderCell style={{ width: '14rem' }}>{t('Author')}</CTableHeaderCell>
             <CTableHeaderCell style={{ width: '6.5rem' }} className="text-end">
-              Actions
+              {t('Actions')}
             </CTableHeaderCell>
           </CTableRow>
         </CTableHead>
@@ -234,9 +237,9 @@ const PhotoGallery = ({ aquariumNodeId, onChanged }) => {
                 {list.loading ? (
                   <CSpinner size="sm" />
                 ) : search || source ? (
-                  'No photos match the filter'
+                  t('No photos match the filter')
                 ) : (
-                  'No photos yet - add the first one'
+                  t('No photos yet - add the first one')
                 )}
               </CTableDataCell>
             </CTableRow>
@@ -250,12 +253,12 @@ const PhotoGallery = ({ aquariumNodeId, onChanged }) => {
                     alt=""
                     loading="lazy"
                     style={THUMB}
-                    title="Open the photo"
+                    title={t('Open the photo')}
                     onClick={() => view(photo)}
                   />
                 </CTableDataCell>
                 <CTableDataCell className={isExpanded(photo.id) ? 'border-bottom-0' : undefined}>
-                  {photo.title || <span className="text-body-secondary">Untitled</span>}
+                  {photo.title || <span className="text-body-secondary">{t('Untitled')}</span>}
                 </CTableDataCell>
                 <CTableDataCell className={`text-nowrap${isExpanded(photo.id) ? ' border-bottom-0' : ''}`}>
                   {formatSmartDateTime(photo.created_at)}
@@ -266,8 +269,8 @@ const PhotoGallery = ({ aquariumNodeId, onChanged }) => {
                 <CTableDataCell className={`text-end text-nowrap${isExpanded(photo.id) ? ' border-bottom-0' : ''}`}>
                   <span className="d-inline-flex gap-1">
                     <ConfirmDeleteButton
-                      title="Delete the photo"
-                      itemLabel={photo.title || 'this photo'}
+                      title={t('Delete the photo')}
+                      itemLabel={photo.title || t('this photo')}
                       onConfirm={() => run(() => photosApi.remove(photo.id))}
                     />
                     <ExpandToggleButton expanded={isExpanded(photo.id)} onClick={() => toggleOne(photo.id)} />
