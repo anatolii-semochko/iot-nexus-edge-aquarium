@@ -46,6 +46,32 @@ interface PluginContext {
   };
   // a process kind's config schema (core configSchemas.ts) - edits checked on the server, served to UIs / the AI assistant
   registerConfigSchema: (kind: string, schema: object) => void;
+  // the AI Assistant's tools (core ai/tools.ts): a reading one; a proposing one - a record of the package's own
+  // (ai/dnpActions.ts), applied on a person's Accept or at once on Auto. Optional - a core without them.
+  registerAiTool?: (tool: {
+    name: string;
+    description: string;
+    input: Record<string, unknown>;
+    run(input: Record<string, unknown>, ctx: { instance: { processId: number | null } }): Promise<unknown>;
+  }) => void;
+  registerAiAction?: (action: AiAction) => void;
+}
+
+interface AiActionProcess {
+  id: number;
+  name: string;
+  kind: string;
+  nodeId: number | null;
+}
+interface AiAction {
+  name: string;
+  description: string;
+  access: "config" | "control";
+  properties: Record<string, unknown>;
+  required?: string[];
+  kinds: string[];
+  prepare(input: Record<string, unknown>, process: AiActionProcess): Promise<{ summary: string; data: Record<string, unknown> }>;
+  apply(data: Record<string, unknown>, process: AiActionProcess, userId: number): Promise<unknown>;
 }
 
 // The session's user id - on a route behind requireAuth.
@@ -56,7 +82,7 @@ const sessionUserId = (request: FastifyRequest) => (request as unknown as { user
 const AUTHOR_COLUMNS =
   "u.username AS author_username, u.display_name AS author_display_name, u.avatar_path AS author_avatar_path, u.roles AS author_roles";
 
-export default async function (app: FastifyInstance, { pool, requireAuth, logCommand, media, resizeJpeg, previewMaxSide, series, registerConfigSchema }: PluginContext): Promise<void> {
+export default async function (app: FastifyInstance, { pool, requireAuth, logCommand, media, resizeJpeg, previewMaxSide, series, registerConfigSchema, registerAiTool, registerAiAction }: PluginContext): Promise<void> {
   // The modules' config schemas (configSchema.ts - built from each config
   // module's defaults and field rules): the core checks config edits by them
   registerConfigSchema("aquarium-control", CONTROL_CONFIG_SCHEMA);
@@ -161,6 +187,7 @@ export default async function (app: FastifyInstance, { pool, requireAuth, logCom
   // --- manual tests (migrations/026) ---------------------------------
   const PARAMETERS = ["KH", "GH", "pH", "NO3", "NO2", "NH4", "PO4", "Fe"];
   const PROBES = ["ph", "ec", "no3", "nh4", "do"];
+  const PROBE_LABELS: Record<string, string> = { ph: "pH", ec: "EC", no3: "NO3", nh4: "NH4", do: "DO" };
 
   app.get<{ Querystring: { aquariumNodeId: string; parameter?: string; limit?: string } }>(
     "/aquarium-manual-tests",
@@ -253,6 +280,166 @@ export default async function (app: FastifyInstance, { pool, requireAuth, logCom
       return result.rows[0];
     },
   );
+
+  // --- the AI Assistant: tests and calibrations (read, record) -----------
+  // An aquarium is its Aquarium Control process (the instance's own by default);
+  // its records are keyed by that process's node.
+  const DAY = 86_400_000;
+  const ageDays = (at: Date | string) => Math.round(((Date.now() - new Date(at).getTime()) / DAY) * 10) / 10;
+  const aquariumOf = async (processId: number | null) => {
+    if (processId === null) throw new Error("processId is required - an aquarium-control process");
+    const row = (
+      await pool.query<{ id: number; name: string; kind: string; node_id: number | null }>("SELECT id, name, kind, node_id FROM processes WHERE id = $1", [processId])
+    ).rows[0];
+    if (!row || row.kind !== "aquarium-control" || row.node_id === null) throw new Error(`process ${processId} is not an aquarium (aquarium-control)`);
+    return row;
+  };
+  // a time given by the model: ISO, not in the future (a few minutes' clock skew allowed)
+  const pastTime = (value: unknown, field: string): string | null => {
+    if (value === undefined || value === null || value === "") return null;
+    const t = Date.parse(String(value));
+    if (!Number.isFinite(t)) throw new Error(`${field}: not a time (ISO, e.g. 2026-11-04T18:30:00+01:00)`);
+    if (t > Date.now() + 5 * 60_000) throw new Error(`${field}: in the future`);
+    return new Date(t).toISOString();
+  };
+
+  registerAiTool?.({
+    name: "aquarium.records",
+    description:
+      "An aquarium's manual water tests (drop tests: KH, GH, pH, NO3, NO2, NH4, PO4, Fe) - the latest of each parameter with its age, and the recent ones - and its probe calibrations (pH, EC, NO3, NH4, DO) - the latest per probe with its age. What is due next is in process.metrics' maintenance.",
+    input: {
+      type: "object",
+      properties: {
+        processId: { type: "integer", description: "the aquarium's aquarium-control process; default - the instance's own" },
+        parameter: { enum: PARAMETERS, description: "only this test parameter" },
+        days: { type: "integer", minimum: 1, maximum: 730, default: 90, description: "the recent tests of this many days" },
+      },
+      additionalProperties: false,
+    },
+    async run(input, ctx) {
+      const a = await aquariumOf(typeof input.processId === "number" ? input.processId : ctx.instance.processId);
+      const parameter = (input.parameter as string | undefined) ?? null;
+      const latest = await pool.query(
+        `SELECT DISTINCT ON (parameter) parameter, value, tested_at, note FROM aquarium_manual_tests
+         WHERE aquarium_node_id = $1 AND ($2::text IS NULL OR parameter = $2) ORDER BY parameter, tested_at DESC`,
+        [a.node_id, parameter],
+      );
+      const recent = await pool.query(
+        `SELECT t.id, t.parameter, t.value, t.tested_at, t.note, u.username AS by FROM aquarium_manual_tests t LEFT JOIN users u ON u.id = t.author_user_id
+         WHERE t.aquarium_node_id = $1 AND ($2::text IS NULL OR t.parameter = $2) AND t.tested_at > now() - make_interval(days => $3)
+         ORDER BY t.tested_at DESC LIMIT 100`,
+        [a.node_id, parameter, Number(input.days ?? 90)],
+      );
+      const calibrations = await pool.query(
+        `SELECT DISTINCT ON (c.probe) c.probe, c.device_id, c.calibrated_at, c.data, u.username AS by FROM aquarium_calibrations c
+         LEFT JOIN users u ON u.id = c.author_user_id WHERE c.aquarium_node_id = $1 ORDER BY c.probe, c.calibrated_at DESC`,
+        [a.node_id],
+      );
+      return {
+        aquarium: { processId: a.id, name: a.name },
+        latestTests: latest.rows.map((r) => ({ parameter: r.parameter, value: r.value, testedAt: r.tested_at, ageDays: ageDays(r.tested_at), note: r.note ?? undefined })),
+        recentTests: recent.rows.map((r) => ({ id: r.id, parameter: r.parameter, value: r.value, testedAt: r.tested_at, by: r.by ?? undefined, note: r.note ?? undefined })),
+        latestCalibrations: calibrations.rows.map((r) => ({
+          probe: r.probe,
+          deviceId: r.device_id ?? undefined,
+          calibratedAt: r.calibrated_at,
+          ageDays: ageDays(r.calibrated_at),
+          by: r.by ?? undefined,
+          data: Object.keys(r.data ?? {}).length ? r.data : undefined,
+        })),
+      };
+    },
+  });
+
+  registerAiAction?.({
+    name: "aquarium.test.propose",
+    description:
+      "Record the results of a manual water test (drop test) a person did - one or more parameters measured at once, e.g. KH 6 and NO3 15 (mg/L; KH / GH in dKH / dGH; pH without a unit). " +
+      "Used for statistics, the CO2 mg/L mode (KH), the probe-vs-test check and the test reminders. Only values the person reported - never estimated ones.",
+    access: "control",
+    kinds: ["aquarium-control"],
+    properties: {
+      results: {
+        type: "array",
+        minItems: 1,
+        maxItems: PARAMETERS.length,
+        items: {
+          type: "object",
+          properties: { parameter: { enum: PARAMETERS }, value: { type: "number", minimum: 0 } },
+          required: ["parameter", "value"],
+          additionalProperties: false,
+        },
+      },
+      testedAt: { type: "string", description: "when it was measured (ISO); default - now" },
+      note: { type: "string", maxLength: 500, description: "e.g. the test kit, a doubt about the reading" },
+    },
+    required: ["results"],
+    async prepare(input) {
+      const results = input.results as { parameter: string; value: number }[];
+      const names = results.map((r) => r.parameter);
+      if (new Set(names).size !== names.length) throw new Error("each parameter once per test");
+      const ph = results.find((r) => r.parameter === "pH");
+      if (ph && ph.value > 14) throw new Error("pH: 0 - 14");
+      const testedAt = pastTime(input.testedAt, "testedAt");
+      return {
+        summary: `record a water test - ${results.map((r) => `${r.parameter} ${r.value}`).join(", ")}`,
+        data: { results, testedAt, note: (input.note as string | undefined) ?? null },
+      };
+    },
+    async apply(data, process, userId) {
+      const { results, testedAt, note } = data as { results: { parameter: string; value: number }[]; testedAt: string | null; note: string | null };
+      const ids: number[] = [];
+      for (const r of results) {
+        const row = await pool.query<{ id: number }>(
+          `INSERT INTO aquarium_manual_tests (aquarium_node_id, parameter, value, tested_at, note, author_user_id)
+           VALUES ($1, $2, $3, COALESCE($4::timestamptz, now()), $5, $6) RETURNING id`,
+          [process.nodeId, r.parameter, r.value, testedAt, note, userId],
+        );
+        ids.push(row.rows[0].id);
+      }
+      return { testIds: ids };
+    },
+  });
+
+  registerAiAction?.({
+    name: "aquarium.calibration.propose",
+    description:
+      "Record a probe calibration a person has done (pH, EC, NO3, NH4, DO) - resets the probe's calibration reminder. The procedure's own data (the buffer solutions, the readings, the slope / offset) in data when the person gave them. " +
+      "Only a calibration that was really done - the reminder is not a reason to record one.",
+    access: "control",
+    kinds: ["aquarium-control"],
+    properties: {
+      probe: { enum: PROBES },
+      deviceId: { type: "integer", description: "the probe's device (of this aquarium), when known" },
+      calibratedAt: { type: "string", description: "when (ISO); default - now" },
+      data: { type: "object", description: "the procedure's data, e.g. {\"points\": [7, 4], \"slope\": 98.5}" },
+    },
+    required: ["probe"],
+    async prepare(input, process) {
+      const deviceId = typeof input.deviceId === "number" ? input.deviceId : null;
+      if (deviceId !== null) {
+        const ok = await pool.query(
+          `SELECT 1 FROM devices d JOIN nodes n ON n.id = d.node_id WHERE d.id = $1 AND (n.id = $2 OR n.parent_id = $2)`,
+          [deviceId, process.nodeId],
+        );
+        if (!ok.rows.length) throw new Error(`device ${deviceId} is not one of this aquarium's`);
+      }
+      const calibratedAt = pastTime(input.calibratedAt, "calibratedAt");
+      return {
+        summary: `record a ${PROBE_LABELS[input.probe as string] ?? input.probe} probe calibration${calibratedAt ? ` (${calibratedAt.slice(0, 10)})` : ""}`,
+        data: { probe: input.probe, deviceId, calibratedAt, data: (input.data as object | undefined) ?? {} },
+      };
+    },
+    async apply(data, process, userId) {
+      const d = data as { probe: string; deviceId: number | null; calibratedAt: string | null; data: object };
+      const row = await pool.query<{ id: number }>(
+        `INSERT INTO aquarium_calibrations (aquarium_node_id, probe, device_id, calibrated_at, data, author_user_id)
+         VALUES ($1, $2, $3, COALESCE($4::timestamptz, now()), $5, $6) RETURNING id`,
+        [process.nodeId, d.probe, d.deviceId, d.calibratedAt, JSON.stringify(d.data ?? {}), userId],
+      );
+      return { calibrationId: row.rows[0].id };
+    },
+  });
 
   // --- history (the core's time series, AGENTS_TO_DO.md 2026-10-16) -----
   // The aquarium's values are series of its base process

@@ -5936,6 +5936,19 @@ templates, the over-budget / conflict flags. `GET /dmctw` and the tool
 share one computation (`dmctwFor`). Before it the assistant had no view of
 the plan (config only) and answered "the schedule is not available".
 
+2026-11-04 - the AI Assistant's tests and calibrations (`plugins/aquarium/api.ts`;
+nexus-edge `registerAiTool` / `registerAiAction`): `aquarium.records` (read)
+- an aquarium's latest manual test of each parameter with its age, the
+recent tests (`days`, `parameter`), the latest calibration per probe with its
+age (what is due - `process.metrics` maintenance); `aquarium.test.propose`
+(Control) - one or more drop-test results measured at once (`results`
+[{parameter, value}], `testedAt`, `note`; each parameter once, pH 0 - 14, not
+in the future); `aquarium.calibration.propose` (Control) - a calibration a
+person did (`probe`, `deviceId` - one of the aquarium's, `calibratedAt`,
+`data` - the procedure's). Applied as the deciding person (the record's
+author) or `ai-agent` on Auto; over MCP too - so an external agent (Claude
+Code) records what the owner reports.
+
 UI: `ui/curvePaths.js` `buildCurvePaths()` turns cells into SVG
 stroke/fill (smooth via `shapeSegmentsFor`, raw staircase) - used by
 `AquariumProfileChart.jsx` and both table previews, which now also
