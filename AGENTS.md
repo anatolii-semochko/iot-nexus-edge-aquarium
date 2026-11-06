@@ -312,6 +312,9 @@ field, which the process should never command above in the first place.
   hatch, section 71), not a dedicated typed method - this route is
   private to this project, core's `apiClient` has no reason to know its
   shape.
+  The templates and the day's plan (DMCTW) come through the platform's
+  reference cache (`ctx.cachedRead`, invalidated by their tables' change
+  events - 2026-11-06), not read every tick.
 - `extra-res/devices/aquarium-light-control-devices.yaml` and
   `aquarium-light-control-panel-devices.yaml` - EdgeX device-list entries
   for both nodes. The panel's buzzer reuses the `NexusEdge-ActiveBuzzer`
