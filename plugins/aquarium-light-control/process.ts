@@ -40,7 +40,7 @@ import { createNodeRoleCache, withLightDevices } from "./lightDevices.ts";
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- registry/apiClient/logger/alarm-policy types live in nexus-edge's own orchestrator package, not importable here (see file header) - keeping this file dependency-free is the point, not a shortcut.
 export default function registerAquariumLightControl(
   register: any,
-  { apiClient, logger, determineAlarmPlan, driveSoundOutput, silenceSoundOutput, onEntityChange }: any,
+  { apiClient, logger, determineAlarmPlan, driveSoundOutput, silenceSoundOutput, onEntityChange, cachedRead }: any,
 ): void {
   // Per-process in-memory state - resets cleanly on orchestrator
   // restart, same defensive stance as every other process kind's own
@@ -334,6 +334,16 @@ export default function registerAquariumLightControl(
   // The devices by their roles on the light / panel node (lightDevices.ts -
   // the config holds no device ids), re-read when a device / node changes.
   const nodeRoles = createNodeRoleCache(apiClient, onEntityChange, QUIET_TTL_MS);
+  // The templates list and the day's per-minute plan (DMCTW) - read when
+  // they change, not every tick (nexus-edge iot PERF_PROD_2026-11-05.md:
+  // each was a request a tick per light): the platform's cache (ctx.cachedRead)
+  // keeps them until the light's config or programs change; a plan is the
+  // day's - a new date is a new key.
+  const PLAN_TABLES = ["processes", "light_templates", "light_programs", "power_curves", "weekly_profiles", "monthly_profiles", "yearly_profiles"];
+  const templatesOf = (processId: number): Promise<any[]> =>
+    cachedRead(`light-templates:${processId}`, PLAN_TABLES, () => apiClient.request(`/light-templates?processId=${processId}`));
+  const planOf = (processId: number, date: string): Promise<{ rows: { channelWatts: number[] }[]; warning?: boolean }> =>
+    cachedRead(`light-plan:${processId}:${date}`, PLAN_TABLES, () => apiClient.request(`/dmctw?processId=${processId}`));
   const configWithDevices = async (config: any) =>
     config?.lightNodeId === undefined || config?.panelNodeId === undefined
       ? config
@@ -518,7 +528,7 @@ export default function registerAquariumLightControl(
     // apiClient's own generic request() escape hatch (AGENTS.md section
     // 31) - light_templates is this project's own CRUD entity, not part
     // of nexus-edge core's shared apiClient.
-    const templates = await apiClient.request<any[]>(`/light-templates?processId=${process.id}`);
+    const templates = await templatesOf(process.id);
     const sortedTemplates = [...templates].sort((a: any, b: any) => a.name.localeCompare(b.name));
     // "Scheduled" and "full" both resolve to the same list today - see
     // file header's own Scope note (no Program exists yet to define a
@@ -636,9 +646,7 @@ export default function registerAquariumLightControl(
       .join("-");
     if (mode === "auto" && !autoOff && !runningTest) {
       try {
-        const dmctw = await apiClient.request<{ rows: { channelWatts: number[] }[]; warning?: boolean }>(
-          `/dmctw?processId=${process.id}`,
-        );
+        const dmctw = await planOf(process.id, serverDate);
         dmctwRow = dmctw.rows[minuteOfDay];
         profileWarning = dmctw.warning ?? false;
       } catch (err) {
