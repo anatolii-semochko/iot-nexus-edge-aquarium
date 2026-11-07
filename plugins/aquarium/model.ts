@@ -219,7 +219,8 @@ export interface ModelState {
   drift: { ph: number; ec: number; no3: number; nh4: number; doSat: number };
   // What of the people's records the model has already taken in: the
   // last manual test id, the last calibration time per probe.
-  sync: { testId: number; calibrations: Record<string, string> };
+  // `testAt` - per parameter, the newest applied test's time (ms; absent in a state saved before 2026-11-06)
+  sync: { testId: number; testAt?: Record<string, number>; calibrations: Record<string, string> };
   // A probe taken out of the tank into a calibration solution (a
   // calibration wizard step): it reads the solution's value + its drift.
   probeInSolution: Record<string, number | null>;
@@ -574,16 +575,27 @@ const DRIFT_KEY: Record<string, keyof ModelState["drift"]> = { ph: "ph", ec: "ec
  * Takes in people's records: a manual test is the truth at that moment
  * (KH, NO3, NH4 set directly; pH sets CO2 through KH), a probe
  * calibration removes that probe's drift. `tests` = rows newer than
- * `sync.testId` are applied in id order.
+ * `sync.testId`, in the order they were measured; only a test measured
+ * after the newest one of its parameter applied and within TEST_TRUTH_MS of `now` sets the
+ * water - a test entered for the past (yesterday's, the demo's seeded
+ * history) is not the water now (2026-11-06).
  */
+const TEST_TRUTH_MS = 86_400_000;
+
 export function applyRecords(
   s: ModelState,
-  tests: { id: number; parameter: string; value: number }[],
+  tests: { id: number; parameter: string; value: number; tested_at?: string }[],
   calibrations: { probe: string; calibrated_at: string }[],
+  now: number = Date.now(),
 ): void {
-  for (const t of [...tests].sort((a, b) => a.id - b.id)) {
-    if (t.id <= s.sync.testId) continue;
-    s.sync.testId = t.id;
+  const at = (t: { id: number; tested_at?: string }) => (t.tested_at ? Date.parse(t.tested_at) : now);
+  const fresh = tests.filter((t) => t.id > s.sync.testId).sort((a, b) => at(a) - at(b) || a.id - b.id);
+  for (const t of fresh) s.sync.testId = Math.max(s.sync.testId, t.id);
+  for (const t of fresh) {
+    const measured = at(t);
+    const applied = (s.sync.testAt ??= {});
+    if (measured < (applied[t.parameter] ?? 0) || now - measured > TEST_TRUTH_MS) continue;
+    applied[t.parameter] = measured;
     if (t.parameter === "KH") s.kh = t.value;
     else if (t.parameter === "NO3") s.no3 = t.value;
     else if (t.parameter === "NH4") s.nh4 = t.value;

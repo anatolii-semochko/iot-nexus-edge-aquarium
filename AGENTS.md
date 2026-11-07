@@ -6436,7 +6436,11 @@ are in `co2Config.ts`.
     `khFallback` if none.
 - Never in the dark. The window is the light period from the attached
   light's `/dmctw` plan (shared `createLightPeriodCache` in
-  context.ts), minus/plus offsets, or a schedule without a light.
+  context.ts), minus/plus offsets, or a schedule without a light. The
+  light period is where the plan is above 10 % of the day's maximum
+  (2026-11-07): the night's moonlight (under 1 W) used to make it "all
+  day", the window "23:00-23:00" never opened and dosing took midnight for
+  the dawn.
 - A failed pH sensor -> schedule. No baseline yet -> schedule until the
   next window.
 - Fish safety: pH below minimum or O2 below minimum closes the valve
@@ -6481,10 +6485,16 @@ one per WQ node, seed 027.
   - `services` in its metrics.
 - The simulation takes people's records in (`applyRecords`, model.ts):
   - a test is the truth at that moment (KH, NO3, NH4 directly; pH via
-    CO2);
+    CO2) - only one measured after the newest applied of its parameter
+    and within a day of now (2026-11-06, `sync.testAt`): a test entered for
+    the past (yesterday's, the demo's seeded history) is not the water now;
   - a calibration resets that probe's drift. Probes drift slowly in the
     model, so the reminders and mismatch checks have something real to
     catch.
+- The base process's `metrics.services` carry the intervals too
+  (`testIntervals`, `calibrationIntervals` - the installed probes'):
+  a planner (the demo's service visits) does what runs out before its next
+  visit, not only what is already due.
 - UI: `TestsAndCalibrationCard` (in the Aquarium Control panel; meant
   for the dashboard too); "Calibrated now" records a calibration. The
   buffer-based calibration wizards are a later step.

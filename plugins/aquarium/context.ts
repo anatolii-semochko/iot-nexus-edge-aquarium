@@ -201,13 +201,16 @@ export function createWindowTracker() {
 
 /**
  * Today's light period of the aquarium, minutes of the day - from the
- * attached light's own per-minute plan (`/dmctw`, its active profile),
+ * attached light's own per-minute plan (`/dmctw`, its active profile; lit -
+ * above LIT_SHARE of its most watts, the moonlight is not the day),
  * refreshed every LIGHT_PERIOD_TTL_MS. Null when no light is attached
  * (M3: options tied to photosynthesis are then unavailable) or the plan
  * is dark all day.
  */
 // dropped by a change of the light's config / programs (LIGHT_TABLES)
 const LIGHT_PERIOD_TTL_MS = 60 * 60_000;
+// the light counts as on above this share of the day's most watts
+const LIT_SHARE = 0.1;
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- see createTopologyCache
 export function createLightPeriodCache(apiClient: any) {
@@ -221,9 +224,11 @@ export function createLightPeriodCache(apiClient: any) {
     let period: { on: number; off: number } | null = null;
     try {
       const dmctw = await apiClient.request(`/dmctw?processId=${light.id}`);
-      const lit = (dmctw.rows ?? [])
-        .map((r: any, minute: number) => ({ minute, w: (r.channelWatts ?? []).reduce((a: number, b: number) => a + b, 0) }))
-        .filter((r: any) => r.w > 0);
+      const watts = (dmctw.rows ?? []).map((r: any, minute: number) => ({ minute, w: (r.channelWatts ?? []).reduce((a: number, b: number) => a + b, 0) }));
+      // the day's light, not the night's moonlight (a watt or less all night made the period the whole day -
+      // the CO2 window "23:00 - 23:00", never open, no baseline pH; 2026-11-07)
+      const max = Math.max(0, ...watts.map((r: any) => r.w));
+      const lit = watts.filter((r: any) => r.w > max * LIT_SHARE);
       if (lit.length > 0) period = { on: lit[0].minute, off: lit[lit.length - 1].minute + 1 };
     } catch {
       period = cached?.period ?? null;

@@ -795,6 +795,9 @@ export function registerAquariumControl(register: any, ctx: any): void {
       lastTests: Object.fromEntries(cached.tests.map((t) => [t.parameter, { value: t.value, at: t.tested_at }])),
       lastCalibrations: Object.fromEntries(cached.calibrations.map((c) => [c.probe, c.calibrated_at])),
       probes: installed.map(([probe]) => probe),
+      // the intervals (days; 0 - none) - a planner sees what falls due before its next visit
+      testIntervals: cfg.manualTests.intervalDays,
+      calibrationIntervals: Object.fromEntries(installed.map(([probe]) => [probe, cfg.calibration.intervalDays[probe] ?? 0])),
     };
   }
 
