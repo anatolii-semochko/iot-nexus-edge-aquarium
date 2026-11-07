@@ -7985,3 +7985,14 @@ translations in `ui/locales/{uk,de,es}.json` (English is the key). New code:
 run the core's `scripts/i18n-wrap.mjs` on it and check with
 `scripts/i18n-check.mjs --plugins ../nexus-edge-aquarium/plugins`. The
 server's texts (maintenance items, messages) stay English for now.
+
+## Messages in the interface's language (2026-11-08)
+
+The plugins' warnings / errors / messages carry their English template and
+values (`plugins/aquarium/wem.ts` - a copy of the core's `devices/lib/wem.ts`;
+the core adds the package `aquarium` and the UI translates it in
+`plugins/aquarium/ui/locales`, see nexus-edge AGENTS.md section 22). A new
+message: `{ code, level, ...wem("{{channel}}: {{ml}} ml dosed", { channel, ml }) }`
+and its uk / de / es lines in the locales. Still plain English: the maintenance
+items' texts (built whole in `maintenance.ts`) and the water change's summary.
+

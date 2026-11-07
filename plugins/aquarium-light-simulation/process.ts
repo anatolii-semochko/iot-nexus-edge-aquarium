@@ -22,6 +22,7 @@
  */
 
 import { channelPairs, createNodeRoleCache } from "../aquarium-light-control/lightDevices.ts";
+import { wem } from "../aquarium/wem.ts";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- registry/apiClient/logger types live in nexus-edge's own orchestrator package, not importable here (see aquarium-light-control/process.ts's own file header for the full reasoning - same dependency-free plugin mechanism).
 export default function registerAquariumLightSimulation(register: any, { apiClient, logger, onEntityChange }: any): void {
@@ -76,7 +77,7 @@ export default function registerAquariumLightSimulation(register: any, { apiClie
       logger.warn({ processId: process.id }, "aquarium-light-simulation: no light-target-k / light-actual-k devices on its node");
       await apiClient.setCritical(process.id, true);
       await apiClient.syncMessages(process.id, "error", [
-        { code: "missing_channels_config", level: 1, text: "No light channel devices (roles light-target-k / light-actual-k) on its node" },
+        { code: "missing_channels_config", level: 1, ...wem("No light channel devices (roles light-target-k / light-actual-k) on its node") },
       ]);
       return;
     }

@@ -39,6 +39,7 @@ import { cachedFleet, createLightPeriodCache, createTopologyCache, driveNodeSign
 import { DEFAULT_EQUIPMENT, bottleCapacityMl } from "./model.ts";
 import { CHANNELS, mlForRaw, withDosingDefaults } from "./dosingConfig.ts";
 import { evaluateSafety, ruleName, safetyOf } from "./safety.ts";
+import { wem } from "./wem.ts";
 
 const SAVE_INTERVAL_MS = 30_000;
 const CURRENT_SETTLE_MS = 2_000;
@@ -118,7 +119,7 @@ export function registerAquariumNutrientDosing(register: any, ctx: any): void {
     if (!self?.parent_id) {
       await apiClient.setWarning(process.id, true);
       await apiClient.syncMessages(process.id, "warning", [
-        { code: "not_attached", level: 1, text: "Nutrient Dosing is not attached to an aquarium (Node settings -> Attached to)" },
+        { code: "not_attached", level: 1, ...wem("Nutrient Dosing is not attached to an aquarium (Node settings -> Attached to)") },
       ]);
       return;
     }
@@ -154,7 +155,7 @@ export function registerAquariumNutrientDosing(register: any, ctx: any): void {
       if (state.pumpCal) {
         state.pumpCal = null;
         await apiClient.syncMessages(process.id, "message", [
-          { code: `pump_cal_interrupted_${now}`, level: 1, subject: "nutrition", text: "Pump calibration interrupted by a restart - refill the bottles and start it again" },
+          { code: `pump_cal_interrupted_${now}`, level: 1, subject: "nutrition", ...wem("Pump calibration interrupted by a restart - refill the bottles and start it again") },
         ], "never");
       }
     }
@@ -255,7 +256,7 @@ export function registerAquariumNutrientDosing(register: any, ctx: any): void {
       // --- the daily dose
       const period = await lightPeriod(topology);
       const auto = cfg.timing.mode === "beforeLight";
-      if (auto && !period) warnings.push({ code: "no_light", level: 1, text: "Auto dosing needs an attached light - using the schedule time" });
+      if (auto && !period) warnings.push({ code: "no_light", level: 1, ...wem("Auto dosing needs an attached light - using the schedule time") });
       const doseMinute = auto && period ? (period.on - cfg.timing.beforeLightMin + 1440) % 1440 : toMinute(cfg.timing.time);
       // the day's dose: due for the catch-up window, once per its date
       // (services.ts dueOccurrence - a dose time the DST switch skipped is
@@ -270,9 +271,9 @@ export function registerAquariumNutrientDosing(register: any, ctx: any): void {
         // waits for its parent within the catch-up window, then skips
         if (late + 1 >= cfg.timing.catchUpMin) {
           st.lastDoseDate = doseDate;
-          warnings.push({ code: "skipped_parent", level: 1, text: `Today's dosing skipped - ${gate.reason}` });
+          warnings.push({ code: "skipped_parent", level: 1, ...wem("Today's dosing skipped - {{reason}}", { reason: gate.reason }) });
         } else {
-          warnings.push({ code: "waiting_parent", level: 1, text: `Dosing waits - ${gate.reason}` });
+          warnings.push({ code: "waiting_parent", level: 1, ...wem("Dosing waits - {{reason}}", { reason: gate.reason }) });
         }
       } else if (due && !gate.allowed) {
         // switched off (or a parent switched off): no dose today
@@ -281,7 +282,7 @@ export function registerAquariumNutrientDosing(register: any, ctx: any): void {
         st.lastDoseDate = doseDate;
         dailyCheck(st, cfg, ml, channelName, now, notices);
         if (safetyStop) {
-          warnings.push({ code: "skipped_low_level", level: 1, text: `Today's dosing skipped - ${ruleName(safetyStop).toLowerCase()}` });
+          warnings.push({ code: "skipped_low_level", level: 1, ...wem("Today's dosing skipped - {{v}}", { v: ruleName(safetyStop).toLowerCase() }) });
         } else {
           st.queue = idx.filter((i) => cfg.channels[i].enabled && cfg.channels[i].dailyMl > 0);
           st.nextAt = now;
@@ -292,17 +293,17 @@ export function registerAquariumNutrientDosing(register: any, ctx: any): void {
         const elapsed = now - r.startedAt;
         const current = currents[r.channel];
         if (elapsed > CURRENT_SETTLE_MS && elapsed < r.windowMs && current !== null) {
-          if (current < cfg.current.minMa) errors.push({ code: `current_low_${r.channel + 1}`, level: 1, text: `${channelName(r.channel)} pump: ${current} mA - dry run or no pump` });
-          else if (current > cfg.current.maxMa) errors.push({ code: `current_high_${r.channel + 1}`, level: 1, text: `${channelName(r.channel)} pump: ${current} mA - jammed or blocked hose` });
+          if (current < cfg.current.minMa) errors.push({ code: `current_low_${r.channel + 1}`, level: 1, ...wem("{{channel}} pump: {{current}} mA - dry run or no pump", { channel: channelName(r.channel), current }) });
+          else if (current > cfg.current.maxMa) errors.push({ code: `current_high_${r.channel + 1}`, level: 1, ...wem("{{channel}} pump: {{current}} mA - jammed or blocked hose", { channel: channelName(r.channel), current }) });
         }
         if (!gate.allowed) {
           await stopWindow(r.channel);
-          warnings.push({ code: "stopped_parent", level: 1, text: `${channelName(r.channel)} dose stopped - ${gate.reason}` });
+          warnings.push({ code: "stopped_parent", level: 1, ...wem("{{channel}} dose stopped - {{reason}}", { channel: channelName(r.channel), reason: gate.reason }) });
           st.queue = [];
           st.running = null;
         } else if (safetyStop) {
           await stopWindow(r.channel);
-          errors.push({ code: "stopped_low_level", level: 1, text: `${channelName(r.channel)} dose stopped - ${ruleName(safetyStop).toLowerCase()}` });
+          errors.push({ code: "stopped_low_level", level: 1, ...wem("{{channel}} dose stopped - {{v}}", { channel: channelName(r.channel), v: ruleName(safetyStop).toLowerCase() }) });
           st.queue = [];
           st.running = null;
         } else if (elapsed >= r.windowMs) {
@@ -310,7 +311,7 @@ export function registerAquariumNutrientDosing(register: any, ctx: any): void {
           if (since) since.dispensedMl += r.ml;
           addDaily(st, today, r.channel, r.ml);
           st.totalMl[r.channel] = (st.totalMl[r.channel] ?? 0) + r.ml;
-          messages.push({ code: `dose_${r.channel + 1}_${today}`, level: 1, text: `${channelName(r.channel)}: ${r.ml.toFixed(1)} ml dosed` });
+          messages.push({ code: `dose_${r.channel + 1}_${today}`, level: 1, ...wem("{{channel}}: {{ml}} ml dosed", { channel: channelName(r.channel), ml: r.ml.toFixed(1) }) });
           st.running = null;
           st.nextAt = now + cfg.pauseSeconds * 1000;
         }
@@ -318,7 +319,7 @@ export function registerAquariumNutrientDosing(register: any, ctx: any): void {
         const i = st.queue.shift() as number;
         const rate = st.pumpRates[i]?.mlPerSec;
         if (!rate) {
-          errors.push({ code: `uncalibrated_${i + 1}`, level: 1, text: `${channelName(i)}: pump not calibrated - not dosed` });
+          errors.push({ code: `uncalibrated_${i + 1}`, level: 1, ...wem("{{i}}: pump not calibrated - not dosed", { i: channelName(i) }) });
         } else {
           const doseMl = cfg.channels[i].dailyMl;
           const windowMs = Math.round((doseMl / rate) * 1000);
@@ -334,15 +335,15 @@ export function registerAquariumNutrientDosing(register: any, ctx: any): void {
     const levelMissing = enabled.filter((i) => !st.levelTables[i]).map(channelName);
     const pumpMissing = enabled.filter((i) => !st.pumpRates[i]).map(channelName);
     if (levelMissing.length > 0)
-      warnings.push({ code: "level_uncal_", level: 1, text: `Bottle level sensors not calibrated: ${levelMissing.join(", ")} - calibrate, then fill the bottles` });
-    if (pumpMissing.length > 0) warnings.push({ code: "pump_uncal_", level: 1, text: `Pumps not calibrated: ${pumpMissing.join(", ")}` });
+      warnings.push({ code: "level_uncal_", level: 1, ...wem("Bottle level sensors not calibrated: {{levelMissing}} - calibrate, then fill the bottles", { levelMissing: levelMissing.join(", ") }) });
+    if (pumpMissing.length > 0) warnings.push({ code: "pump_uncal_", level: 1, ...wem("Pumps not calibrated: {{pumpMissing}}", { pumpMissing: pumpMissing.join(", ") }) });
     for (const i of idx) {
       if (!cfg.channels[i].enabled) continue;
       const m = ml[i];
       if (m !== null && m < (bottleCapacityMl(eq, i) * cfg.reserve.errorPercent) / 100) {
-        errors.push({ code: `reserve_${i + 1}`, level: 1, text: `${channelName(i)}: ${m.toFixed(0)} ml left - the bottle is almost empty` });
+        errors.push({ code: `reserve_${i + 1}`, level: 1, ...wem("{{i}}: {{m}} ml left - the bottle is almost empty", { i: channelName(i), m: m.toFixed(0) }) });
       } else if (m !== null && m < (bottleCapacityMl(eq, i) * cfg.reserve.warnPercent) / 100) {
-        warnings.push({ code: `reserve_${i + 1}`, level: 1, text: `${channelName(i)}: ${m.toFixed(0)} ml left - refill the bottle` });
+        warnings.push({ code: `reserve_${i + 1}`, level: 1, ...wem("{{i}}: {{m}} ml left - refill the bottle", { i: channelName(i), m: m.toFixed(0) }) });
       }
     }
 
@@ -426,7 +427,7 @@ export function registerAquariumNutrientDosing(register: any, ctx: any): void {
           st.levelCal.channels.forEach((c, k) => {
             if (st.levelCal!.points[k].length >= 2) st.levelTables[c] = st.levelCal!.points[k];
           });
-          messages.push({ code: `level_cal_${now}`, level: 1, text: `Bottle level calibration saved: channels ${st.levelCal.channels.map((c) => c + 1).join(", ")}` });
+          messages.push({ code: `level_cal_${now}`, level: 1, ...wem("Bottle level calibration saved: channels {{v}}", { v: st.levelCal.channels.map((c) => c + 1).join(", ") }) });
           st.levelCal = null;
         }
         break;
@@ -490,7 +491,7 @@ export function registerAquariumNutrientDosing(register: any, ctx: any): void {
             messages.push({
               code: `pump_cal_${c + 1}_${now}`,
               level: 1,
-              text: `Pump ${c + 1} calibrated: ${(bottleCapacityMl(eq, c) / effectiveS).toFixed(3)} ml/s (${effectiveS} s of pumping)`,
+              ...wem("Pump {{v}} calibrated: {{v2}} ml/s ({{effectiveS}} s of pumping)", { v: c + 1, v2: (bottleCapacityMl(eq, c) / effectiveS).toFixed(3), effectiveS }),
             });
           }
         }

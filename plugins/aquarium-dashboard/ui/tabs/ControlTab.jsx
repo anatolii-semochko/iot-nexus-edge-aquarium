@@ -8,7 +8,7 @@ import { STATE_COLORS, ZONE_COLORS } from '../panelTheme'
 import { configsOf, SERVICE_NAMES, servicesView } from '../serviceModel'
 import { IdleIcon, LockIcon, MaintenanceIcon } from '../serviceIcons'
 import { useConfigEdits } from './useConfigEdits'
-import { packageT } from 'src/i18n'
+import { messageText, packageT } from 'src/i18n'
 // the package's words (its own locales/, then the core's)
 const tr = packageT('aquarium-dashboard')
 
@@ -40,7 +40,7 @@ const TONES = {
 
 // The status badge: tone, text and why (its title).
 function statusOf(s) {
-  const reasons = (list) => list.map((m) => m.text).join('\n')
+  const reasons = (list) => list.map((m) => messageText(m)).join('\n')
   if (!s.installed) return { tone: 'muted', text: tr('Not installed'), title: tr('Its device is not on the aquarium') }
   if (s.deviceOff) return { tone: 'muted', text: tr('Device off'), title: tr('Its device is switched off in Service -> Devices') }
   if (s.inCycle) return { tone: 'error', text: tr('Error'), title: tr('Its parent services form a loop - fix them in System -> Parents') }
@@ -105,7 +105,7 @@ const ICON_COLORS = { ok: STATE_COLORS.active, warning: ZONE_COLORS.yellow, erro
 // the service in a smaller text (up to three lines, cut, the full text in
 // its title) - in the fixed-height main block, so it never resizes the card.
 function lineOf(s) {
-  const first = (list) => ({ text: list[0].text, title: list.map((m) => m.text).join('\n') })
+  const first = (list) => ({ text: messageText(list[0]), title: list.map((m) => messageText(m)).join('\n') })
   if (!s.installed) return { text: tr('No device'), tone: 'muted' }
   if (s.deviceOff) return { text: tr('Device switched off'), tone: 'muted' }
   if (s.inCycle) return { text: tr('Parent services loop'), tone: 'error' }

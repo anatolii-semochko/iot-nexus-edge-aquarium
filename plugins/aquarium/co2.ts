@@ -38,6 +38,7 @@ import { evaluateSafety, ruleName, safetyOf } from "./safety.ts";
 import { withControlDefaults } from "./controlConfig.ts";
 import { valueLimits } from "./gauges.ts";
 import { gateOf, localDate, withServiceDefaults } from "./services.ts";
+import { wem } from "./wem.ts";
 
 const SAVE_INTERVAL_MS = 60_000;
 const BASELINE_MINUTES = 10;
@@ -116,7 +117,7 @@ export function registerAquariumCo2Control(register: any, ctx: any): void {
     if (!self?.parent_id) {
       await apiClient.setWarning(process.id, true);
       await apiClient.syncMessages(process.id, "warning", [
-        { code: "not_attached", level: 1, text: "CO2 Control is not attached to an aquarium (Node settings -> Attached to)" },
+        { code: "not_attached", level: 1, ...wem("CO2 Control is not attached to an aquarium (Node settings -> Attached to)") },
       ]);
       return;
     }
@@ -163,7 +164,7 @@ export function registerAquariumCo2Control(register: any, ctx: any): void {
     const values = await readValues(apiClient, ids, ages);
     // a reading older than its "stale after" (Settings) is a failed sensor
     for (const { role, minutes } of dropStale(values, ages, READS.map(([role], i) => ({ role, id: ids[i] })), control.gauges, now)) {
-      warnings.push({ code: `stale_${role}`, level: 1, text: `${role}: no fresh reading for ${minutes} min - treated as failed` });
+      warnings.push({ code: `stale_${role}`, level: 1, ...wem("{{role}}: no fresh reading for {{minutes}} min - treated as failed", { role, minutes }) });
     }
     const [phRaw, barRaw, countRaw, o2Raw, flowRaw, levelLowRaw] = ids.map((id) => (id === undefined ? undefined : values.get(id)));
     // a calibration wizard has the pH probe in a buffer: no reading, no control on it
@@ -247,17 +248,17 @@ export function registerAquariumCo2Control(register: any, ctx: any): void {
         const latest = await apiClient.request(`/aquarium-manual-tests/latest?aquariumNodeId=${topology.aquariumNodeId}&parameter=KH`);
         if (validNumber(latest?.value, 0.5, 30) !== null) kh = latest.value;
       } catch {
-        warnings.push({ code: "kh_missing", level: 1, text: `No KH test yet - CO2 target uses KH ${kh}` });
+        warnings.push({ code: "kh_missing", level: 1, ...wem("No KH test yet - CO2 target uses KH {{kh}}", { kh }) });
       }
     }
 
     // --- decide
     let mode = cfg.mode;
     if (calibratingPh) {
-      warnings.push({ code: "ph_calibrating", level: 1, text: "pH probe is being calibrated - CO2 closed" });
+      warnings.push({ code: "ph_calibrating", level: 1, ...wem("pH probe is being calibrated - CO2 closed") });
     } else if (ph === null && mode !== "schedule") {
       mode = "schedule";
-      errors.push({ code: "ph_sensor", level: 1, text: "pH sensor failed - CO2 runs by schedule (whole window)" });
+      errors.push({ code: "ph_sensor", level: 1, ...wem("pH sensor failed - CO2 runs by schedule (whole window)") });
     }
     let target: { open: number; close: number } | null = null;
     if (mode === "ph") target = { open: cfg.ph.openAbove, close: cfg.ph.closeBelow };
@@ -265,12 +266,12 @@ export function registerAquariumCo2Control(register: any, ctx: any): void {
       // today's baseline, or a recent one when today's was missed (e.g. the
       // system was down before the window opened)
       if (st.baseline.date !== today) {
-        warnings.push({ code: "old_baseline", level: 1, text: `No baseline pH today - using the one from ${st.baseline.date}` });
+        warnings.push({ code: "old_baseline", level: 1, ...wem("No baseline pH today - using the one from {{date}}", { date: st.baseline.date }) });
       }
       const t = st.baseline.ph - cfg.phDrop.drop;
       target = { open: t + cfg.phDrop.hysteresis, close: t - cfg.phDrop.hysteresis };
     } else if (mode === "phDrop") {
-      warnings.push({ code: "no_baseline", level: 1, text: "No recent baseline pH - CO2 by schedule until the next window" });
+      warnings.push({ code: "no_baseline", level: 1, ...wem("No recent baseline pH - CO2 by schedule until the next window") });
       mode = "schedule";
     } else if (mode === "co2") {
       const t = phForCo2(cfg.co2.targetMgL, kh);
@@ -307,14 +308,14 @@ export function registerAquariumCo2Control(register: any, ctx: any): void {
     );
     // each rule's message: an error for the water's chemistry, a warning for the equipment's state
     const SAFETY_MSG: Record<string, () => [Msg, "error" | "warning"]> = {
-      phLow: () => [{ code: "ph_min", level: 1, text: `pH ${ph?.toFixed(2)} below the minimum ${cfg.safety.phMin} - CO2 closed` }, "error"],
-      o2Low: () => [{ code: "o2_min", level: 1, text: `O2 ${o2?.toFixed(0)} % below ${cfg.safety.o2Min} % - CO2 closed` }, "error"],
-      noFlow: () => [{ code: "no_flow", level: 1, text: "No circulation flow - CO2 closed" }, "warning"],
-      lowLevel: () => [{ code: "low_level", level: 1, text: "Low water level - CO2 closed" }, "warning"],
+      phLow: () => [{ code: "ph_min", level: 1, ...wem("pH {{ph}} below the minimum {{phMin}} - CO2 closed", { ph: ph?.toFixed(2), phMin: cfg.safety.phMin }) }, "error"],
+      o2Low: () => [{ code: "o2_min", level: 1, ...wem("O2 {{o2}} % below {{o2Min}} % - CO2 closed", { o2: o2?.toFixed(0), o2Min: cfg.safety.o2Min }) }, "error"],
+      noFlow: () => [{ code: "no_flow", level: 1, ...wem("No circulation flow - CO2 closed") }, "warning"],
+      lowLevel: () => [{ code: "low_level", level: 1, ...wem("Low water level - CO2 closed") }, "warning"],
     };
     if (windowOpen) {
       for (const rule of safetyOf(safety, "co2").stop) {
-        const [msg, type] = SAFETY_MSG[rule]?.() ?? [{ code: `safety_${rule}`, level: 1, text: `CO2 closed - ${ruleName(rule).toLowerCase()}` }, "warning"];
+        const [msg, type] = SAFETY_MSG[rule]?.() ?? [{ code: `safety_${rule}`, level: 1, ...wem("CO2 closed - {{v}}", { v: ruleName(rule).toLowerCase() }) }, "warning"];
         open = false;
         reason = msg.text;
         (type === "error" ? errors : warnings).push(msg);
@@ -345,13 +346,13 @@ export function registerAquariumCo2Control(register: any, ctx: any): void {
     // the warning / error - the Cylinder gauge's zones (Service -> Settings)
     const storageLimits = valueLimits(control.gauges, "co2Days", "pressure");
     if (storagePercent !== null && storagePercent <= 0) {
-      if (windowOpen) errors.push({ code: "storage_empty", level: 1, text: "CO2 storage empty" });
+      if (windowOpen) errors.push({ code: "storage_empty", level: 1, ...wem("CO2 storage empty") });
     } else if (bar !== null && storageLimits?.errLow != null && bar <= storageLimits.errLow) {
-      errors.push({ code: "storage_low", level: 1, text: `CO2 storage ${bar.toFixed(1)} bar - replace/refill` });
+      errors.push({ code: "storage_low", level: 1, ...wem("CO2 storage {{bar}} bar - replace/refill", { bar: bar.toFixed(1) }) });
     } else if (bar !== null && storageLimits?.warnLow != null && bar <= storageLimits.warnLow) {
-      warnings.push({ code: "storage_low", level: 1, text: `CO2 storage ${bar.toFixed(1)} bar` });
+      warnings.push({ code: "storage_low", level: 1, ...wem("CO2 storage {{bar}} bar", { bar: bar.toFixed(1) }) });
     }
-    if (bar === null) errors.push({ code: "pressure_sensor", level: 1, text: "CO2 storage pressure sensor failed" });
+    if (bar === null) errors.push({ code: "pressure_sensor", level: 1, ...wem("CO2 storage pressure sensor failed") });
 
     // --- the valve lease
     const valve = deviceByRole(topology, "co2-valve", NODE_TYPES.co2);
@@ -384,13 +385,13 @@ export function registerAquariumCo2Control(register: any, ctx: any): void {
     const range = (low: number | null | undefined, high: number | null | undefined) => `${low ?? "-"}-${high ?? "-"}`;
     if (bpm !== null) {
       if (open && st.valveOpenSince !== null && now - st.valveOpenSince > b.settleSeconds * 1000 && band) {
-        if (outside(band.errLow, band.errHigh)) errors.push({ code: "bubbles", level: 1, text: `Bubbles ${bpm.toFixed(0)}/min outside ${range(band.errLow, band.errHigh)} - adjust the CO2 regulator` });
-        else if (outside(band.warnLow, band.warnHigh)) warnings.push({ code: "bubbles", level: 1, text: `Bubbles ${bpm.toFixed(0)}/min outside ${range(band.warnLow, band.warnHigh)} - adjust the CO2 regulator` });
+        if (outside(band.errLow, band.errHigh)) errors.push({ code: "bubbles", level: 1, ...wem("Bubbles {{bpm}}/min outside {{errHigh}} - adjust the CO2 regulator", { bpm: bpm.toFixed(0), errHigh: range(band.errLow, band.errHigh) }) });
+        else if (outside(band.warnLow, band.warnHigh)) warnings.push({ code: "bubbles", level: 1, ...wem("Bubbles {{bpm}}/min outside {{warnHigh}} - adjust the CO2 regulator", { bpm: bpm.toFixed(0), warnHigh: range(band.warnLow, band.warnHigh) }) });
       }
       // bubbles fade out slowly after closing (inertia): judge only after
       // twice the settle time, and allow a few stragglers
       if (!open && st.valveClosedSince !== null && now - st.valveClosedSince > (2 * b.settleSeconds + 60) * 1000 && bpm > 5) {
-        errors.push({ code: "valve_leak", level: 1, text: `Bubbles ${bpm.toFixed(0)}/min with the valve closed - the CO2 valve leaks or sticks` });
+        errors.push({ code: "valve_leak", level: 1, ...wem("Bubbles {{bpm}}/min with the valve closed - the CO2 valve leaks or sticks", { bpm: bpm.toFixed(0) }) });
       }
     }
 

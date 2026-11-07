@@ -5,5 +5,6 @@
   "Ramp rate (W/s)": "Rampenrate (W/s)",
   "Ramp rate:": "Rampenrate:",
   "converged": "erreicht",
-  "ramping": "Rampe"
+  "ramping": "Rampe",
+  "No light channel devices (roles light-target-k / light-actual-k) on its node": "Keine Lichtkanal-Geräte (Rollen light-target-k / light-actual-k) an seinem Knoten"
 }

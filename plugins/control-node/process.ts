@@ -1,3 +1,4 @@
+import { wem } from "../aquarium/wem.ts";
 /**
  * "control-node" process kind - the software-side half of the "НОДА
  * КОНТРОЛЮ" watchdog board (AGENTS_TO_DO.md, 2026-08-09). Device/node
@@ -124,13 +125,13 @@ export default function registerControlNode(register: any, { apiClient, logger }
         errorEntries.push({
           code: "temperature_error",
           level: 1,
-          text: `Enclosure temperature ${temperature.toFixed(1)}C is outside [${tempMin ?? "-inf"}, ${tempMax ?? "+inf"}]`,
+          ...wem("Enclosure temperature {{temperature}}C is outside [{{v}}, {{v2}}]", { temperature: temperature.toFixed(1), v: tempMin ?? "-inf", v2: tempMax ?? "+inf" }),
         });
       } else if (tempWarning) {
         warningEntries.push({
           code: "temperature_warning",
           level: 1,
-          text: `Enclosure temperature ${temperature.toFixed(1)}C is outside [${tempWarnMin ?? "-inf"}, ${tempWarnMax ?? "+inf"}]`,
+          ...wem("Enclosure temperature {{temperature}}C is outside [{{v}}, {{v2}}]", { temperature: temperature.toFixed(1), v: tempWarnMin ?? "-inf", v2: tempWarnMax ?? "+inf" }),
         });
       }
     } else {
@@ -146,13 +147,13 @@ export default function registerControlNode(register: any, { apiClient, logger }
           errorEntries.push({
             code: "humidity_error",
             level: 1,
-            text: `Enclosure humidity ${humidity.toFixed(1)}%RH is outside [${humidityMin ?? "-inf"}, ${humidityMax ?? "+inf"}]`,
+            ...wem("Enclosure humidity {{humidity}}%RH is outside [{{v}}, {{v2}}]", { humidity: humidity.toFixed(1), v: humidityMin ?? "-inf", v2: humidityMax ?? "+inf" }),
           });
         } else if (humidityWarning) {
           warningEntries.push({
             code: "humidity_warning",
             level: 1,
-            text: `Enclosure humidity ${humidity.toFixed(1)}%RH is outside [${humidityWarnMin ?? "-inf"}, ${humidityWarnMax ?? "+inf"}]`,
+            ...wem("Enclosure humidity {{humidity}}%RH is outside [{{v}}, {{v2}}]", { humidity: humidity.toFixed(1), v: humidityWarnMin ?? "-inf", v2: humidityWarnMax ?? "+inf" }),
           });
         }
       } else {

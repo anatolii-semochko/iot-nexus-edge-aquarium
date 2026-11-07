@@ -15,6 +15,7 @@ import { withControlDefaults } from "./controlConfig.ts";
 import { cachedFleet, driveNodeSignaling, createTopologyCache, readValues, aquariumHoldMs, createMessageDebouncer } from "./context.ts";
 import { GAUGE_DEFS, gaugeSettings, zoneOf } from "./gauges.ts";
 import { withWqDefaults } from "./wqConfig.ts";
+import { wem } from "./wem.ts";
 
 // `subject` - the service it is about (services.ts id); absent - the aquarium as a whole
 type Msg = { code: string; level: number; text: string; subject?: string };
@@ -46,7 +47,7 @@ export function registerAquariumWaterQuality(register: any, ctx: any): void {
     if (!self?.parent_id) {
       await apiClient.setWarning(process.id, true);
       await apiClient.syncMessages(process.id, "warning", [
-        { code: "not_attached", level: 1, text: "Water Quality is not attached to an aquarium (Node settings -> Attached to)" },
+        { code: "not_attached", level: 1, ...wem("Water Quality is not attached to an aquarium (Node settings -> Attached to)") },
       ]);
       return;
     }
@@ -78,7 +79,7 @@ export function registerAquariumWaterQuality(register: any, ctx: any): void {
         const valid = raw !== undefined && raw !== null && Number.isFinite(n) && n >= p.min && n <= p.max;
         values[p.key] = valid ? n : null;
         if (!valid) {
-          if (p.key !== "o2mgl") errors.push({ code: `${p.key}_sensor`, level: 1, text: `${p.label} probe failed`, ...(p.key === "o2" ? { subject: "aeration" } : {}) });
+          if (p.key !== "o2mgl") errors.push({ code: `${p.key}_sensor`, level: 1, ...wem("{{label}} probe failed", { label: p.label }), ...(p.key === "o2" ? { subject: "aeration" } : {}) });
           return;
         }
         // the node's LEDs follow the values' zones (no WEM here - see header)

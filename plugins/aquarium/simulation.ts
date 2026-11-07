@@ -50,6 +50,7 @@ import {
 import { createTopologyCache, createWindowTracker, deviceByRole, NODE_TYPES, readValues, RECORD_TABLES, takeCommands, type Topology, whenChanged } from "./context.ts";
 import { bioFilterOf, filtersOf, internalFiltersOf, optionalFiltersOf, optionalFilterInLine } from "./controlConfig.ts";
 import { LIGHT_ROLES } from "../aquarium-light-control/lightDevices.ts";
+import { wem } from "./wem.ts";
 
 const SAVE_INTERVAL_MS = 30_000;
 const LIGHT_READ_INTERVAL_MS = 5_000;
@@ -216,7 +217,7 @@ export function registerAquariumSimulation(register: any, { apiClient, logger }:
     const failed = (c: { id: number; role: string; node: string }, message: string) => {
       rt!.written.delete(c.id);
       rt!.writtenAt.delete(c.id);
-      errors.push({ code: `write_${c.role}`, level: 1, text: `${c.node}: ${c.role}: ${message}` });
+      errors.push({ code: `write_${c.role}`, level: 1, ...wem("{{node}}: {{role}}: {{message}}", { node: c.node, role: c.role, message }) });
     };
     if (changed.length > 0 && typeof apiClient.simulateDevices === "function") {
       try {

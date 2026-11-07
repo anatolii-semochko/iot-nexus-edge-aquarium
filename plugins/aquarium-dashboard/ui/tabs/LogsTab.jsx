@@ -10,7 +10,7 @@ import ResetFiltersButton from 'src/components/ResetFiltersButton'
 import TablePagination from 'src/components/table/TablePagination'
 import TableSearchInput from 'src/components/table/TableSearchInput'
 import { WEM_TYPE_META } from 'src/components/header/wemTypeMeta'
-import { packageT } from 'src/i18n'
+import { messageText, packageT } from 'src/i18n'
 // the package's words (its own locales/, then the core's)
 const t = packageT('aquarium-dashboard')
 
@@ -163,7 +163,7 @@ const LogsTab = ({ processes: scoped }) => {
               <CTableRow key={item.id}>
                 <CTableDataCell className="text-body-secondary small text-nowrap">{formatSmartDateTime(item.created_at)}</CTableDataCell>
                 <CTableDataCell className="text-nowrap">{item.process_name}</CTableDataCell>
-                <CTableDataCell className={`text-${WEM_TYPE_META[item.type]?.color ?? 'body'}`}>{item.text}</CTableDataCell>
+                <CTableDataCell className={`text-${WEM_TYPE_META[item.type]?.color ?? 'body'}`}>{messageText(item)}</CTableDataCell>
                 <CTableDataCell className="text-end">
                   {item.hidden ? (
                     item.hidden_by_user && <ReadByAvatar user={item.hidden_by_user} at={item.hidden_at} />
