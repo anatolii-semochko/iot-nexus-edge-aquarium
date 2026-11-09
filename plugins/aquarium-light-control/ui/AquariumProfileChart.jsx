@@ -147,6 +147,11 @@ const AquariumProfileChart = ({
   // between band and curve, drawn along the chart's top edge where a
   // caller stacks another block directly above it.
   topSeam = false,
+  // The aquarium Dashboard's compact light strip (2026-11-09): its own heights, no axis labels (the
+  // band and the "now" line tell the time) - every other caller keeps the constants.
+  curveHeight = CURVE_HEIGHT,
+  bandHeight = BAND_HEIGHT,
+  axisLabels = true,
 }) => {
   const svgRef = useRef(null)
   const [dragUnit, setDragUnit] = useState(null)
@@ -194,8 +199,8 @@ const AquariumProfileChart = ({
   const width = containerWidth * zoom
   const pxPerUnit = containerWidth / 600
   const hasBand = Boolean(cellColor)
-  const plotHeight = CURVE_HEIGHT - AXIS_HEIGHT
-  const height = CURVE_HEIGHT
+  const plotHeight = curveHeight - (axisLabels ? AXIS_HEIGHT : 0)
+  const height = curveHeight
 
   const x = (unit) => (unit / totalUnits) * width
   const y = (watts) => plotHeight - (Math.min(watts, maxPower) / maxPower) * plotHeight
@@ -364,8 +369,8 @@ const AquariumProfileChart = ({
       {hasBand && (
         <svg
           width={width}
-          height={BAND_HEIGHT}
-          viewBox={`0 0 ${width} ${BAND_HEIGHT}`}
+          height={bandHeight}
+          viewBox={`0 0 ${width} ${bandHeight}`}
           style={{ background: '#000', display: 'block', boxSizing: 'content-box' }}
         >
           <defs>
@@ -378,7 +383,7 @@ const AquariumProfileChart = ({
             )}
           </defs>
           {smooth ? (
-            <rect x={0} y={0} width={width} height={BAND_HEIGHT} fill={`url(#${gradientId})`} />
+            <rect x={0} y={0} width={width} height={bandHeight} fill={`url(#${gradientId})`} />
           ) : (
             cells.map((c) => (
               <rect
@@ -386,13 +391,13 @@ const AquariumProfileChart = ({
                 x={x(c.unit)}
                 y={0}
                 width={x(c.unit + cellUnits) - x(c.unit)}
-                height={BAND_HEIGHT}
+                height={bandHeight}
                 fill={cellColor(c)}
               />
             ))
           )}
-          {hoverHighlight(BAND_HEIGHT)}
-          {nowLine(BAND_HEIGHT)}
+          {hoverHighlight(bandHeight)}
+          {nowLine(bandHeight)}
           {topSeam && seamLine(0)}
           {/* The band/curve seam (2026-09-20 fix) - a real SVG line, same
               color/opacity as every other divider/axis line in the curve
@@ -410,7 +415,7 @@ const AquariumProfileChart = ({
               `AquariumPowerCurvePreview.jsx` already established for
               this exact bug class, kept even though nothing here should
               add a border going forward. */}
-          {seamLine(BAND_HEIGHT)}
+          {seamLine(bandHeight)}
         </svg>
       )}
       <svg
@@ -431,14 +436,17 @@ const AquariumProfileChart = ({
         {minorUnits.map((u) => (
           <g key={u}>
             <line x1={x(u)} y1={0} x2={x(u)} y2={plotHeight} stroke="var(--cui-border-color, #444)" strokeWidth={pxPerUnit} strokeOpacity={0.3} />
-            <text x={x(u)} y={plotHeight + 11} fontSize={10} fill="#aaa" textAnchor="middle">
-              {formatUnitLabel(u)}
-            </text>
+            {axisLabels && (
+              <text x={x(u)} y={plotHeight + 11} fontSize={10} fill="#aaa" textAnchor="middle">
+                {formatUnitLabel(u)}
+              </text>
+            )}
           </g>
         ))}
         {majorUnits.map((u) => (
           <g key={u}>
             <line x1={x(u)} y1={0} x2={x(u)} y2={plotHeight} stroke="var(--cui-border-color, #444)" strokeWidth={pxPerUnit} strokeOpacity={0.5} />
+            {axisLabels && (
             <text
               x={x(u)}
               y={plotHeight + 11}
@@ -448,6 +456,7 @@ const AquariumProfileChart = ({
             >
               {formatUnitLabel(u)}
             </text>
+            )}
           </g>
         ))}
         {/* Fix (AGENTS_TO_DO.md 2026-09-20) - reference gridlines with NO

@@ -1,4 +1,4 @@
-import React, { useState } from 'react'
+import React, { useLayoutEffect, useRef, useState } from 'react'
 import AquariumCabinet from './AquariumCabinet'
 import AquariumInfoPanel from './AquariumInfoPanel'
 import ControlPanel from './ControlPanel'
@@ -43,6 +43,16 @@ const AquariumView = ({
   const [maintenanceItem, setMaintenanceItem] = useState(null)
   const [photosChanged, setPhotosChanged] = useState(0)
   const [configId, setConfigId] = useState(null)
+  // the light strip is a third of the aquarium panel's height (without the cabinet) - measured live
+  const panelRef = useRef(null)
+  const [panelHeight, setPanelHeight] = useState(null)
+  useLayoutEffect(() => {
+    const el = panelRef.current
+    if (!el) return undefined
+    const ro = new ResizeObserver(([e]) => setPanelHeight(e.contentRect.height))
+    ro.observe(el)
+    return () => ro.disconnect()
+  }, [part])
   const configElement = settingsElements.find((e) => e.id === configId) ?? null
   const changeGaugeLimit = (key, field, value) => {
     const v = key === 'main' ? configElement : configElement.extra.find((x) => x.key === key)
@@ -56,10 +66,12 @@ const AquariumView = ({
     <div className="mb-4" style={{ containerType: 'inline-size' }}>
       {lightAvailable && prefs.lightPanel && (
         <div className="mb-2">
-          <LightPanel live={live} />
+          <LightPanel live={live} height={panelHeight ? panelHeight / 3 : undefined} />
         </div>
       )}
-      <AquariumInfoPanel elements={elements} onConfigureGauge={setConfigId} storageKey={storageKey} />
+      <div ref={panelRef}>
+        <AquariumInfoPanel elements={elements} onConfigureGauge={setConfigId} storageKey={storageKey} />
+      </div>
       {/* the photo sets the row height; the panel fills its part of the opening */}
       <AquariumCabinet columns={[3, 2]}>
         <PhotoBlock aquariumNodeId={live?.aquarium?.id ?? null} reloadToken={photosChanged} onOpen={() => setPopup('photos')} />

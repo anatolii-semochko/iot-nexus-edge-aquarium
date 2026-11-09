@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react'
+import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import {
   CAlert,
   CBadge,
@@ -165,6 +165,10 @@ const mixCellColor = (channelWatts, mainChannels) => {
   return `rgb(${Math.round((1 - productR) * 255)}, ${Math.round((1 - productG) * 255)}, ${Math.round((1 - productB) * 255)})`
 }
 
+// the Dashboard strip's proportions
+const STRIP_FONT_SHARE = 0.029 // of the strip's width - the aquarium panel's lamp label
+const STRIP_BAND_SHARE = 0.27 // of what the row leaves; the curve takes the rest
+
 const minuteToHHMM = (minute) => {
   const h = Math.floor(minute / 60) % 24
   const m = minute % 60
@@ -182,10 +186,20 @@ const minuteToHHMM = (minute) => {
 // (Processes - the settings live in the aquarium's Service popup,
 // AGENTS_TO_DO.md 2026-10-15); "none" - just the control frame (and its
 // warnings): the aquarium dashboard's light panel.
-const ControlTab = ({ process, controls = 'all' }) => {
+const ControlTab = ({ process, controls = 'all', height }) => {
   const live = useProcessLiveState(process.id)
   const metrics = live.metrics ?? process.metrics ?? {}
   const mode = metrics.mode ?? 'auto'
+  // the Dashboard strip's own width (controls="strip") - its row's font follows it
+  const stripRef = useRef(null)
+  const [stripWidth, setStripWidth] = useState(600)
+  useLayoutEffect(() => {
+    const el = stripRef.current
+    if (!el) return undefined
+    const ro = new ResizeObserver(([e]) => setStripWidth(e.contentRect.width))
+    ro.observe(el)
+    return () => ro.disconnect()
+  }, [controls])
   const liveTest = metrics.test ?? null
   const [testDurationSec, setTestDurationSec] = useState(DEFAULT_TEST_DURATION_SEC)
   const mainChannels = process.config.mainChannels ?? []
@@ -485,6 +499,90 @@ const ControlTab = ({ process, controls = 'all' }) => {
   // fields align left, not centered) and every label/value pair uses
   // the same bold-for-live/regular-for-static weight distinction this
   // tab already established.
+
+  // The aquarium Dashboard's compact strip (`controls="strip"`, the user 2026-11-09): a third of the
+  // aquarium panel's height (`height`, px), the same proportion on a phone and a desktop - one row of
+  // the mode, the clock and the live power, all one size, then the light band and the day curve. No
+  // Wh/D and Max here; the process's own Control tab keeps the whole frame.
+  if (controls === 'strip') {
+    const h = Math.max(72, Math.round(height ?? 120))
+    // the row's font follows the strip's width - the size of the lamp's label in the aquarium panel
+    // under it (the same width); the row is 1.5 fonts high, the band and the curve share the rest
+    const font = Math.max(10, stripWidth * STRIP_FONT_SHARE)
+    const rowH = Math.round(font * 1.5)
+    // the band as before the row was lowered (2026-11-09: font x 2 -> x 1.5) - only the curve grew
+    const bandH = Math.round((h - Math.round(font * 2) - 4) * STRIP_BAND_SHARE)
+    const curveH = h - rowH - bandH - 4
+    const clock = nowMinute !== null ? minuteToHHMM(nowMinute) : '-'
+    const watts = (v) => (
+      <span>
+        {v !== undefined ? v.toFixed(1) : '-'}
+        <span className="aq-strip-unit">W</span>
+      </span>
+    )
+    return (
+      <div className="aq-strip" ref={stripRef} style={{ height: h }}>
+        <style>{`
+          .aq-strip { border: 2px solid #000; border-radius: 4px; overflow: hidden; background: #000; }
+          .aq-strip-row { display: flex; align-items: center; gap: 1.1em; padding: 0 0.8em;
+            background: linear-gradient(180deg, #2d323d 0%, #16181d 100%); color: var(--cui-secondary-color);
+            font-variant-numeric: tabular-nums; white-space: nowrap; line-height: 1; }
+          .aq-strip-row > :first-child { margin-right: auto; }
+          .aq-strip-item { display: flex; align-items: center; gap: 0.3em; }
+          .aq-strip-unit { font-size: 0.6em; margin-left: 0.08em; opacity: 0.85; }
+          @keyframes aq-strip-colon { 0%, 100% { opacity: 1; } 50% { opacity: 0; } }
+          .aq-strip-colon { animation: aq-strip-colon 1s step-end infinite; }
+          /* the chart's pan container: no bottom margin (Bootstrap's mb-1), no scroll bar, no svg gaps */
+          .aq-strip > .mb-1 { margin-bottom: 0 !important; overflow: hidden !important; }
+          .aq-strip svg { display: block; }
+        `}</style>
+        <div className="aq-strip-row" style={{ height: rowH, fontSize: font }} data-coreui-theme="dark">
+          <span className="fw-bold" style={{ color: `var(--cui-${modeColor(mode)})` }}>
+            {modeLabels(mode)}
+          </span>
+          <span title={tr('Server Time')}>
+            {clock.slice(0, 2)}
+            <span className="aq-strip-colon">:</span>
+            {clock.slice(3)}
+          </span>
+          {hasPlantChannels && (
+            <span className="aq-strip-item" style={{ color: PLANT_COLOR }} title={powerTitle(tr('Plant Power'), metrics.plantPowerW, liveMax?.plant)}>
+              <PlantLevelIcon level={powerLevel(metrics.plantPowerW, liveMax?.plant)} height="1em" />
+              {watts(metrics.plantPowerW)}
+            </span>
+          )}
+          <span className="aq-strip-item" style={{ color: COMMON_COLOR }} title={powerTitle(tr('Light Power'), metrics.totalPowerW, liveMax?.common)}>
+            {/* the bulb is drawn in the lower 80 % of its box: larger and lifted, so it matches the plant
+                icon and sits on the text's middle */}
+            <span style={{ transform: 'translateY(-0.12em)' }}>
+              <LightBulbLevelIcon level={powerLevel(metrics.totalPowerW, liveMax?.common)} height="1.2em" />
+            </span>
+            {watts(metrics.totalPowerW)}
+          </span>
+        </div>
+        {chartCells && (
+          <AquariumProfileChart
+            totalUnits={1440}
+            cellUnits={dmctw.chartCellUnits}
+            cells={chartCells}
+            maxPower={dmctw.referenceCeiling.common ?? maxPower}
+            showPlantLine={hasPlantChannels}
+            cellColor={(c) => c.color}
+            smooth={dmctw.calcMethod === 'smooth'}
+            formatUnitLabel={(m) => (m === 1440 ? '24:00' : minuteToHHMM(m))}
+            majorUnits={[0, 360, 720, 1080, 1440]}
+            minorCandidates={[60, 120, 180]}
+            periods={dmctw.periods}
+            topSeam
+            nowUnit={testVirtualMinute ?? nowMinute}
+            curveHeight={curveH}
+            bandHeight={bandH}
+            axisLabels={false}
+          />
+        )}
+      </div>
+    )
+  }
 
   return (
     <div>
@@ -839,3 +937,5 @@ export default AquariumLightControlPanel
 // The Control tab on its own - also the aquarium dashboard's Main Light tab
 // (plugins/aquarium-dashboard, AGENTS_TO_DO.md 2026-10-06).
 export { ControlTab as AquariumLightControlTab }
+// The aquarium Dashboard's compact light strip (2026-11-09) - `height` in px.
+export const AquariumLightStrip = ({ process, height }) => <ControlTab process={process} controls="strip" height={height} />
