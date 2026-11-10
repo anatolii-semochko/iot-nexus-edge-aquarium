@@ -161,6 +161,7 @@ services:
       # apps/api/src/ai/docs.ts, source "project")
       - ./AGENTS.md:/workspace/project-docs/AGENTS.md:ro
       - ./README.md:/workspace/project-docs/README.md:ro
+      - ./docs/guide:/workspace/project-docs/guide:ro
       # Service->Commands (AGENTS_TO_DO.md, 2026-08-30) - lets systemCommands.ts
       # call org.freedesktop.login1 (systemd-logind) on the HOST bus to
       # power off/reboot the actual machine this stack runs on. Harmless
@@ -203,6 +204,7 @@ services:
       args:
         VITE_PROJECT_NAME: ${PROJECT_NAME}
         VITE_NODE_ENV: ${NODE_ENV:-production}
+        VITE_SIMULATION_BADGE: ${SIMULATION_BADGE:-}
     container_name: nexus-edge-aquarium-ui
     restart: unless-stopped
     env_file: .env

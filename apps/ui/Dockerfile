@@ -24,6 +24,8 @@ COPY --from=nexus-edge apps/ui apps/ui
 COPY --from=nexus-edge devices devices
 # the user guide - the Docs page renders it (docs/guide, one source with the site and the AI)
 COPY --from=nexus-edge docs/guide docs/guide
+# this project's own guide pages (docs/guide here - the aquarium package's), merged into the same tree
+COPY docs/guide docs/guide
 # plugins/ - this project's own DNP UI components, from THIS project's
 # own build context (not the nexus-edge named context).
 # apps/ui/vite.config.mjs's 'plugins/' alias + pluginDeviceTypes.js's
@@ -39,6 +41,9 @@ ENV VITE_PROJECT_NAME=$VITE_PROJECT_NAME
 # production). Defaults to production when not passed.
 ARG VITE_NODE_ENV=production
 ENV VITE_NODE_ENV=$VITE_NODE_ENV
+# The header's Simulation badge (appEnv.js): hide / show / blink; empty - blink in production, show otherwise.
+ARG VITE_SIMULATION_BADGE=
+ENV VITE_SIMULATION_BADGE=$VITE_SIMULATION_BADGE
 RUN pnpm --filter @nexus-edge/ui build
 
 FROM nginx:1.27-alpine AS runtime
