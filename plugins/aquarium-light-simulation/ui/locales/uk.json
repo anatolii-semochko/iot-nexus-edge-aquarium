@@ -1,10 +1,10 @@
 {
   "Actual (simulated)": "Фактично (симуляція)",
   "Channel": "Канал",
-  "No light channel devices on this node.": "На цій ноді немає пристроїв каналів світла.",
+  "No light channel devices on this node.": "На цьому вузлі немає пристроїв каналів світла.",
   "Ramp rate (W/s)": "Швидкість зміни (W/s)",
   "Ramp rate:": "Швидкість зміни:",
   "converged": "досягнуто",
   "ramping": "змінюється",
-  "No light channel devices (roles light-target-k / light-actual-k) on its node": "На його ноді немає пристроїв каналів світла (ролі light-target-k / light-actual-k)"
+  "No light channel devices (roles light-target-k / light-actual-k) on its node": "На його вузлі немає пристроїв каналів світла (ролі light-target-k / light-actual-k)"
 }
