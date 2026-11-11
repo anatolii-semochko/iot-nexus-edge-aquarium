@@ -1,6 +1,7 @@
 import React from 'react'
 import { CBadge } from '@coreui/react'
 import { CABINET } from './panelTheme'
+import { STACK_BELOW_PX } from './AquariumCabinet'
 import { useSeriesSource } from './seriesSource'
 import { useDashboardSource } from './dashboardSource'
 import { ServiceIcon, HistoryIcon, ICON_TOGGLE_CSS, IconToggle, LightIcon } from './controlIcons'
@@ -34,6 +35,12 @@ const dueLabel = (days) => (days == null ? '-' : days < 1 ? (days <= 0 ? t('Now'
 const ROW_HEIGHT = 'clamp(2.75rem, 4.6cqw, 4.5rem)'
 const ICON_SIZE = 'clamp(1.75rem, 3.4cqw, 3.1rem)'
 const NAME_SIZE = 'clamp(1.05rem, 1.9cqw, 1.8rem)'
+const PANEL_STACKED_MAX = '26rem'
+const PANEL_CSS = `
+.aq-control-panel { position: absolute; inset: 0; }
+@container (max-width: ${STACK_BELOW_PX}px) {
+  .aq-control-panel { position: relative; inset: auto; max-height: ${PANEL_STACKED_MAX}; }
+}`
 const NAMEPLATE_FONT = "Georgia, 'Palatino Linotype', 'Book Antiqua', 'Times New Roman', serif"
 
 // The aquarium's name, as on a nameplate: a slanted serif. With several
@@ -95,17 +102,13 @@ const ControlPanel = ({ elements, live, name, onSelectAquarium, lightShown, ligh
     // fills the row the photo sets; only the list under the title scrolls
     // a light surface (CABINET.panel) in either page theme - its text and
     // badges keep the light theme's colors
+    // stacked under the photo (a narrow dashboard) it has a height of its own - up to PANEL_STACKED_MAX
     <div
       data-coreui-theme="light"
-      className="d-flex flex-column"
-      style={{
-        position: 'absolute',
-        inset: 0,
-        color: 'var(--cui-body-color)',
-        background: CABINET.panel,
-      }}
+      className="d-flex flex-column aq-control-panel"
+      style={{ color: 'var(--cui-body-color)', background: CABINET.panel }}
     >
-      <style>{ICON_TOGGLE_CSS}</style>
+      <style>{ICON_TOGGLE_CSS + PANEL_CSS}</style>
       {/* the icons run to the panel's right padding (AQUARIUM V6.png) -
           the title row reserves no scrollbar width, only the list does */}
       <div

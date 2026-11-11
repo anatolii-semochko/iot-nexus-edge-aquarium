@@ -17,7 +17,7 @@ import { useExpandableRows } from 'src/hooks/useExpandableRows'
 import TablePagination from 'src/components/table/TablePagination'
 import TableSearchInput from 'src/components/table/TableSearchInput'
 import { useServerPaginatedList } from 'src/hooks/useServerPaginatedList'
-import { formatSmartDateTime } from 'src/utils/format'
+import { formatSmartDateTime, smartDateTimeParts } from 'src/utils/format'
 import AuthorAvatar, { authorOf } from '../../aquarium/ui/AuthorAvatar'
 import ConfirmDeleteButton from '../../aquarium-light-control/ui/ConfirmDeleteButton'
 import { photoUrl, photosApi } from './photosApi'
@@ -38,6 +38,8 @@ const t = packageT('aquarium-dashboard')
 // by a person or added automatically (a camera, later); each has its own
 // record (migrations/030) with free JSON data: `file` (the upload), `ai`
 // (its analysis).
+// A narrow screen (the user, 2026-11-11 - the actions were off the screen): a smaller thumbnail, the date
+// in digits, no Author column (the expanded row names the author) - the actions always in view.
 
 const SOURCES = [
   ['', t('All sources')],
@@ -45,7 +47,16 @@ const SOURCES = [
   ['camera', t('Camera')],
 ]
 const IMAGE_TYPES = 'image/jpeg,image/png,image/webp'
-const THUMB = { width: '6rem', height: '4rem', objectFit: 'cover', borderRadius: '0.25rem', cursor: 'zoom-in', display: 'block' }
+const THUMB = { objectFit: 'cover', borderRadius: '0.25rem', cursor: 'zoom-in', display: 'block' }
+// the thumbnail's size and the narrow layout (below md - a phone, a tablet's narrow popup)
+const NARROW_CSS = `
+  .aq-photo-thumb { width: 3.5rem; height: 2.5rem; }
+  .aq-photo-thumb-col { width: 4rem; }
+  @media (min-width: 768px) {
+    .aq-photo-thumb { width: 6rem; height: 4rem; }
+    .aq-photo-thumb-col { width: 7rem; }
+  }
+`
 const MEDIUM = { width: '100%', maxHeight: '22rem', objectFit: 'contain', borderRadius: '0.375rem', cursor: 'zoom-in', display: 'block' }
 
 // The AI analysis shown until a photo has its own (`data.ai`) - a static
@@ -196,6 +207,7 @@ const PhotoGallery = ({ aquariumNodeId, onChanged }) => {
 
   return (
     <div>
+      <style>{NARROW_CSS}</style>
       <div className="d-flex flex-wrap align-items-center gap-2 mb-3">
         <div style={{ width: '16rem' }}>
           <TableSearchInput value={search} onSearch={setSearch} placeholder={t('Search by name...')} />
@@ -221,11 +233,13 @@ const PhotoGallery = ({ aquariumNodeId, onChanged }) => {
       <CTable small align="middle" className="mb-0 table-no-last-border">
         <CTableHead>
           <CTableRow>
-            <CTableHeaderCell style={{ width: '7rem' }}>{t('Photo')}</CTableHeaderCell>
+            <CTableHeaderCell className="aq-photo-thumb-col">{t('Photo')}</CTableHeaderCell>
             <CTableHeaderCell>{t('Name')}</CTableHeaderCell>
-            <CTableHeaderCell style={{ width: '12rem' }}>{t('Added')}</CTableHeaderCell>
-            <CTableHeaderCell style={{ width: '14rem' }}>{t('Author')}</CTableHeaderCell>
-            <CTableHeaderCell style={{ width: '6.5rem' }} className="text-end">
+            <CTableHeaderCell className="text-nowrap">{t('Added')}</CTableHeaderCell>
+            <CTableHeaderCell style={{ width: '14rem' }} className="d-none d-md-table-cell">
+              {t('Author')}
+            </CTableHeaderCell>
+            <CTableHeaderCell style={{ width: '1%' }} className="text-end">
               {t('Actions')}
             </CTableHeaderCell>
           </CTableRow>
@@ -252,18 +266,30 @@ const PhotoGallery = ({ aquariumNodeId, onChanged }) => {
                     src={photoUrl(photo, 'preview')}
                     alt=""
                     loading="lazy"
+                    className="aq-photo-thumb"
                     style={THUMB}
                     title={t('Open the photo')}
                     onClick={() => view(photo)}
                   />
                 </CTableDataCell>
-                <CTableDataCell className={isExpanded(photo.id) ? 'border-bottom-0' : undefined}>
+                <CTableDataCell
+                  style={{ overflowWrap: 'anywhere', hyphens: 'auto' }}
+                  className={isExpanded(photo.id) ? 'border-bottom-0' : undefined}
+                >
                   {photo.title || <span className="text-body-secondary">{t('Untitled')}</span>}
                 </CTableDataCell>
-                <CTableDataCell className={`text-nowrap${isExpanded(photo.id) ? ' border-bottom-0' : ''}`}>
-                  {formatSmartDateTime(photo.created_at)}
-                </CTableDataCell>
                 <CTableDataCell className={isExpanded(photo.id) ? 'border-bottom-0' : undefined}>
+                  <span className="d-none d-md-inline text-nowrap">{formatSmartDateTime(photo.created_at)}</span>
+                  {/* narrow: the day over the time */}
+                  <span className="d-md-none small text-nowrap">
+                    {smartDateTimeParts(photo.created_at, { numeric: true }).map((part) => (
+                      <span key={part} className="d-block">
+                        {part}
+                      </span>
+                    ))}
+                  </span>
+                </CTableDataCell>
+                <CTableDataCell className={`d-none d-md-table-cell${isExpanded(photo.id) ? ' border-bottom-0' : ''}`}>
                   <AuthorCell photo={photo} />
                 </CTableDataCell>
                 <CTableDataCell className={`text-end text-nowrap${isExpanded(photo.id) ? ' border-bottom-0' : ''}`}>

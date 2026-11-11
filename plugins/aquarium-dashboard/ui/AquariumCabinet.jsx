@@ -28,6 +28,9 @@ const SIZE = {
   footInset: '5cqw', // from the body's side
 }
 const OUTLINE = `1.5px solid ${CABINET.outline}`
+// narrower than this (the dashboard's own width, before any fit-height scaling) - the openings one under
+// another, each the cabinet's width: a phone, a tablet upright; a tablet lying and a desktop - side by side
+export const STACK_BELOW_PX = 800
 
 // Wood: broad soft bands, long fine dark streaks, rarer darker fibers and
 // lighter streaks - stretched fractal noise in the grain / shine colors
@@ -83,9 +86,11 @@ const AquariumCabinet = ({ children, columns }) => {
   const openings = React.Children.toArray(children)
   const template = openings.map((_, i) => `minmax(0, ${columns?.[i] ?? 1}fr)`).join(` ${SIZE.post} `)
   const last = openings.length - 1
-  // the opening's own corners are rounded, never the ones at a post
+  // the opening's own corners are rounded, never the ones at a post; stacked (narrow) - the first part's
+  // top corners, the last part's bottom ones
   const r = SIZE.innerRadius
   const radius = (i) => `${i === 0 ? r : 0} ${i === last ? r : 0} ${i === last ? r : 0} ${i === 0 ? r : 0}`
+  const stackedRadius = (i) => `${i === 0 ? r : 0} ${i === 0 ? r : 0} ${i === last ? r : 0} ${i === last ? r : 0}`
   return (
     <div>
       <div style={{ position: 'relative', overflow: 'hidden', height: SIZE.board, border: OUTLINE }}>
@@ -95,27 +100,38 @@ const AquariumCabinet = ({ children, columns }) => {
           joint is the board's bottom outline, the opening's top too */}
       <div style={{ ...WOOD, position: 'relative', overflow: 'hidden', border: OUTLINE, borderTop: 'none', borderRadius: `0 0 ${SIZE.outerRadius} ${SIZE.outerRadius}`, padding: `0 ${SIZE.frame} ${SIZE.frame}` }}>
         <SlantedGrain deg={GRAIN_DEG.body} />
-        <div style={{ position: 'relative', display: 'grid', gridTemplateColumns: template, marginTop: '-1.5px' }}>
+        <div className="aq-cabinet-openings" style={{ '--aq-columns': template, '--aq-post': SIZE.post }}>
           {openings.map((child, i) => (
             <React.Fragment key={i}>
               {/* a post: its sides are the parts' outlines, its top the board's,
                   its bottom joint with the body outlined */}
               {i > 0 && (
-                <div style={{ position: 'relative', overflow: 'hidden', borderTop: OUTLINE, borderBottom: OUTLINE }}>
+                <div className="aq-cabinet-post" style={{ position: 'relative', overflow: 'hidden', borderTop: OUTLINE, borderBottom: OUTLINE }}>
                   <SlantedGrain deg={GRAIN_DEG.post} wood={WOOD_UPRIGHT} />
                 </div>
               )}
               {/* a part - a positioning context: a child may fill it absolutely
                   (the control panel fills the height the photo sets) */}
-              <div style={{ position: 'relative', border: OUTLINE, borderRadius: radius(i), overflow: 'hidden', background: 'var(--cui-body-bg)' }}>
+              <div
+                className="aq-cabinet-part"
+                style={{ '--aq-radius': radius(i), '--aq-radius-stacked': stackedRadius(i), border: OUTLINE, background: 'var(--cui-body-bg)' }}
+              >
                 {child}
               </div>
             </React.Fragment>
           ))}
         </div>
       </div>
-      {/* rubber feet: dark on a light page, a little lighter than a dark page */}
+      {/* rubber feet: dark on a light page, a little lighter than a dark page; the openings side by side,
+          stacked on a narrow dashboard (the user, 2026-11-11 - the control panel showed only a sliver) */}
       <style>{`
+        .aq-cabinet-openings { position: relative; display: grid; grid-template-columns: var(--aq-columns); margin-top: -1.5px; }
+        .aq-cabinet-part { position: relative; overflow: hidden; border-radius: var(--aq-radius); }
+        @container (max-width: ${STACK_BELOW_PX}px) {
+          .aq-cabinet-openings { grid-template-columns: minmax(0, 1fr); row-gap: var(--aq-post); }
+          .aq-cabinet-post { display: none; }
+          .aq-cabinet-part { border-radius: var(--aq-radius-stacked); }
+        }
         .aq-cabinet-foot { background: ${CABINET.feet}; }
         [data-coreui-theme='dark'] .aq-cabinet-foot { background: ${CABINET.feetOnDark}; }
       `}</style>
