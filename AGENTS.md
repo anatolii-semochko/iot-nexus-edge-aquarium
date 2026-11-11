@@ -6838,8 +6838,9 @@ After the user's `images/AQUARIUM V5.png` (replaces the V4 layout above):
   plugin can't import react-router). The demo element table still shows
   under it then.
 - **Light panel on top** (`LightPanel.jsx`, was the Main Light tab): the
-  light process's own Control tab with `controls="none"` (no template /
-  fast-test row; Processes shows it with `controls="fastTest"`) - the same component as the process page. Shown /
+  light process's own Control tab in its compact form, `AquariumLightStrip`
+  (`controls="strip"`, 2026-11-09 - see "Narrow screens" below); Processes shows
+  the tab with `controls="fastTest"`, the Service popup with `controls="all"`. Shown /
   hidden by the Light icon (`aquarium.dashboard.lightPanel`); the icon is
   disabled when no light is attached.
 - **Cabinet** (`AquariumCabinet.jsx`) under the tank (V5, reworked by
@@ -7996,3 +7997,20 @@ message: `{ code, level, ...wem("{{channel}}: {{ml}} ml dosed", { channel, ml })
 and its uk / de / es lines in the locales. Still plain English: the maintenance
 items' texts (built whole in `maintenance.ts`) and the water change's summary.
 
+## Narrow screens: the cabinet, the photo gallery, the light's row (2026-11-11)
+
+- **Cabinet** (`AquariumCabinet.jsx`): narrower than `STACK_BELOW_PX` (800, the dashboard's own width,
+  a container query) the openings stand one under another, each the cabinet's width - a phone, a tablet
+  upright; the control panel (`.aq-control-panel`) is then in the flow, at most 26rem high.
+- **Photo gallery** (`PhotoGallery.jsx`) below md: a smaller thumbnail, the date in digits with the
+  time under it (core `smartDateTimeParts(iso, { numeric: true })`), no Author column (the expanded
+  row names the author) - the actions stay in view.
+- **The light's row** (`AquariumLightControlPanel.jsx` `stripRow`): the Dashboard strip's row (the
+  mode, the clock, the live power) also heads the Control tab's frame (Service -> Main Light,
+  Processes) over the full chart. There its font is as large as the row fits (`STRIP_FONT_PX` 14..24,
+  `STRIP_NARROW_EM`), and at least `STRIP_WIDE_EM` fonts wide it shows the day's target (Wh/D, blinking
+  when over budget) and peak (Max) right after the mode; the Dashboard - never. The earlier large head
+  is kept as `ControlBlockLarge` (unused, the user may ask for it again). The row's text is lowered by
+  0.05 em (`padding-top: 0.1em`) - capitals and digits have no descenders and sat above the middle.
+- The demo photo (`aquarium-demo/ui/assets/aquarium-image.jpg`) lost its last 8 px columns - a dark
+  strip at the right edge showed as a line inside the cabinet's frame.

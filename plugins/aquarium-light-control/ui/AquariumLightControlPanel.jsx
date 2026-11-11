@@ -103,6 +103,76 @@ const ModeText = ({ mode }) => (
   </span>
 )
 
+// The Control tab frame's earlier head (2026-09-27 - 2026-11-11): the mode, Wh/D, Max and the clock on
+// the left, the live power large on the right. Not used now - the strip's row heads the frame (the user,
+// 2026-11-11: too tall over the chart, but liked - kept to be used again on request). Its styles - the
+// Control tab's own .aq-control-* classes.
+// eslint-disable-next-line no-unused-vars
+const ControlBlockLarge = ({ mode, whDay, overBudget, liveMax, hasPlantChannels, nowMinute, metrics }) => (
+    <div className="aq-control-block" data-coreui-theme="dark">
+      <div className="aq-control-left">
+        <ModeText mode={mode} />
+        <div className="aq-control-item" title={tr('Target Wh a day - set in the aquarium\'s Service -> Settings')}>
+          <span className={overBudget ? 'aq-overbudget-blink d-inline-block aq-control-muted' : 'aq-control-muted'}>{whDay} Wh/D</span>
+        </div>
+        <div
+          className="aq-control-item"
+          title={tr('Max Power - peak power (W) today (Plant/Common), after Total/Day scaling and hardware clamping')}
+        >
+          <span className="aq-control-muted">
+            {tr('Max')}{' '}
+            {liveMax
+              ? `${hasPlantChannels ? `${liveMax.plant.toFixed(1)}/` : ''}${liveMax.common.toFixed(1)}W`
+              : '-'}
+          </span>
+        </div>
+        <div className="aq-control-item aq-control-muted" title={tr('Server Time')}>
+          {nowMinute !== null ? (
+            <span>
+              {minuteToHHMM(nowMinute).slice(0, 2)}
+              <span className="aq-colon-blink">:</span>
+              {minuteToHHMM(nowMinute).slice(3)}
+            </span>
+          ) : (
+            '-'
+          )}
+        </div>
+      </div>
+      <div className="aq-control-right">
+        {hasPlantChannels && (
+          <div
+            className="aq-control-power"
+            style={{ color: PLANT_COLOR }}
+            title={powerTitle(tr('Plant Power'), metrics.plantPowerW, liveMax?.plant)}
+          >
+            <PlantLevelIcon
+              level={powerLevel(metrics.plantPowerW, liveMax?.plant)}
+              height="0.95em"
+            />
+            <span>
+              <span className="aq-control-power-value">{metrics.plantPowerW !== undefined ? metrics.plantPowerW.toFixed(1) : '-'}</span>
+              <span className="aq-control-power-unit">W</span>
+            </span>
+          </div>
+        )}
+        <div
+          className="aq-control-power"
+          style={{ color: COMMON_COLOR }}
+          title={powerTitle(tr('Light Power'), metrics.totalPowerW, liveMax?.common)}
+        >
+          <LightBulbLevelIcon
+            level={powerLevel(metrics.totalPowerW, liveMax?.common)}
+            height="0.95em"
+          />
+          <span>
+            <span className="aq-control-power-value">{metrics.totalPowerW !== undefined ? metrics.totalPowerW.toFixed(1) : '-'}</span>
+            <span className="aq-control-power-unit">W</span>
+          </span>
+        </div>
+      </div>
+    </div>
+)
+
 // "Plant Power, 43%" - share of today's peak (the row's Max), the same
 // 100% the level icons use.
 const powerTitle = (name, value, max) =>
@@ -168,6 +238,12 @@ const mixCellColor = (channelWatts, mainChannels) => {
 // the Dashboard strip's proportions
 const STRIP_FONT_SHARE = 0.029 // of the strip's width - the aquarium panel's lamp label
 const STRIP_BAND_SHARE = 0.27 // of what the row leaves; the curve takes the rest
+// The same row heads the Control tab's frame (the user, 2026-11-11 - the large header was too tall): its
+// font as large as the narrow row fits (STRIP_NARROW_EM fonts wide), within STRIP_FONT_PX; at least
+// STRIP_WIDE_EM fonts wide - the day's target and peak after the mode as well (on the Dashboard - never)
+const STRIP_FONT_PX = [14, 24]
+const STRIP_NARROW_EM = 21
+const STRIP_WIDE_EM = 36
 
 const minuteToHHMM = (minute) => {
   const h = Math.floor(minute / 60) % 24
@@ -504,6 +580,89 @@ const ControlTab = ({ process, controls = 'all', height }) => {
   // aquarium panel's height (`height`, px), the same proportion on a phone and a desktop - one row of
   // the mode, the clock and the live power, all one size, then the light band and the day curve. No
   // Wh/D and Max here; the process's own Control tab keeps the whole frame.
+  // The strip's row (the Dashboard's, and the Control tab's frame's head): the mode, the clock and the
+  // live power, all one size; `wide` - the day's target (Wh/D) and peak (Max) right after the mode, in
+  // the muted colour. The mode's cell keeps the widest label's width (nothing moves when it changes),
+  // except when wide - the target follows the mode closely there.
+  const stripRow = (font, rowH, wide) => {
+    const clock = nowMinute !== null ? minuteToHHMM(nowMinute) : '-'
+    const watts = (v) => (
+      <span>
+        {v !== undefined ? v.toFixed(1) : '-'}
+        <span className="aq-strip-unit">W</span>
+      </span>
+    )
+    return (
+      <div className="aq-strip-row" style={{ height: rowH, fontSize: font }} data-coreui-theme="dark">
+        <span className="aq-strip-left">
+          <span
+            className="fw-bold"
+            style={{ display: 'inline-grid', justifyItems: 'start', color: `var(--cui-${modeColor(mode)})` }}
+          >
+            {wide ? mode.toUpperCase() : modeLabels(mode)}
+          </span>
+          {wide && (
+            <>
+              <span
+                className={overBudget ? 'aq-overbudget-blink' : undefined}
+                title={tr("Target Wh a day - set in the aquarium's Service -> Settings")}
+              >
+                {whDay} Wh/D
+              </span>
+              <span
+                title={tr('Max Power - peak power (W) today (Plant/Common), after Total/Day scaling and hardware clamping')}
+              >
+                {tr('Max')}{' '}
+                {liveMax ? `${hasPlantChannels ? `${liveMax.plant.toFixed(1)}/` : ''}${liveMax.common.toFixed(1)}W` : '-'}
+              </span>
+            </>
+          )}
+        </span>
+        <span title={tr('Server Time')}>
+          {clock.slice(0, 2)}
+          <span className="aq-strip-colon">:</span>
+          {clock.slice(3)}
+        </span>
+        {hasPlantChannels && (
+          <span className="aq-strip-item" style={{ color: PLANT_COLOR }} title={powerTitle(tr('Plant Power'), metrics.plantPowerW, liveMax?.plant)}>
+            <PlantLevelIcon level={powerLevel(metrics.plantPowerW, liveMax?.plant)} height="1em" />
+            {watts(metrics.plantPowerW)}
+          </span>
+        )}
+        <span className="aq-strip-item" style={{ color: COMMON_COLOR }} title={powerTitle(tr('Light Power'), metrics.totalPowerW, liveMax?.common)}>
+          {/* the bulb is drawn in the lower 80 % of its box: larger and lifted, so it matches the plant
+              icon and sits on the text's middle */}
+          <span style={{ transform: 'translateY(-0.12em)' }}>
+            <LightBulbLevelIcon level={powerLevel(metrics.totalPowerW, liveMax?.common)} height="1.2em" />
+          </span>
+          {watts(metrics.totalPowerW)}
+        </span>
+      </div>
+    )
+  }
+  // the row's own styles; its padding-top lowers the text by 0.05 em - capitals and digits have no
+  // descenders, so centred by their line box they sat higher than the middle (the user, 2026-11-11:
+  // 14 px above, 16-17 below at 2x)
+  const stripCss = `
+    .aq-strip-row { display: flex; align-items: center; gap: 1.1em; padding: 0.1em 0.8em 0;
+      background: linear-gradient(180deg, #2d323d 0%, #16181d 100%); color: var(--cui-secondary-color);
+      font-variant-numeric: tabular-nums; white-space: nowrap; line-height: 1; }
+    .aq-strip-left { display: flex; align-items: center; gap: 1.1em; margin-right: auto; }
+    .aq-strip-item { display: flex; align-items: center; gap: 0.3em; }
+    .aq-strip-unit { font-size: 0.6em; margin-left: 0.08em; opacity: 0.85; }
+    @keyframes aq-strip-colon { 0%, 100% { opacity: 1; } 50% { opacity: 0; } }
+    .aq-strip-colon { animation: aq-strip-colon 1s step-end infinite; }
+    @keyframes aq-overbudget-blink {
+      0%, 100% { box-shadow: 0 0 0 2px var(--cui-danger, #e55353); border-radius: 0.25rem; }
+      50% { box-shadow: 0 0 0 2px transparent; border-radius: 0.25rem; }
+    }
+    .aq-overbudget-blink { animation: aq-overbudget-blink 1s ease-in-out infinite; }
+  `
+
+  // The aquarium Dashboard's compact strip (`controls="strip"`, the user 2026-11-09): a third of the
+  // aquarium panel's height (`height`, px), the same proportion on a phone and a desktop - the row
+  // (never wide here), then the light band and the day curve. The process's own Control tab - the same
+  // row over its full chart.
   if (controls === 'strip') {
     const h = Math.max(72, Math.round(height ?? 120))
     // the row's font follows the strip's width - the size of the lamp's label in the aquarium panel
@@ -513,53 +672,16 @@ const ControlTab = ({ process, controls = 'all', height }) => {
     // the band as before the row was lowered (2026-11-09: font x 2 -> x 1.5) - only the curve grew
     const bandH = Math.round((h - Math.round(font * 2) - 4) * STRIP_BAND_SHARE)
     const curveH = h - rowH - bandH - 4
-    const clock = nowMinute !== null ? minuteToHHMM(nowMinute) : '-'
-    const watts = (v) => (
-      <span>
-        {v !== undefined ? v.toFixed(1) : '-'}
-        <span className="aq-strip-unit">W</span>
-      </span>
-    )
     return (
       <div className="aq-strip" ref={stripRef} style={{ height: h }}>
         <style>{`
           .aq-strip { border: 2px solid #000; border-radius: 4px; overflow: hidden; background: #000; }
-          .aq-strip-row { display: flex; align-items: center; gap: 1.1em; padding: 0 0.8em;
-            background: linear-gradient(180deg, #2d323d 0%, #16181d 100%); color: var(--cui-secondary-color);
-            font-variant-numeric: tabular-nums; white-space: nowrap; line-height: 1; }
-          .aq-strip-row > :first-child { margin-right: auto; }
-          .aq-strip-item { display: flex; align-items: center; gap: 0.3em; }
-          .aq-strip-unit { font-size: 0.6em; margin-left: 0.08em; opacity: 0.85; }
-          @keyframes aq-strip-colon { 0%, 100% { opacity: 1; } 50% { opacity: 0; } }
-          .aq-strip-colon { animation: aq-strip-colon 1s step-end infinite; }
+          ${stripCss}
           /* the chart's pan container: no bottom margin (Bootstrap's mb-1), no scroll bar, no svg gaps */
           .aq-strip > .mb-1 { margin-bottom: 0 !important; overflow: hidden !important; }
           .aq-strip svg { display: block; }
         `}</style>
-        <div className="aq-strip-row" style={{ height: rowH, fontSize: font }} data-coreui-theme="dark">
-          <span className="fw-bold" style={{ color: `var(--cui-${modeColor(mode)})` }}>
-            {modeLabels(mode)}
-          </span>
-          <span title={tr('Server Time')}>
-            {clock.slice(0, 2)}
-            <span className="aq-strip-colon">:</span>
-            {clock.slice(3)}
-          </span>
-          {hasPlantChannels && (
-            <span className="aq-strip-item" style={{ color: PLANT_COLOR }} title={powerTitle(tr('Plant Power'), metrics.plantPowerW, liveMax?.plant)}>
-              <PlantLevelIcon level={powerLevel(metrics.plantPowerW, liveMax?.plant)} height="1em" />
-              {watts(metrics.plantPowerW)}
-            </span>
-          )}
-          <span className="aq-strip-item" style={{ color: COMMON_COLOR }} title={powerTitle(tr('Light Power'), metrics.totalPowerW, liveMax?.common)}>
-            {/* the bulb is drawn in the lower 80 % of its box: larger and lifted, so it matches the plant
-                icon and sits on the text's middle */}
-            <span style={{ transform: 'translateY(-0.12em)' }}>
-              <LightBulbLevelIcon level={powerLevel(metrics.totalPowerW, liveMax?.common)} height="1.2em" />
-            </span>
-            {watts(metrics.totalPowerW)}
-          </span>
-        </div>
+        {stripRow(font, rowH, false)}
         {chartCells && (
           <AquariumProfileChart
             totalUnits={1440}
@@ -751,68 +873,16 @@ const ControlTab = ({ process, controls = 'all', height }) => {
           on the dark background in either page theme. Only the live power
           numbers are bold - everything else here is secondary. */}
       <div className={controls === 'none' ? 'aq-control-frame' : 'aq-control-frame mt-3'}>
-        <div className="aq-control-block" data-coreui-theme="dark">
-          <div className="aq-control-left">
-            <ModeText mode={mode} />
-            <div className="aq-control-item" title={tr('Target Wh a day - set in the aquarium\'s Service -> Settings')}>
-              <span className={overBudget ? 'aq-overbudget-blink d-inline-block aq-control-muted' : 'aq-control-muted'}>{whDay} Wh/D</span>
-            </div>
-            <div
-              className="aq-control-item"
-              title={tr('Max Power - peak power (W) today (Plant/Common), after Total/Day scaling and hardware clamping')}
-            >
-              <span className="aq-control-muted">
-                {tr('Max')}{' '}
-                {liveMax
-                  ? `${hasPlantChannels ? `${liveMax.plant.toFixed(1)}/` : ''}${liveMax.common.toFixed(1)}W`
-                  : '-'}
-              </span>
-            </div>
-            <div className="aq-control-item aq-control-muted" title={tr('Server Time')}>
-              {nowMinute !== null ? (
-                <span>
-                  {minuteToHHMM(nowMinute).slice(0, 2)}
-                  <span className="aq-colon-blink">:</span>
-                  {minuteToHHMM(nowMinute).slice(3)}
-                </span>
-              ) : (
-                '-'
-              )}
-            </div>
-          </div>
-          <div className="aq-control-right">
-            {hasPlantChannels && (
-              <div
-                className="aq-control-power"
-                style={{ color: PLANT_COLOR }}
-                title={powerTitle(tr('Plant Power'), metrics.plantPowerW, liveMax?.plant)}
-              >
-                <PlantLevelIcon
-                  level={powerLevel(metrics.plantPowerW, liveMax?.plant)}
-                  height="0.95em"
-                />
-                <span>
-                  <span className="aq-control-power-value">{metrics.plantPowerW !== undefined ? metrics.plantPowerW.toFixed(1) : '-'}</span>
-                  <span className="aq-control-power-unit">W</span>
-                </span>
-              </div>
-            )}
-            <div
-              className="aq-control-power"
-              style={{ color: COMMON_COLOR }}
-              title={powerTitle(tr('Light Power'), metrics.totalPowerW, liveMax?.common)}
-            >
-              <LightBulbLevelIcon
-                level={powerLevel(metrics.totalPowerW, liveMax?.common)}
-                height="0.95em"
-              />
-              <span>
-                <span className="aq-control-power-value">{metrics.totalPowerW !== undefined ? metrics.totalPowerW.toFixed(1) : '-'}</span>
-                <span className="aq-control-power-unit">W</span>
-              </span>
-            </div>
-          </div>
+        <div ref={stripRef}>
+          <style>{stripCss}</style>
+          {(() => {
+            const font = Math.min(STRIP_FONT_PX[1], Math.max(STRIP_FONT_PX[0], stripWidth / STRIP_NARROW_EM))
+            return stripRow(font, Math.round(font * 1.5), stripWidth >= font * STRIP_WIDE_EM)
+          })()}
         </div>
+        {/* the earlier, larger head (kept - the user may ask for it again, 2026-11-11):
+            <ControlBlockLarge mode={mode} whDay={whDay} overBudget={overBudget} liveMax={liveMax}
+              hasPlantChannels={hasPlantChannels} nowMinute={nowMinute} metrics={metrics} /> */}
 
         {chartCells && (
           <AquariumProfileChart
