@@ -682,5 +682,234 @@
     "clip": ".modal-content",
     "clipLast": true,
     "note": "the editor only - the curve is not saved (Cancel)"
+  },
+  {
+    "name": "aq-history-parameters",
+    "path": "/dashboard/1",
+    "width": 1440,
+    "height": 1200,
+    "waitMs": 2500,
+    "steps": [
+      {
+        "js": "document.querySelector('button[title^=\"History\"]').click()"
+      },
+      {
+        "click": "Parameters"
+      },
+      {
+        "wait": 1500
+      }
+    ],
+    "clip": ".modal-content",
+    "clipLast": true
+  },
+  {
+    "name": "aq-history-tests",
+    "path": "/dashboard/1",
+    "width": 1440,
+    "height": 1100,
+    "waitMs": 2500,
+    "steps": [
+      {
+        "js": "document.querySelector('button[title^=\"History\"]').click()"
+      },
+      {
+        "click": "Manual Tests"
+      },
+      {
+        "wait": 1500
+      }
+    ],
+    "clip": ".modal-content",
+    "clipLast": true
+  },
+  {
+    "name": "aq-history-calibration",
+    "path": "/dashboard/1",
+    "width": 1440,
+    "height": 1100,
+    "waitMs": 2500,
+    "steps": [
+      {
+        "js": "document.querySelector('button[title^=\"History\"]').click()"
+      },
+      {
+        "click": "Calibration"
+      },
+      {
+        "wait": 1500
+      }
+    ],
+    "clip": ".modal-content",
+    "clipLast": true
+  },
+  {
+    "name": "aq-history-logs",
+    "path": "/dashboard/1",
+    "width": 1440,
+    "height": 1100,
+    "waitMs": 2500,
+    "steps": [
+      {
+        "js": "document.querySelector('button[title^=\"History\"]').click()"
+      },
+      {
+        "click": "Logs"
+      },
+      {
+        "wait": 1500
+      }
+    ],
+    "clip": ".modal-content",
+    "clipLast": true
+  },
+  {
+    "name": "aq-history-statistic",
+    "path": "/dashboard/1",
+    "width": 1440,
+    "height": 1300,
+    "waitMs": 2500,
+    "steps": [
+      {
+        "js": "document.querySelector('button[title^=\"History\"]').click()"
+      },
+      {
+        "click": "Statistic"
+      },
+      {
+        "wait": 1500
+      }
+    ],
+    "clip": ".modal-content",
+    "clipLast": true
+  },
+  {
+    "name": "aq-history-changes",
+    "path": "/dashboard/1",
+    "width": 1440,
+    "height": 1100,
+    "waitMs": 2500,
+    "steps": [
+      {
+        "js": "document.querySelector('button[title^=\"History\"]').click()"
+      },
+      {
+        "click": "Changes"
+      },
+      {
+        "wait": 1500
+      }
+    ],
+    "clip": ".modal-content",
+    "clipLast": true
+  },
+  {
+    "name": "aq-maintenance-popup",
+    "path": "/dashboard/1",
+    "width": 1440,
+    "height": 1000,
+    "waitMs": 2500,
+    "steps": [
+      {
+        "js": "[...document.querySelectorAll('button[title$=\" - open\"]')][0].click()"
+      },
+      {
+        "wait": 1500
+      }
+    ],
+    "clip": ".modal-content",
+    "clipLast": true
+  },
+  {
+    "name": "aq-system-parents",
+    "path": "/dashboard/1",
+    "width": 1440,
+    "height": 640,
+    "waitMs": 2500,
+    "steps": [
+      {
+        "js": "document.querySelector('button[title^=\"Service\"]').click()"
+      },
+      {
+        "click": "System"
+      },
+      {
+        "click": "Parents"
+      },
+      {
+        "wait": 1000
+      }
+    ],
+    "clip": ".modal-content",
+    "clipLast": true
+  },
+  {
+    "name": "aq-settings-logs",
+    "path": "/dashboard/1",
+    "width": 1440,
+    "height": 1400,
+    "waitMs": 2500,
+    "steps": [
+      {
+        "js": "document.querySelector('button[title^=\"Service\"]').click()"
+      },
+      {
+        "click": "Settings"
+      },
+      {
+        "click": "Logs"
+      },
+      {
+        "wait": 1000
+      }
+    ],
+    "clip": ".modal-content",
+    "clipLast": true
+  },
+  {
+    "name": "aq-service-backup",
+    "path": "/dashboard/1",
+    "width": 1440,
+    "height": 480,
+    "waitMs": 2500,
+    "steps": [
+      {
+        "js": "document.querySelector('button[title^=\"Service\"]').click()"
+      },
+      {
+        "click": "Backup"
+      },
+      {
+        "wait": 1000
+      }
+    ],
+    "clip": ".modal-content",
+    "clipLast": true
+  },
+  {
+    "name": "aq-photos",
+    "path": "/dashboard/1",
+    "width": 1440,
+    "height": 480,
+    "waitMs": 2500,
+    "steps": [
+      {
+        "js": "document.querySelector('button[aria-label=\"Aquarium photos\"]').click()"
+      },
+      {
+        "wait": 1500
+      }
+    ],
+    "clip": ".modal-content",
+    "clipLast": true
+  },
+  {
+    "name": "aq-maintenance-list",
+    "path": "/dashboard/1",
+    "width": 1440,
+    "height": 1000,
+    "waitMs": 3500,
+    "clip": ".aq-control-panel",
+    "scale": 2.5
   }
 ]
