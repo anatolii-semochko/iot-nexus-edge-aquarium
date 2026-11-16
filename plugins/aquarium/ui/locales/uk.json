@@ -276,5 +276,8 @@
   "{{name}} cartridge replaced": "Картридж {{name}} замінено",
   "Water change {{slot}}: {{delivered}} L - stopped, {{reason}}": "Підміна води {{slot}}: {{delivered}} L - зупинено, {{reason}}",
   "Water change {{slot}}: {{delivered}} L": "Підміна води {{slot}}: {{delivered}} L",
-  "Clogging jumped {{from}} -> {{to}} % within minutes - the water's path changed (the optional filter switched)? Not clogging": "Засміченість стрибнула {{from}} -> {{to}} % за хвилини - змінився шлях води (перемкнули додатковий фільтр)? Це не засмічення"
+  "Clogging jumped {{from}} -> {{to}} % within minutes - the water's path changed (the optional filter switched)? Not clogging": "Засміченість стрибнула {{from}} -> {{to}} % за хвилини - змінився шлях води (перемкнули додатковий фільтр)? Це не засмічення",
+  "Recording the point...": "Записую точку...",
+  "{{name}}: its level calibration has steps the sensor didn't follow - calibrate the bottle levels again": "{{name}}: у калібруванні рівня є кроки, за якими датчик не встиг, - відкалібруйте рівні пляшок ще раз",
+  "{{name}}: the level didn't rise after a portion - the step skipped": "{{name}}: рівень не піднявся після порції - крок пропущено"
 }

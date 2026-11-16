@@ -60,7 +60,18 @@ interface DosingState {
   // per channel since the last refill: measured ml at refill, ml dispensed since
   sinceRefill: ({ startMl: number; dispensedMl: number; warned: boolean; errorDate: string | null } | null)[];
   daily: { date: string; ml: number[] }[];
-  levelCal: { channels: number[]; portionMl: number; points: { raw: number; ml: number }[][] } | null;
+  // pending - steps asked for but not recorded yet (a point waits for the level to rise and settle),
+  // lastRaw - the previous tick's reading, since - when the oldest pending step was asked, finish - asked
+  levelCal: {
+    channels: number[];
+    portionMl: number;
+    points: { raw: number; ml: number }[][];
+    pending?: number[];
+    lastRaw?: (number | null)[];
+    since?: (number | null)[];
+    finish?: boolean;
+    asked?: number; // the steps taken so far (a caller waits for its step: asked grown, nothing pending)
+  } | null;
   pumpCal: {
     channels: number[];
     phase: "pulse" | "pause";
@@ -137,6 +148,19 @@ export function registerAquariumNutrientDosing(register: any, ctx: any): void {
       }
       entry = { state, savedAt: now };
       entries.set(process.id, entry);
+      // A level table whose readings don't rise with the volume is no calibration (2026-11-13: points
+      // recorded before the sensor followed the portion) - dropped, so the channel asks to be calibrated
+      for (let c = 0; c < CHANNELS; c++) {
+        if (!levelTableValid(state.levelTables[c])) {
+          if (!state.levelTables[c]) continue;
+          state.levelTables[c] = null;
+          state.sinceRefill[c] = null;
+          state.checks[c] = null;
+          await apiClient.syncMessages(process.id, "message", [
+            { code: `level_table_invalid_${c + 1}_${now}`, level: 1, subject: "nutrition", ...wem("{{name}}: its level calibration has steps the sensor didn't follow - calibrate the bottle levels again", { name: cfg0(process).channels[c]?.name ?? `Channel ${c + 1}` }) },
+          ], "never");
+        }
+      }
       // Safe state after a restart (2026-10-14): a dose that was running
       // ended with its timed window (the node closes it by itself) - it is
       // counted as given, the rest of the day's queue is dropped (a later
@@ -251,7 +275,8 @@ export function registerAquariumNutrientDosing(register: any, ctx: any): void {
     if (st.pumpCal) {
       await runPumpCalibration(st, cfg, eq, raws, now, startWindow, stopWindow, messages);
     } else if (st.levelCal) {
-      // nothing timed - steps come from the UI
+      // the steps come from the UI (or a service visit); each is recorded when the sensor follows it
+      stepLevelCalibration(st, raws, now, channelName, messages);
     } else {
       // --- the daily dose
       const period = await lightPeriod(topology);
@@ -377,7 +402,7 @@ export function registerAquariumNutrientDosing(register: any, ctx: any): void {
       running: st.running ? { channel: st.running.channel, ml: st.running.ml } : null,
       queue: st.queue,
       lastDoseDate: st.lastDoseDate,
-      levelCal: st.levelCal ? { channels: st.levelCal.channels, portionMl: st.levelCal.portionMl, points: st.levelCal.points.map((p) => p.length) } : null,
+      levelCal: st.levelCal ? { channels: st.levelCal.channels, portionMl: st.levelCal.portionMl, points: st.levelCal.points.map((p) => p.length), pending: st.levelCal.pending ?? null, asked: st.levelCal.asked ?? 0 } : null,
       pumpCal: st.pumpCal
         ? { channels: st.pumpCal.channels, done: st.pumpCal.done, pulseCount: st.pumpCal.pulseCount, pumpSeconds: st.pumpCal.pumpSeconds.map(Math.round) }
         : null,
@@ -411,25 +436,26 @@ export function registerAquariumNutrientDosing(register: any, ctx: any): void {
     switch (request.action) {
       case "levelCalStart": {
         const portionMl = Number(request.portionMl) || cfg.levelCalibration.portionMl;
-        st.levelCal = { channels, portionMl, points: channels.map((c) => (raws[c] !== null ? [{ raw: raws[c] as number, ml: 0 }] : [])) };
+        // point 0 (the empty bottles) is a pending step too - recorded once two readings agree
+        st.levelCal = { channels, portionMl, points: channels.map(() => []), pending: channels.map(() => 1), lastRaw: channels.map(() => null), since: channels.map(() => now) };
         break;
       }
       case "levelCalStep":
+        // recorded when the level has risen and settled (stepLevelCalibration, each tick)
         if (st.levelCal) {
           const cal = st.levelCal;
-          cal.channels.forEach((c, k) => {
-            if (raws[c] !== null) cal.points[k].push({ raw: raws[c] as number, ml: cal.points[k].length * cal.portionMl });
+          cal.pending ??= cal.channels.map(() => 0);
+          cal.since ??= cal.channels.map(() => null);
+          cal.channels.forEach((_c, k) => {
+            cal.pending![k] += 1;
+            cal.since![k] ??= now;
           });
+          cal.asked = (cal.asked ?? 0) + 1;
         }
         break;
       case "levelCalFinish":
-        if (st.levelCal) {
-          st.levelCal.channels.forEach((c, k) => {
-            if (st.levelCal!.points[k].length >= 2) st.levelTables[c] = st.levelCal!.points[k];
-          });
-          messages.push({ code: `level_cal_${now}`, level: 1, ...wem("Bottle level calibration saved: channels {{v}}", { v: st.levelCal.channels.map((c) => c + 1).join(", ") }) });
-          st.levelCal = null;
-        }
+        // saved once every asked step is recorded
+        if (st.levelCal) st.levelCal.finish = true;
         break;
       case "levelCalCancel":
         st.levelCal = null;
@@ -512,6 +538,53 @@ export function registerAquariumNutrientDosing(register: any, ctx: any): void {
         cal.pumpSeconds[k] += cal.pulseSeconds ?? cfg.pumpCalibration.pulseSeconds;
       }
     }
+  }
+}
+
+// A level table is valid when each next point reads higher than the one before (a reading that didn't
+// rise was taken before the sensor followed the portion poured).
+function levelTableValid(table: { raw: number; ml: number }[] | null | undefined): boolean {
+  if (!table || table.length < 2) return false;
+  const t = [...table].sort((a, b) => a.ml - b.ml);
+  return t.every((p, i) => i === 0 || p.raw > t[i - 1].raw);
+}
+
+// A level calibration's pending steps: a point is recorded once its channel's reading has risen above
+// the last point by more than the sensor's noise and has settled (two readings in a row agree, or the step
+// is LEVEL_STEP_SETTLE_MS old); a step whose level
+// hasn't risen in LEVEL_STEP_TIMEOUT_MS is skipped, with a message (no portion poured, a full bottle -
+// a flat point would break the table). A finish asked is done once nothing is pending.
+const LEVEL_STEP_TIMEOUT_MS = 120_000;
+const LEVEL_STEP_SETTLE_MS = 10_000;
+function stepLevelCalibration(st: DosingState, raws: (number | null)[], now: number, channelName: (i: number) => string, messages: Msg[]) {
+  const cal = st.levelCal!;
+  cal.pending ??= cal.channels.map(() => 0);
+  cal.lastRaw ??= cal.channels.map(() => null);
+  cal.since ??= cal.channels.map(() => null);
+  cal.channels.forEach((c, k) => {
+    const raw = raws[c];
+    const prev = cal.lastRaw![k];
+    cal.lastRaw![k] = raw;
+    if (cal.pending![k] <= 0 || raw === null) return;
+    const last = cal.points[k][cal.points[k].length - 1];
+    const risen = !last || raw > last.raw + STILL_RAW;
+    // two readings in a row agree - or the step was asked LEVEL_STEP_SETTLE_MS ago (the portion is poured
+    // before the step; on a busy server the ticks are far apart)
+    const settled = (prev !== null && Math.abs(raw - prev) <= STILL_RAW) || now - (cal.since![k] ?? now) >= LEVEL_STEP_SETTLE_MS;
+    const late = now - (cal.since![k] ?? now) >= LEVEL_STEP_TIMEOUT_MS;
+    if ((risen && settled) || late) {
+      if (risen) cal.points[k].push({ raw, ml: cal.points[k].length * cal.portionMl });
+      else messages.push({ code: `level_step_flat_${c + 1}_${now}`, level: 1, ...wem("{{name}}: the level didn't rise after a portion - the step skipped", { name: channelName(c) }) });
+      cal.pending![k] -= 1;
+      cal.since![k] = cal.pending![k] > 0 ? now : null;
+    }
+  });
+  if (cal.finish && cal.pending.every((n) => n <= 0)) {
+    cal.channels.forEach((c, k) => {
+      if (cal.points[k].length >= 2) st.levelTables[c] = cal.points[k];
+    });
+    messages.push({ code: `level_cal_${now}`, level: 1, ...wem("Bottle level calibration saved: channels {{v}}", { v: cal.channels.map((c) => c + 1).join(", ") }) });
+    st.levelCal = null;
   }
 }
 

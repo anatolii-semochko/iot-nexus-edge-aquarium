@@ -385,6 +385,7 @@ export default async function (
       name: string;
       description: string;
       input: Record<string, unknown>;
+      processKind?: string;
       run(input: Record<string, unknown>, ctx: { instance: { processId: number | null } }): Promise<unknown>;
     }) => void;
   },
@@ -1375,6 +1376,7 @@ export default async function (
   // its peak, its energy, the Day Profile's periods with their spectrum
   // templates - not the raw per-minute table.
   registerAiTool?.({
+    processKind: "aquarium-light-control",
     name: "light.plan",
     description:
       "Today's plan of an aquarium light (an aquarium-light-control process): the active profile, Total/Day (Wh), the peak (time, W), the power hour by hour (total / plant W) and the day's periods with their spectrum templates; flags - over budget, conflicting template.",

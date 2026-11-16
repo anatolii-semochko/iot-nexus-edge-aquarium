@@ -110,6 +110,11 @@ export const useDosingCalibration = (process) => {
     }
   }
   const levelCal = m.levelCal
+  // a step asked for and not recorded yet (dosing.ts stepLevelCalibration) - or not even taken yet: the
+  // process reads commands on its tick, `asked` grows when it has
+  const [waitAsked, setWaitAsked] = useState(null)
+  const recording =
+    (levelCal?.pending ?? []).some((n) => n > 0) || (waitAsked !== null && (levelCal?.asked ?? 0) < waitAsked)
   const pumpCal = m.pumpCal
   const calibrating = Boolean(levelCal || pumpCal)
   const simNote = sim ? t('(simulated: done in the model)') : ''
@@ -171,16 +176,19 @@ export const BottleLevelCalibration = ({ cal, title = true }) => {
             <CButton
               size="sm"
               color="primary"
-              disabled={Boolean(busy)}
+              // the next portion only after the last point is recorded (the process waits for the level
+              // to rise and settle - two portions under one point would bend the table)
+              disabled={Boolean(busy) || recording}
               onClick={step('level-step', async () => {
                 if (sim) {
                   await sendAction(sim.processId, 'addToBottle', { channels: levelCal.channels, ml: levelCal.portionMl, water: true })
                   await sleep(SENSOR_SETTLE_MS)
                 }
+                setWaitAsked((levelCal.asked ?? 0) + 1)
                 await sendAction(process.id, 'levelCalStep')
               })}
             >
-              {busy === 'level-step' ? t('Waiting for the sensors...') : t('Poured {{portionMl}} ml - next', { portionMl: levelCal.portionMl })}
+              {busy === 'level-step' ? t('Waiting for the sensors...') : recording ? t('Recording the point...') : t('Poured {{portionMl}} ml - next', { portionMl: levelCal.portionMl })}
             </CButton>
             <CButton
               size="sm"

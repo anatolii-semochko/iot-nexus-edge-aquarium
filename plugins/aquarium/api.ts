@@ -52,6 +52,7 @@ interface PluginContext {
     name: string;
     description: string;
     input: Record<string, unknown>;
+    processKind?: string;
     run(input: Record<string, unknown>, ctx: { instance: { processId: number | null } }): Promise<unknown>;
   }) => void;
   registerAiAction?: (action: AiAction) => void;
@@ -304,6 +305,7 @@ export default async function (app: FastifyInstance, { pool, requireAuth, logCom
   };
 
   registerAiTool?.({
+    processKind: "aquarium-control",
     name: "aquarium.records",
     description:
       "An aquarium's manual water tests (drop tests: KH, GH, pH, NO3, NO2, NH4, PO4, Fe) - the latest of each parameter with its age, and the recent ones - and its probe calibrations (pH, EC, NO3, NH4, DO) - the latest per probe with its age. What is due next is in process.metrics' maintenance.",

@@ -6481,7 +6481,11 @@ one per WQ node, seed 027.
   - one "Probe calibration due: ..." for installed probes
     (`calibration.intervalDays`);
   - "Calibrate: pH reads X, test Y" when a test < 6 h old differs from
-    the probe by more than `manualTests.tolerance`;
+    the probe by more than `manualTests.tolerance` - the probe's reading at
+    the test's time (2026-11-13: the mean of its series `<probe>.main`
+    over +-10 min around it, once per test; no history then - no
+    comparison), not its reading now: in a CO2 morning the pH moves by more
+    than the tolerance within hours;
   - `services` in its metrics.
 - The simulation takes people's records in (`applyRecords`, model.ts):
   - a test is the truth at that moment (KH, NO3, NH4 directly; pH via
@@ -6531,7 +6535,16 @@ one per dosing node, attached by `parent_id`, seed 028. Settings are in
   noise would dominate small volumes. Never during calibrations.
 - **Batch calibrations** (answer 20), via `actionRequest`:
   - levels: `levelCalStart {channels, portionMl}` (empty bottles = point
-    0) -> `levelCalStep` per poured portion -> `levelCalFinish`;
+    0) -> `levelCalStep` per poured portion -> `levelCalFinish`. Every point
+    (point 0 too) is pending until its channel's reading has risen above the
+    last point by more than 15 raw and settled - two readings agree, or the
+    step is 10 s old (the level sensor updates once per analog interval)
+    (`stepLevelCalibration`, each tick); not risen in 2 min - the step is
+    skipped with a message; the finish waits for the pending steps. Metrics `levelCal.pending` - the UI
+    holds "next" while a point is recorded. A table whose readings don't
+    rise with the volume is dropped at load (`levelTableValid`, a message:
+    calibrate again) - 2026-11-13: points taken before the sensor followed
+    the portion bent every table, the daily check then saw +52 %;
   - pumps: `pumpCalStart {channels}` (full bottles) -> pulses of
     `pulseSeconds` (30) with `pauseSeconds` (10) until the level shows
     empty (two pulses with no raw change > 15, or ~0 ml). Rate =

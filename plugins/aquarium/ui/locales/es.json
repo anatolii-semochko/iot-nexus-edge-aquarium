@@ -276,5 +276,8 @@
   "{{name}} cartridge replaced": "Cartucho {{name}} sustituido",
   "Water change {{slot}}: {{delivered}} L - stopped, {{reason}}": "Cambio de agua {{slot}}: {{delivered}} L - detenido, {{reason}}",
   "Water change {{slot}}: {{delivered}} L": "Cambio de agua {{slot}}: {{delivered}} L",
-  "Clogging jumped {{from}} -> {{to}} % within minutes - the water's path changed (the optional filter switched)? Not clogging": "La obstrucción saltó de {{from}} a {{to}} % en minutos - ¿cambió el recorrido del agua (se conmutó el filtro opcional)? No es obstrucción"
+  "Clogging jumped {{from}} -> {{to}} % within minutes - the water's path changed (the optional filter switched)? Not clogging": "La obstrucción saltó de {{from}} a {{to}} % en minutos - ¿cambió el recorrido del agua (se conmutó el filtro opcional)? No es obstrucción",
+  "Recording the point...": "Registrando el punto...",
+  "{{name}}: its level calibration has steps the sensor didn't follow - calibrate the bottle levels again": "{{name}}: la calibración de nivel tiene pasos que el sensor no siguió; vuelva a calibrar los niveles de las botellas",
+  "{{name}}: the level didn't rise after a portion - the step skipped": "{{name}}: el nivel no subió tras una porción; se omitió el paso"
 }

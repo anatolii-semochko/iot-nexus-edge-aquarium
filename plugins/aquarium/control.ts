@@ -78,6 +78,8 @@ export const PROBE_ROLES: Record<string, string> = {
 export const PROBE_LABELS: Record<string, string> = { ph: "pH", ec: "EC", no3: "NO3", nh4: "NH4", do: "DO" };
 // manual test parameter -> the probe it checks
 const TEST_PROBE: Record<string, string> = { pH: "ph", NO3: "no3", NH4: "nh4" };
+// the window around a test its probe's reading is averaged over (either side)
+const PROBE_AT_TEST_MS = 10 * 60_000;
 
 interface Curve {
   points: number[]; // L/h at 0..100 %
@@ -748,6 +750,27 @@ export function registerAquariumControl(register: any, ctx: any): void {
   // (change events), SERVICES_TTL_MS the safety net.
   const servicesCache = new Map<number, { at: number; tests: any[]; calibrations: any[] }>();
   whenChanged(RECORD_TABLES, () => servicesCache.clear());
+  // a probe's reading at a test's time - the mean of its series over PROBE_AT_TEST_MS around it; once per
+  // test (a test is compared with the water it was taken from, not with the probe hours later - the pH
+  // moves by more than its tolerance in a CO2 morning, 2026-11-13); null - no history then, no comparison
+  const probeAtTest = new Map<string, number | null>();
+  async function probeReadingAt(processId: number, probe: string, testId: unknown, testedAt: string): Promise<number | null> {
+    const k = `${processId}:${probe}:${String(testId)}`;
+    if (probeAtTest.has(k)) return probeAtTest.get(k) ?? null;
+    const t = Date.parse(testedAt);
+    let v: number | null = null;
+    try {
+      const key = `process:${processId}:${probe}.main`;
+      const res = await apiClient.request(`/series/data?keys=${encodeURIComponent(key)}&from=${t - PROBE_AT_TEST_MS}&to=${t + PROBE_AT_TEST_MS}&points=20`);
+      const pts: { v: number }[] = res?.series?.[key] ?? [];
+      if (pts.length > 0) v = pts.reduce((a, p) => a + p.v, 0) / pts.length;
+    } catch {
+      v = null;
+    }
+    if (probeAtTest.size > 500) probeAtTest.clear();
+    probeAtTest.set(k, v);
+    return v;
+  }
 
   async function aquariumServices(processId: number, topology: Topology, cfg: any, now: number, warnings: Msg[]) {
     let cached = servicesCache.get(processId);
@@ -776,13 +799,14 @@ export function registerAquariumControl(register: any, ctx: any): void {
       .map(([probe]) => PROBE_LABELS[probe]);
     if (calibrationDue.length > 0) warnings.push({ code: "calibration_due", level: 1, ...wem("Probe calibration due: {{calibrationDue}}", { calibrationDue: calibrationDue.join(", ") }) });
 
-    // a fresh test (< 6 h) against the probe's current reading
+    // a fresh test (< 6 h) against the probe's reading at the test's time
     const mismatches: string[] = [];
     for (const [param, probe] of Object.entries(TEST_PROBE)) {
       const test = cached.tests.find((t) => t.parameter === param);
       const device = deviceByRole(topology, PROBE_ROLES[probe]);
       if (!test || !device || days(test.tested_at) > 0.25) continue;
-      const reading = Number((await readValues(apiClient, [device.id])).get(device.id));
+      const reading = await probeReadingAt(processId, probe, test.id ?? test.tested_at, test.tested_at);
+      if (reading === null) continue;
       const tolerance = cfg.manualTests.tolerance[param] ?? Infinity;
       if (Number.isFinite(reading) && Math.abs(reading - test.value) > tolerance) {
         // the probe's raw reading carries float noise - rounded for the message
