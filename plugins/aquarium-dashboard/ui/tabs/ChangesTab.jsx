@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react'
 import { CAlert, CButton, CSpinner, CTable, CTableBody, CTableDataCell, CTableHead, CTableHeaderCell, CTableRow } from '@coreui/react'
 import { api } from 'src/api/client'
-import { formatSmartDateTime } from 'src/utils/format'
+import { NARROW_ONLY, SmartDateTime, WIDE_ONLY, WIDE_ONLY_INLINE, cx } from 'src/components/table/narrow'
 import AuthorAvatar from '../../../aquarium/ui/AuthorAvatar'
 import { packageT } from 'src/i18n'
 // the package's words (its own locales/, then the core's)
@@ -54,22 +54,28 @@ const ChangesTab = ({ live }) => {
           <CTableRow>
             <CTableHeaderCell>{t('When')}</CTableHeaderCell>
             <CTableHeaderCell>{t('Who')}</CTableHeaderCell>
-            <CTableHeaderCell>{t('Process')}</CTableHeaderCell>
+            <CTableHeaderCell className={WIDE_ONLY}>{t('Process')}</CTableHeaderCell>
             <CTableHeaderCell>{t('What')}</CTableHeaderCell>
           </CTableRow>
         </CTableHead>
         <CTableBody>
           {data.items.map((row) => (
             <CTableRow key={row.id} title={JSON.stringify(row.value)}>
-              <CTableDataCell className="small text-nowrap">{formatSmartDateTime(row.created_at)}</CTableDataCell>
+              <CTableDataCell className="small text-nowrap">
+                <SmartDateTime iso={row.created_at} />
+              </CTableDataCell>
               <CTableDataCell>
                 <span className="d-inline-flex align-items-center gap-2 small">
                   <AuthorAvatar user={row.actor_user ? { roles: [], ...row.actor_user } : null} emptyTitle={row.source} />
-                  {row.actor_user?.display_name ?? row.actor_user?.username ?? row.source}
+                  {/* a phone: the avatar alone (its title names the person) */}
+                  <span className={WIDE_ONLY_INLINE}>{row.actor_user?.display_name ?? row.actor_user?.username ?? row.source}</span>
                 </span>
               </CTableDataCell>
-              <CTableDataCell className="small">{row.process_name}</CTableDataCell>
-              <CTableDataCell className="small text-break">{whatOf(row.value, row.action)}</CTableDataCell>
+              <CTableDataCell className={cx(WIDE_ONLY, 'small')}>{row.process_name}</CTableDataCell>
+              <CTableDataCell className="small text-break">
+                {whatOf(row.value, row.action)}
+                <div className={cx(NARROW_ONLY, 'text-body-secondary')}>{row.process_name}</div>
+              </CTableDataCell>
             </CTableRow>
           ))}
         </CTableBody>

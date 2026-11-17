@@ -19,6 +19,7 @@ import { request } from 'src/api/client'
 import ExpandToggleButton from 'src/components/table/ExpandToggleButton'
 import IconButton from 'src/components/IconButton'
 import { useExpandableRows } from 'src/hooks/useExpandableRows'
+import { NarrowFields, WIDE_ONLY, cx } from 'src/components/table/narrow'
 import { useProcessLiveState } from 'src/api/useLiveProcess'
 import ConfirmDeleteButton from './ConfirmDeleteButton'
 import DefaultToggle from './DefaultToggle'
@@ -999,7 +1000,7 @@ const AquariumLightControlProgramsTab = ({ process }) => {
               {t('Templates can\'t deliver requested power at:')} {clippingPeriodLabels}
             </div>
           )}
-          <div className="d-flex align-items-center gap-3 ms-auto flex-shrink-0">
+          <div className="d-flex align-items-center justify-content-end gap-3 ms-auto flex-md-shrink-0">
             {hasPlantChannels && metrics && (
               <span className="text-body-secondary small">
                 {t('Plant:')} <span style={{ fontWeight: 600 }}>{metrics.plantWh.toFixed(0)} Wh</span>
@@ -1043,10 +1044,10 @@ const AquariumLightControlProgramsTab = ({ process }) => {
           <CTableRow>
             <CTableHeaderCell>{t('Name')}</CTableHeaderCell>
             <CTableHeaderCell>{t('Preview')}</CTableHeaderCell>
-            <CTableHeaderCell>{t('Smooth')}</CTableHeaderCell>
-            <CTableHeaderCell>{t('Max')}</CTableHeaderCell>
-            <CTableHeaderCell>{t('Total')}</CTableHeaderCell>
-            <CTableHeaderCell>{t('Max Total')}</CTableHeaderCell>
+            <CTableHeaderCell className={WIDE_ONLY}>{t('Smooth')}</CTableHeaderCell>
+            <CTableHeaderCell className={WIDE_ONLY}>{t('Max')}</CTableHeaderCell>
+            <CTableHeaderCell className={WIDE_ONLY}>{t('Total')}</CTableHeaderCell>
+            <CTableHeaderCell className={WIDE_ONLY}>{t('Max Total')}</CTableHeaderCell>
             <CTableHeaderCell className="text-end">
               <CButton size="sm" variant="outline" color="secondary" disabled={creating} onClick={startNew}>
                 {t('Create')}
@@ -1074,12 +1075,45 @@ const AquariumLightControlProgramsTab = ({ process }) => {
             const rowCurve = curves.find((c) => c.id === p.power_curve_id)
             const rowMetrics = computeProgramMetrics(p.periods, rowCurve, mainChannels, profilesById, p.calc_method)
             const rowMax = rowCurve ? Math.max(...rowCurve.points.map((pt) => pt.powerWatts), 0) : 0
+            const colSmooth = (
+              <CBadge color={p.calc_method === 'smooth' ? 'info' : 'secondary'}>
+                {p.calc_method === 'smooth' ? t('Smooth') : t('Raw')}
+              </CBadge>
+            )
+            const colMax = formatSplit(
+              rowMax,
+              p.plant_max_watts,
+              hasPlantChannels,
+              'W',
+              1,
+              t('Peak power (W) this profile\'s own curve declares at any point of the day, across ALL channels - its own ceiling, not scaled by Total/Day.'),
+              t('Peak power (W) this profile\'s own curve declares at any point of the day, from PLANT channels only - its own ceiling, not scaled by Total/Day.'),
+            )
+            const colTotal = formatSplit(
+              rowMetrics.totalWh,
+              rowMetrics.plantWh,
+              hasPlantChannels,
+              'Wh',
+              0,
+              t('Energy (Wh) this profile would deliver over a full day at its own native power, across ALL channels, before any Total/Day scaling.'),
+              t('Energy (Wh) this profile would deliver over a full day at its own native power, from PLANT channels only, before any Total/Day scaling.'),
+            )
+            const colMaxTotal = formatSplit(
+              p.max_total_wh,
+              p.plant_max_total_wh,
+              hasPlantChannels,
+              'Wh',
+              0,
+              t('The largest Total/Day (Wh) this profile could reach via uniform scaling, across ALL channels, before a channel\'s own power cap would distort the spectrum.'),
+              t('The largest Total/Day (Wh) this profile could reach via uniform scaling, from PLANT channels only, before a channel\'s own power cap would distort the spectrum.'),
+            )
             return (
             <React.Fragment key={p.id}>
               <CTableRow color={p.has_conflict ? 'warning' : undefined}>
                 <CTableDataCell title={p.description || undefined} className={noBorderWhenExpanded}>
                   {p.name}
-                  {p.is_active && <span className="text-body-secondary small ms-2">{t('(active)')}</span>}
+                  {/* on a phone under the name - the name column stays narrow */}
+                  {p.is_active && <span className="text-body-secondary small d-block d-md-inline ms-md-2">{t('(active)')}</span>}
                 </CTableDataCell>
                 <CTableDataCell className={noBorderWhenExpanded}>
                   <AquariumProgramPreview
@@ -1091,46 +1125,12 @@ const AquariumLightControlProgramsTab = ({ process }) => {
                     smooth={p.calc_method === 'smooth'}
                   />
                 </CTableDataCell>
-                <CTableDataCell className={noBorderWhenExpanded}>
-                  <CBadge color={p.calc_method === 'smooth' ? 'info' : 'secondary'}>
-                    {p.calc_method === 'smooth' ? t('Smooth') : t('Raw')}
-                  </CBadge>
-                </CTableDataCell>
-                <CTableDataCell className={noBorderWhenExpanded}>
-                  {formatSplit(
-                    rowMax,
-                    p.plant_max_watts,
-                    hasPlantChannels,
-                    'W',
-                    1,
-                    t('Peak power (W) this profile\'s own curve declares at any point of the day, across ALL channels - its own ceiling, not scaled by Total/Day.'),
-                    t('Peak power (W) this profile\'s own curve declares at any point of the day, from PLANT channels only - its own ceiling, not scaled by Total/Day.'),
-                  )}
-                </CTableDataCell>
-                <CTableDataCell className={noBorderWhenExpanded}>
-                  {formatSplit(
-                    rowMetrics.totalWh,
-                    rowMetrics.plantWh,
-                    hasPlantChannels,
-                    'Wh',
-                    0,
-                    t('Energy (Wh) this profile would deliver over a full day at its own native power, across ALL channels, before any Total/Day scaling.'),
-                    t('Energy (Wh) this profile would deliver over a full day at its own native power, from PLANT channels only, before any Total/Day scaling.'),
-                  )}
-                </CTableDataCell>
-                <CTableDataCell className={noBorderWhenExpanded}>
-                  {formatSplit(
-                    p.max_total_wh,
-                    p.plant_max_total_wh,
-                    hasPlantChannels,
-                    'Wh',
-                    0,
-                    t('The largest Total/Day (Wh) this profile could reach via uniform scaling, across ALL channels, before a channel\'s own power cap would distort the spectrum.'),
-                    t('The largest Total/Day (Wh) this profile could reach via uniform scaling, from PLANT channels only, before a channel\'s own power cap would distort the spectrum.'),
-                  )}
-                </CTableDataCell>
+                <CTableDataCell className={cx(WIDE_ONLY, noBorderWhenExpanded)}>{colSmooth}</CTableDataCell>
+                <CTableDataCell className={cx(WIDE_ONLY, noBorderWhenExpanded)}>{colMax}</CTableDataCell>
+                <CTableDataCell className={cx(WIDE_ONLY, noBorderWhenExpanded)}>{colTotal}</CTableDataCell>
+                <CTableDataCell className={cx(WIDE_ONLY, noBorderWhenExpanded)}>{colMaxTotal}</CTableDataCell>
                 <CTableDataCell className={`text-end ${noBorderWhenExpanded ?? ''}`}>
-                  <div className="d-flex justify-content-end gap-1">
+                  <div className="d-flex justify-content-end gap-1 ne-row-actions">
                     <DefaultToggle active={p.is_active} disabled={busyId === p.id} onClick={() => setActive(p.id)} label={t('Active')} />
                     <ConfirmDeleteButton
                       itemLabel={p.name}
@@ -1151,6 +1151,14 @@ const AquariumLightControlProgramsTab = ({ process }) => {
               {isExpanded(p.id) && (
                 <CTableRow>
                   <CTableDataCell colSpan={7} className="p-0">
+                    <NarrowFields
+                      fields={[
+                        { label: t('Smooth'), value: colSmooth },
+                        { label: t('Max'), value: colMax },
+                        { label: t('Total'), value: colTotal },
+                        { label: t('Max Total'), value: colMaxTotal },
+                      ]}
+                    />
                     <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)' }}>{renderEditor(p.id)}</div>
                   </CTableDataCell>
                 </CTableRow>

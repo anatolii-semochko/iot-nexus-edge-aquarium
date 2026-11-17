@@ -133,7 +133,8 @@ const MessagesPane = ({ elements, onValueChange, live, edits, services }) => {
     const set = (type) => (level) => edits.commit({ owner: 'control', path: ['signaling', 'levels', k.id, type] }, level)
     return {
       key: k.id,
-      name: k.name,
+      // messages.ts keeps the names in English
+      name: t(k.name),
       warning: k.types.includes('warning') ? { value: lv.warning, onChange: set('warning') } : null,
       error: k.types.includes('error') ? { value: lv.error, onChange: set('error') } : null,
     }

@@ -69,6 +69,7 @@ const AquariumLightProfilePreview = ({ channelWatts, mainChannels }) => {
 
   return (
     <div
+      className="ne-table-preview"
       style={{
         width: 200,
         height: 30,

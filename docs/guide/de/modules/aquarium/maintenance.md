@@ -62,19 +62,19 @@ CO2](../water/)):
 eine Spalte pro **Dienst**; in der Zelle, was die Bedingung mit dem Dienst
 macht:
 
-- **Low water level** - der untere Niveauschalter ist trocken: Die Pumpe
+- **Niedriger Wasserstand** - der untere Niveauschalter ist trocken: Die Pumpe
   könnte trocken laufen, der Heizer aus dem Wasser ragen - Filterung,
   Heizung, Wasserwechsel, CO2, Pflanzenernährung und UV **stoppen**;
-- **Overflow** - der obere Niveauschalter ist nass: kein Frischwasser mehr;
-- **No circulation flow** - unter der Schwelle (l/h): ein Durchlaufheizer
+- **Überlauf** - der obere Niveauschalter ist nass: kein Frischwasser mehr;
+- **Kein Umlaufdurchfluss** - unter der Schwelle (l/h): ein Durchlaufheizer
   oder CO2-Reaktor ohne Wasser - Heizung und CO2 stoppen;
-- **O2 critically low** (unter %) - Schutz der Fische: Die Belüftung wird
+- **O2 kritisch niedrig** (unter %) - Schutz der Fische: Die Belüftung wird
   **zwangsweise eingeschaltet**, gleich welcher Modus oder Zeitplan;
-- **O2 low for CO2**, **pH too low** - CO2 stoppt;
-- **Overheating** - das Wasser ist um mehr als die eingestellten Grad
+- **O2 zu niedrig für CO2**, **pH zu niedrig** - CO2 stoppt;
+- **Überhitzung** - das Wasser ist um mehr als die eingestellten Grad
   wärmer als der Ausschaltpunkt des Heizers (ein klebendes Relais, ein
   heißer Raum): ein **Fehler**;
-- **Water temperature sensor failed** - kein Messwert: Der Heizer bleibt
+- **Wassertemperatursensor ausgefallen** - kein Messwert: Der Heizer bleibt
   aus.
 
 Die Schwellen stehen in der Zeile; ein Schalter in einer Zelle schaltet die

@@ -49,6 +49,8 @@ const AquariumPowerCurvePreview = ({ curve, maxPower }) => {
 
   return (
     <svg
+      className="ne-table-preview"
+      preserveAspectRatio="none"
       width={width}
       height={height}
       viewBox={`0 0 ${width} ${height}`}

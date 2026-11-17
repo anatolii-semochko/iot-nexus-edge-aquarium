@@ -778,6 +778,14 @@ const ControlTab = ({ process, controls = 'all', height }) => {
         .aq-control-power-unit { font-size: 0.45em; font-weight: 400; margin-left: 0.08em; opacity: 0.85; }
         @keyframes aq-colon-blink { 0%, 100% { opacity: 1; } 50% { opacity: 0; } }
         .aq-colon-blink { animation: aq-colon-blink 1s step-end infinite; }
+        /* a phone: the label over the group, the group as wide as the screen - the template select
+           takes what the type select and the buttons leave */
+        @media (max-width: 767.98px) {
+          .aq-active-template { flex-wrap: wrap; width: 100%; }
+          .aq-active-template > .input-group { flex: 1 1 100%; min-width: 0; }
+          .aq-active-template > .input-group > .form-select { flex: 1 1 0 !important; min-width: 0; }
+          .aq-active-template > .input-group > .form-select:first-of-type { flex: 0 0 7rem !important; }
+        }
       `}</style>
       {/* One row (AGENTS_TO_DO.md 2026-09-27): what AUTO plays + this tab's
           own Test/Stop. Mode, Total/Day, Max, the clock and live power
@@ -790,7 +798,7 @@ const ControlTab = ({ process, controls = 'all', height }) => {
       {controls !== 'none' && (
       <div className="d-flex flex-wrap align-items-center column-gap-4 row-gap-2">
         {controls === 'all' && (
-        <div className="d-flex align-items-center gap-2">
+        <div className="d-flex align-items-center gap-2 aq-active-template">
           <span className="text-body-secondary small text-nowrap">{tr('Active Template:')}</span>
           <CInputGroup size="sm" className="flex-nowrap">
             {/* Off/Auto switch - Off silences AUTO only; Manual and Test

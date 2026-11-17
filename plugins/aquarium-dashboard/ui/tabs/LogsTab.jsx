@@ -3,12 +3,12 @@ import { CAlert, CButton, CCol, CFormSelect, CNav, CNavItem, CNavLink, CRow, CSp
 import CIcon from '@coreui/icons-react'
 import { cilBell, cilReload, cilX } from '@coreui/icons'
 import { api } from 'src/api/client'
-import { formatSmartDateTime } from 'src/utils/format'
 import IconButton from 'src/components/IconButton'
 import ReadByAvatar from 'src/components/ReadByAvatar'
 import ResetFiltersButton from 'src/components/ResetFiltersButton'
 import TablePagination from 'src/components/table/TablePagination'
 import TableSearchInput from 'src/components/table/TableSearchInput'
+import { NARROW_ONLY, SmartDateTime, WIDE_ONLY, WIDE_ONLY_INLINE, cx } from 'src/components/table/narrow'
 import { WEM_TYPE_META } from 'src/components/header/wemTypeMeta'
 import { messageText, packageT } from 'src/i18n'
 // the package's words (its own locales/, then the core's)
@@ -153,17 +153,25 @@ const LogsTab = ({ processes: scoped }) => {
           <CTableHead>
             <CTableRow>
               <CTableHeaderCell>{t('Time')}</CTableHeaderCell>
-              <CTableHeaderCell>{t('Process')}</CTableHeaderCell>
+              <CTableHeaderCell className={WIDE_ONLY}>{t('Process')}</CTableHeaderCell>
               <CTableHeaderCell>{t('Message')}</CTableHeaderCell>
-              <CTableHeaderCell className="text-end">{t('Read')}</CTableHeaderCell>
+              <CTableHeaderCell className="text-end">
+                <span className={WIDE_ONLY_INLINE}>{t('Read')}</span>
+              </CTableHeaderCell>
             </CTableRow>
           </CTableHead>
           <CTableBody>
             {items.map((item) => (
               <CTableRow key={item.id}>
-                <CTableDataCell className="text-body-secondary small text-nowrap">{formatSmartDateTime(item.created_at)}</CTableDataCell>
-                <CTableDataCell className="text-nowrap">{item.process_name}</CTableDataCell>
-                <CTableDataCell className={`text-${WEM_TYPE_META[item.type]?.color ?? 'body'}`}>{messageText(item)}</CTableDataCell>
+                <CTableDataCell className="text-body-secondary small text-nowrap">
+                  <SmartDateTime iso={item.created_at} />
+                </CTableDataCell>
+                <CTableDataCell className={cx(WIDE_ONLY, 'text-nowrap')}>{item.process_name}</CTableDataCell>
+                <CTableDataCell className={`text-break text-${WEM_TYPE_META[item.type]?.color ?? 'body'}`}>
+                  {messageText(item)}
+                  {/* a phone: the process under the message - no column of its own */}
+                  <div className={cx(NARROW_ONLY, 'small text-body-secondary')}>{item.process_name}</div>
+                </CTableDataCell>
                 <CTableDataCell className="text-end">
                   {item.hidden ? (
                     item.hidden_by_user && <ReadByAvatar user={item.hidden_by_user} at={item.hidden_at} />

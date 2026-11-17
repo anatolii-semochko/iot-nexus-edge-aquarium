@@ -19,6 +19,7 @@ import { request } from 'src/api/client'
 import IconButton from 'src/components/IconButton'
 import ExpandToggleButton from 'src/components/table/ExpandToggleButton'
 import { useExpandableRows } from 'src/hooks/useExpandableRows'
+import { NarrowFields, WIDE_ONLY, cx } from 'src/components/table/narrow'
 import ConfirmDeleteButton from './ConfirmDeleteButton'
 import AquariumProfileChart from './AquariumProfileChart'
 import AquariumHierarchyPreview from './AquariumHierarchyPreview'
@@ -595,10 +596,10 @@ const AquariumLightControlYearProfilesTab = ({ process }) => {
           <CTableRow>
             <CTableHeaderCell>{tr('Name')}</CTableHeaderCell>
             <CTableHeaderCell>{tr('Preview')}</CTableHeaderCell>
-            <CTableHeaderCell>{tr('Smooth')}</CTableHeaderCell>
-            <CTableHeaderCell>{tr('Max')}</CTableHeaderCell>
-            <CTableHeaderCell>{tr('Total')}</CTableHeaderCell>
-            <CTableHeaderCell>{tr('Max Total')}</CTableHeaderCell>
+            <CTableHeaderCell className={WIDE_ONLY}>{tr('Smooth')}</CTableHeaderCell>
+            <CTableHeaderCell className={WIDE_ONLY}>{tr('Max')}</CTableHeaderCell>
+            <CTableHeaderCell className={WIDE_ONLY}>{tr('Total')}</CTableHeaderCell>
+            <CTableHeaderCell className={WIDE_ONLY}>{tr('Max Total')}</CTableHeaderCell>
             <CTableHeaderCell className="text-end">
               <CButton size="sm" variant="outline" color="secondary" disabled={creating} onClick={startNew}>
                 {tr('Create')}
@@ -626,6 +627,38 @@ const AquariumLightControlYearProfilesTab = ({ process }) => {
             const summary = y.periods
               .map((p) => `${mmdd(p.startMonth, p.startDay)}: ${templateName(p.type, p.templateId) ?? 'unassigned'}`)
               .join(', ')
+            const smooth = (
+              <CBadge color={y.calc_method === 'smooth' ? 'info' : 'secondary'}>
+                {y.calc_method === 'smooth' ? tr('Smooth') : tr('Raw')}
+              </CBadge>
+            )
+            const maxW = formatSplit(
+              y.max_watts,
+              y.plant_max_watts,
+              hasPlantChannels,
+              'W',
+              1,
+              tr('Peak power (W) any single day in this year could draw, across ALL channels - the highest across all its days.'),
+              tr('Peak power (W) any single day in this year could draw, from PLANT channels only - the highest across all its days.'),
+            )
+            const total = formatSplit(
+              y.total_wh,
+              y.plant_wh,
+              hasPlantChannels,
+              'Wh',
+              0,
+              tr('Energy (Wh) the tightest day in this year would deliver at its own native power, across ALL channels - a minimum across its days, not an average, since Total/Day is one persistent dial.'),
+              tr('Energy (Wh) the tightest day in this year would deliver at its own native power, from PLANT channels only - a minimum across its days, not an average.'),
+            )
+            const maxTotal = formatSplit(
+              y.max_total_wh,
+              y.plant_max_total_wh,
+              hasPlantChannels,
+              'Wh',
+              0,
+              tr('The largest Total/Day (Wh) safe for EVERY day in this year, across ALL channels - the tightest (minimum) ceiling across all of them.'),
+              tr('The largest Total/Day (Wh) safe for EVERY day in this year, from PLANT channels only - the tightest (minimum) ceiling across all of them.'),
+            )
             return (
               <React.Fragment key={y.id}>
                 <CTableRow color={y.has_conflict ? 'warning' : undefined}>
@@ -633,46 +666,12 @@ const AquariumLightControlYearProfilesTab = ({ process }) => {
                   <CTableDataCell className={noBorderWhenExpanded} title={summary}>
                     <AquariumHierarchyPreview totalUnits={366} periodStarts={periodStartUnits(y.periods)} />
                   </CTableDataCell>
-                  <CTableDataCell className={noBorderWhenExpanded}>
-                    <CBadge color={y.calc_method === 'smooth' ? 'info' : 'secondary'}>
-                      {y.calc_method === 'smooth' ? tr('Smooth') : tr('Raw')}
-                    </CBadge>
-                  </CTableDataCell>
-                  <CTableDataCell className={noBorderWhenExpanded}>
-                    {formatSplit(
-                      y.max_watts,
-                      y.plant_max_watts,
-                      hasPlantChannels,
-                      'W',
-                      1,
-                      tr('Peak power (W) any single day in this year could draw, across ALL channels - the highest across all its days.'),
-                      tr('Peak power (W) any single day in this year could draw, from PLANT channels only - the highest across all its days.'),
-                    )}
-                  </CTableDataCell>
-                  <CTableDataCell className={noBorderWhenExpanded}>
-                    {formatSplit(
-                      y.total_wh,
-                      y.plant_wh,
-                      hasPlantChannels,
-                      'Wh',
-                      0,
-                      tr('Energy (Wh) the tightest day in this year would deliver at its own native power, across ALL channels - a minimum across its days, not an average, since Total/Day is one persistent dial.'),
-                      tr('Energy (Wh) the tightest day in this year would deliver at its own native power, from PLANT channels only - a minimum across its days, not an average.'),
-                    )}
-                  </CTableDataCell>
-                  <CTableDataCell className={noBorderWhenExpanded}>
-                    {formatSplit(
-                      y.max_total_wh,
-                      y.plant_max_total_wh,
-                      hasPlantChannels,
-                      'Wh',
-                      0,
-                      tr('The largest Total/Day (Wh) safe for EVERY day in this year, across ALL channels - the tightest (minimum) ceiling across all of them.'),
-                      tr('The largest Total/Day (Wh) safe for EVERY day in this year, from PLANT channels only - the tightest (minimum) ceiling across all of them.'),
-                    )}
-                  </CTableDataCell>
+                  <CTableDataCell className={cx(WIDE_ONLY, noBorderWhenExpanded)}>{smooth}</CTableDataCell>
+                  <CTableDataCell className={cx(WIDE_ONLY, noBorderWhenExpanded)}>{maxW}</CTableDataCell>
+                  <CTableDataCell className={cx(WIDE_ONLY, noBorderWhenExpanded)}>{total}</CTableDataCell>
+                  <CTableDataCell className={cx(WIDE_ONLY, noBorderWhenExpanded)}>{maxTotal}</CTableDataCell>
                   <CTableDataCell className={`text-end ${noBorderWhenExpanded ?? ''}`}>
-                    <div className="d-flex justify-content-end gap-1">
+                    <div className="d-flex justify-content-end gap-1 ne-row-actions">
                       <ConfirmDeleteButton
                         itemLabel={y.name}
                         disabled={busyId === y.id || Boolean(deleteBlockReason(y))}
@@ -686,6 +685,14 @@ const AquariumLightControlYearProfilesTab = ({ process }) => {
                 {isExpanded(y.id) && (
                   <CTableRow>
                     <CTableDataCell colSpan={columnCount} className="p-0">
+                      <NarrowFields
+                        fields={[
+                          { label: tr('Smooth'), value: smooth },
+                          { label: tr('Max'), value: maxW },
+                          { label: tr('Total'), value: total },
+                          { label: tr('Max Total'), value: maxTotal },
+                        ]}
+                      />
                       {renderEditor(y.id)}
                     </CTableDataCell>
                   </CTableRow>

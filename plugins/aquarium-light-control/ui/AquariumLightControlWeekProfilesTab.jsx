@@ -19,6 +19,7 @@ import { request } from 'src/api/client'
 import IconButton from 'src/components/IconButton'
 import ExpandToggleButton from 'src/components/table/ExpandToggleButton'
 import { useExpandableRows } from 'src/hooks/useExpandableRows'
+import { NarrowFields, WIDE_ONLY, cx } from 'src/components/table/narrow'
 import ConfirmDeleteButton from './ConfirmDeleteButton'
 import AquariumProfileChart from './AquariumProfileChart'
 import AquariumHierarchyPreview from './AquariumHierarchyPreview'
@@ -425,10 +426,10 @@ const AquariumLightControlWeekProfilesTab = ({ process }) => {
           <CTableRow>
             <CTableHeaderCell>{t('Name')}</CTableHeaderCell>
             <CTableHeaderCell>{t('Preview')}</CTableHeaderCell>
-            <CTableHeaderCell>{t('Smooth')}</CTableHeaderCell>
-            <CTableHeaderCell>{t('Max')}</CTableHeaderCell>
-            <CTableHeaderCell>{t('Total')}</CTableHeaderCell>
-            <CTableHeaderCell>{t('Max Total')}</CTableHeaderCell>
+            <CTableHeaderCell className={WIDE_ONLY}>{t('Smooth')}</CTableHeaderCell>
+            <CTableHeaderCell className={WIDE_ONLY}>{t('Max')}</CTableHeaderCell>
+            <CTableHeaderCell className={WIDE_ONLY}>{t('Total')}</CTableHeaderCell>
+            <CTableHeaderCell className={WIDE_ONLY}>{t('Max Total')}</CTableHeaderCell>
             <CTableHeaderCell className="text-end">
               <CButton size="sm" variant="outline" color="secondary" disabled={creating} onClick={startNew}>
                 {t('Create')}
@@ -453,6 +454,38 @@ const AquariumLightControlWeekProfilesTab = ({ process }) => {
           )}
           {weekProfiles.map((w) => {
             const noBorderWhenExpanded = isExpanded(w.id) ? 'border-bottom-0' : undefined
+            const colSmooth = (
+              <CBadge color={w.calc_method === 'smooth' ? 'info' : 'secondary'}>
+                {w.calc_method === 'smooth' ? t('Smooth') : t('Raw')}
+              </CBadge>
+            )
+            const colMax = formatSplit(
+              w.max_watts,
+              w.plant_max_watts,
+              hasPlantChannels,
+              'W',
+              1,
+              t('Peak power (W) any single day in this week could draw, across ALL channels - the highest across all 7 days.'),
+              t('Peak power (W) any single day in this week could draw, from PLANT channels only - the highest across all 7 days.'),
+            )
+            const colTotal = formatSplit(
+              w.total_wh,
+              w.plant_wh,
+              hasPlantChannels,
+              'Wh',
+              0,
+              t('Energy (Wh) the tightest day in this week would deliver at its own native power, across ALL channels - a minimum across the 7 days, not an average, since Total/Day is one persistent dial.'),
+              t('Energy (Wh) the tightest day in this week would deliver at its own native power, from PLANT channels only - a minimum across the 7 days, not an average.'),
+            )
+            const colMaxTotal = formatSplit(
+              w.max_total_wh,
+              w.plant_max_total_wh,
+              hasPlantChannels,
+              'Wh',
+              0,
+              t('The largest Total/Day (Wh) safe for EVERY day in this week, across ALL channels - the tightest (minimum) ceiling across all 7.'),
+              t('The largest Total/Day (Wh) safe for EVERY day in this week, from PLANT channels only - the tightest (minimum) ceiling across all 7.'),
+            )
             return (
               <React.Fragment key={w.id}>
                 <CTableRow color={w.has_conflict ? 'warning' : undefined}>
@@ -460,46 +493,12 @@ const AquariumLightControlWeekProfilesTab = ({ process }) => {
                   <CTableDataCell className={noBorderWhenExpanded}>
                     <AquariumHierarchyPreview totalUnits={7} periodStarts={[1, 2, 3, 4, 5, 6]} />
                   </CTableDataCell>
-                  <CTableDataCell className={noBorderWhenExpanded}>
-                    <CBadge color={w.calc_method === 'smooth' ? 'info' : 'secondary'}>
-                      {w.calc_method === 'smooth' ? t('Smooth') : t('Raw')}
-                    </CBadge>
-                  </CTableDataCell>
-                  <CTableDataCell className={noBorderWhenExpanded}>
-                    {formatSplit(
-                      w.max_watts,
-                      w.plant_max_watts,
-                      hasPlantChannels,
-                      'W',
-                      1,
-                      t('Peak power (W) any single day in this week could draw, across ALL channels - the highest across all 7 days.'),
-                      t('Peak power (W) any single day in this week could draw, from PLANT channels only - the highest across all 7 days.'),
-                    )}
-                  </CTableDataCell>
-                  <CTableDataCell className={noBorderWhenExpanded}>
-                    {formatSplit(
-                      w.total_wh,
-                      w.plant_wh,
-                      hasPlantChannels,
-                      'Wh',
-                      0,
-                      t('Energy (Wh) the tightest day in this week would deliver at its own native power, across ALL channels - a minimum across the 7 days, not an average, since Total/Day is one persistent dial.'),
-                      t('Energy (Wh) the tightest day in this week would deliver at its own native power, from PLANT channels only - a minimum across the 7 days, not an average.'),
-                    )}
-                  </CTableDataCell>
-                  <CTableDataCell className={noBorderWhenExpanded}>
-                    {formatSplit(
-                      w.max_total_wh,
-                      w.plant_max_total_wh,
-                      hasPlantChannels,
-                      'Wh',
-                      0,
-                      t('The largest Total/Day (Wh) safe for EVERY day in this week, across ALL channels - the tightest (minimum) ceiling across all 7.'),
-                      t('The largest Total/Day (Wh) safe for EVERY day in this week, from PLANT channels only - the tightest (minimum) ceiling across all 7.'),
-                    )}
-                  </CTableDataCell>
+                  <CTableDataCell className={cx(WIDE_ONLY, noBorderWhenExpanded)}>{colSmooth}</CTableDataCell>
+                  <CTableDataCell className={cx(WIDE_ONLY, noBorderWhenExpanded)}>{colMax}</CTableDataCell>
+                  <CTableDataCell className={cx(WIDE_ONLY, noBorderWhenExpanded)}>{colTotal}</CTableDataCell>
+                  <CTableDataCell className={cx(WIDE_ONLY, noBorderWhenExpanded)}>{colMaxTotal}</CTableDataCell>
                   <CTableDataCell className={`text-end ${noBorderWhenExpanded ?? ''}`}>
-                    <div className="d-flex justify-content-end gap-1">
+                    <div className="d-flex justify-content-end gap-1 ne-row-actions">
                       <ConfirmDeleteButton
                         itemLabel={w.name}
                         disabled={busyId === w.id || Boolean(deleteBlockReason(w))}
@@ -513,6 +512,14 @@ const AquariumLightControlWeekProfilesTab = ({ process }) => {
                 {isExpanded(w.id) && (
                   <CTableRow>
                     <CTableDataCell colSpan={columnCount} className="p-0">
+                      <NarrowFields
+                        fields={[
+                          { label: t('Smooth'), value: colSmooth },
+                          { label: t('Max'), value: colMax },
+                          { label: t('Total'), value: colTotal },
+                          { label: t('Max Total'), value: colMaxTotal },
+                        ]}
+                      />
                       {renderEditor(w.id)}
                     </CTableDataCell>
                   </CTableRow>

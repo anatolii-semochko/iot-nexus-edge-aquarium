@@ -63,21 +63,21 @@ CO2](../water/)):
 columna por **servicio**; en la celda, lo que la condición hace con el
 servicio:
 
-- **Low water level** - el interruptor de nivel bajo está seco: la bomba
+- **Nivel de agua bajo** - el interruptor de nivel bajo está seco: la bomba
   podría girar en seco y el calentador quedar fuera del agua - la
   filtración, la calefacción, el cambio de agua, el CO2, la nutrición de las
   plantas y el UV se **detienen**;
-- **Overflow** - el interruptor de nivel alto está mojado: no entra más agua
+- **Desbordamiento** - el interruptor de nivel alto está mojado: no entra más agua
   nueva;
-- **No circulation flow** - por debajo del umbral (l/h): un calentador de
+- **Sin caudal de circulación** - por debajo del umbral (l/h): un calentador de
   paso o un reactor de CO2 sin agua - la calefacción y el CO2 se detienen;
-- **O2 critically low** (por debajo del %) - la seguridad de los peces: la
+- **O2 críticamente bajo** (por debajo del %) - la seguridad de los peces: la
   aireación se **fuerza a encendida**, sea cual sea su modo u horario;
-- **O2 low for CO2**, **pH too low** - el CO2 se detiene;
-- **Overheating** - el agua está más caliente que el punto de apagado del
+- **O2 bajo para el CO2**, **pH demasiado bajo** - el CO2 se detiene;
+- **Sobrecalentamiento** - el agua está más caliente que el punto de apagado del
   calentador en más grados de los fijados (un relé pegado, una habitación
   caliente): un **error**;
-- **Water temperature sensor failed** - sin lectura: el calentador sigue
+- **Sensor de temperatura del agua averiado** - sin lectura: el calentador sigue
   apagado.
 
 Los umbrales están en la fila; un interruptor en una celda apaga esa regla

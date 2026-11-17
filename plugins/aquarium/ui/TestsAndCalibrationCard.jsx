@@ -17,6 +17,8 @@ import {
 } from '@coreui/react'
 import { request } from 'src/api/client'
 import { formatSmartDateTime } from 'src/utils/format'
+import ExpandToggleButton from 'src/components/table/ExpandToggleButton'
+import { NARROW_ONLY, NarrowFieldsRow, SmartDateTime, WIDE_ONLY, cx } from 'src/components/table/narrow'
 import AuthorAvatar, { authorOf } from './AuthorAvatar'
 import ProbeCalibrationWizard, { PROCEDURES } from './ProbeCalibrationWizard'
 import { formatNumber } from './fields'
@@ -262,9 +264,11 @@ export const ProbeCalibration = ({ aquariumNodeId, services, onSaved }) => {
 
 // Every probe calibration, newest first (History -> Calibration): who,
 // when, which probe, the points and the resulting correction. Records only
-// - calibrating is Service -> Calibration (or a MAINTENANCE label).
+// - calibrating is Service -> Calibration (or a MAINTENANCE label). On a phone (components/table/narrow.jsx)
+// the points and the correction are in a row's expanded part.
 export const CalibrationHistory = ({ aquariumNodeId }) => {
   const [rows, setRows] = useState(null)
+  const [open, setOpen] = useState([])
   const [error, setError] = useState(null)
   useEffect(() => {
     request(`/aquarium-calibrations?aquariumNodeId=${aquariumNodeId}&limit=200`)
@@ -290,22 +294,44 @@ export const CalibrationHistory = ({ aquariumNodeId }) => {
           <CTableHeaderCell style={{ width: '3rem' }}>{tr('By')}</CTableHeaderCell>
           <CTableHeaderCell>{tr('When')}</CTableHeaderCell>
           <CTableHeaderCell>{tr('Probe')}</CTableHeaderCell>
-          <CTableHeaderCell>{tr('Points (reading')} {'->'} {tr('reference)')}</CTableHeaderCell>
-          <CTableHeaderCell>{tr('Correction')}</CTableHeaderCell>
+          <CTableHeaderCell className={WIDE_ONLY}>{tr('Points (reading')} {'->'} {tr('reference)')}</CTableHeaderCell>
+          <CTableHeaderCell className={WIDE_ONLY}>{tr('Correction')}</CTableHeaderCell>
+          <CTableHeaderCell className={NARROW_ONLY} />
         </CTableRow>
       </CTableHead>
       <CTableBody>
-        {rows.map((c) => (
-          <CTableRow key={c.id}>
-            <CTableDataCell>
-              <AuthorAvatar user={authorOf(c)} />
-            </CTableDataCell>
-            <CTableDataCell className="small text-nowrap">{formatSmartDateTime(c.calibrated_at)}</CTableDataCell>
-            <CTableDataCell className="fw-semibold">{PROCEDURES[c.probe]?.label ?? c.probe}</CTableDataCell>
-            <CTableDataCell className="small">{pointsOf(c.data)}</CTableDataCell>
-            <CTableDataCell className="small">{fitOf(c.data)}</CTableDataCell>
-          </CTableRow>
-        ))}
+        {rows.map((c) => {
+          const expanded = open.includes(c.id)
+          return (
+            <React.Fragment key={c.id}>
+              <CTableRow>
+                <CTableDataCell>
+                  <AuthorAvatar user={authorOf(c)} />
+                </CTableDataCell>
+                <CTableDataCell className="small text-nowrap">
+                  <SmartDateTime iso={c.calibrated_at} />
+                </CTableDataCell>
+                <CTableDataCell className="fw-semibold">{PROCEDURES[c.probe]?.label ?? c.probe}</CTableDataCell>
+                <CTableDataCell className={cx(WIDE_ONLY, 'small')}>{pointsOf(c.data)}</CTableDataCell>
+                <CTableDataCell className={cx(WIDE_ONLY, 'small')}>{fitOf(c.data)}</CTableDataCell>
+                <CTableDataCell className={cx(NARROW_ONLY, 'text-end')}>
+                  <ExpandToggleButton
+                    expanded={expanded}
+                    onClick={() => setOpen(expanded ? open.filter((id) => id !== c.id) : [...open, c.id])}
+                  />
+                </CTableDataCell>
+              </CTableRow>
+              {expanded && (
+                <NarrowFieldsRow
+                  fields={[
+                    { label: `${tr('Points (reading')} -> ${tr('reference)')}`, value: pointsOf(c.data) },
+                    { label: tr('Correction'), value: fitOf(c.data) },
+                  ]}
+                />
+              )}
+            </React.Fragment>
+          )
+        })}
       </CTableBody>
     </CTable>
   )

@@ -19,6 +19,7 @@ import {
 import { request } from 'src/api/client'
 import ExpandToggleButton from 'src/components/table/ExpandToggleButton'
 import { useExpandableRows } from 'src/hooks/useExpandableRows'
+import { NarrowFields, WIDE_ONLY, cx } from 'src/components/table/narrow'
 import { useProcessLiveState } from 'src/api/useLiveProcess'
 import ConfirmDeleteButton from './ConfirmDeleteButton'
 import DefaultToggle from './DefaultToggle'
@@ -453,11 +454,11 @@ const AquariumLightControlPowerCurvesTab = ({ process }) => {
           <CTableRow>
             <CTableHeaderCell>{tr('Name')}</CTableHeaderCell>
             <CTableHeaderCell>{tr('Preview')}</CTableHeaderCell>
-            <CTableHeaderCell>{tr('Smooth')}</CTableHeaderCell>
-            <CTableHeaderCell>{tr('Step')}</CTableHeaderCell>
-            <CTableHeaderCell>{tr('Max')}</CTableHeaderCell>
-            <CTableHeaderCell>{tr('Total')}</CTableHeaderCell>
-            <CTableHeaderCell>{tr('Max Total')}</CTableHeaderCell>
+            <CTableHeaderCell className={WIDE_ONLY}>{tr('Smooth')}</CTableHeaderCell>
+            <CTableHeaderCell className={WIDE_ONLY}>{tr('Step')}</CTableHeaderCell>
+            <CTableHeaderCell className={WIDE_ONLY}>{tr('Max')}</CTableHeaderCell>
+            <CTableHeaderCell className={WIDE_ONLY}>{tr('Total')}</CTableHeaderCell>
+            <CTableHeaderCell className={WIDE_ONLY}>{tr('Max Total')}</CTableHeaderCell>
             <CTableHeaderCell className="text-end">
               <CButton size="sm" variant="outline" color="secondary" disabled={creating} onClick={startNew}>
                 {tr('Create')}
@@ -482,6 +483,15 @@ const AquariumLightControlPowerCurvesTab = ({ process }) => {
           )}
           {curves.map((c) => {
             const noBorderWhenExpanded = isExpanded(c.id) ? 'border-bottom-0' : undefined
+            const colSmooth = (
+              <CBadge color={c.calc_method === 'smooth' ? 'info' : 'secondary'}>
+                {c.calc_method === 'smooth' ? tr('Smooth') : tr('Raw')}
+              </CBadge>
+            )
+            const colStep = <>{c.step_minutes} min</>
+            const colMax = <>{Math.max(...c.points.map((p) => p.powerWatts), 0).toFixed(1)}W</>
+            const colTotal = <>{computeTotalWh(c.points, c.step_minutes, c.calc_method).toFixed(0)}Wh</>
+            const colMaxTotal = c.max_total_wh != null ? `${c.max_total_wh.toFixed(0)}Wh` : '-'
             return (
             <React.Fragment key={c.id}>
               <CTableRow>
@@ -489,32 +499,28 @@ const AquariumLightControlPowerCurvesTab = ({ process }) => {
                 <CTableDataCell className={noBorderWhenExpanded}>
                   <AquariumPowerCurvePreview curve={c} maxPower={maxPower} />
                 </CTableDataCell>
-                <CTableDataCell className={noBorderWhenExpanded}>
-                  <CBadge color={c.calc_method === 'smooth' ? 'info' : 'secondary'}>
-                    {c.calc_method === 'smooth' ? tr('Smooth') : tr('Raw')}
-                  </CBadge>
-                </CTableDataCell>
-                <CTableDataCell className={noBorderWhenExpanded}>{c.step_minutes} min</CTableDataCell>
+                <CTableDataCell className={cx(WIDE_ONLY, noBorderWhenExpanded)}>{colSmooth}</CTableDataCell>
+                <CTableDataCell className={cx(WIDE_ONLY, noBorderWhenExpanded)}>{colStep}</CTableDataCell>
                 <CTableDataCell
-                  className={noBorderWhenExpanded}
+                  className={cx(WIDE_ONLY, noBorderWhenExpanded)}
                   title={tr('Peak power (W) this curve declares at any point of the day - its own ceiling, not scaled by Total/Day.')}
                 >
-                  {Math.max(...c.points.map((p) => p.powerWatts), 0).toFixed(1)}W
+                  {colMax}
                 </CTableDataCell>
                 <CTableDataCell
-                  className={noBorderWhenExpanded}
+                  className={cx(WIDE_ONLY, noBorderWhenExpanded)}
                   title={tr('Energy (Wh) this curve would deliver over a full day at its own native power, before any Total/Day scaling.')}
                 >
-                  {computeTotalWh(c.points, c.step_minutes, c.calc_method).toFixed(0)}Wh
+                  {colTotal}
                 </CTableDataCell>
                 <CTableDataCell
-                  className={noBorderWhenExpanded}
+                  className={cx(WIDE_ONLY, noBorderWhenExpanded)}
                   title={tr('The largest Total/Day (Wh) this curve could reach via uniform scaling before a channel\'s own power cap would distort the spectrum.')}
                 >
-                  {c.max_total_wh != null ? `${c.max_total_wh.toFixed(0)}Wh` : '-'}
+                  {colMaxTotal}
                 </CTableDataCell>
                 <CTableDataCell className={`text-end ${noBorderWhenExpanded ?? ''}`}>
-                  <div className="d-flex justify-content-end gap-1">
+                  <div className="d-flex justify-content-end gap-1 ne-row-actions">
                     <DefaultToggle active={c.is_default} disabled={busyId === c.id} onClick={() => setDefault(c.id)} />
                     <ConfirmDeleteButton
                       itemLabel={c.name}
@@ -536,6 +542,15 @@ const AquariumLightControlPowerCurvesTab = ({ process }) => {
               {isExpanded(c.id) && (
                 <CTableRow>
                   <CTableDataCell colSpan={8} className="p-0">
+                    <NarrowFields
+                      fields={[
+                        { label: tr('Smooth'), value: colSmooth },
+                        { label: tr('Step'), value: colStep },
+                        { label: tr('Max'), value: colMax },
+                        { label: tr('Total'), value: colTotal },
+                        { label: tr('Max Total'), value: colMaxTotal },
+                      ]}
+                    />
                     <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)' }}>{renderEditor(c.id)}</div>
                   </CTableDataCell>
                 </CTableRow>

@@ -14,6 +14,8 @@ import {
 import { api } from 'src/api/client'
 import GroupTitle from '../../GroupTitle'
 import { NumberCell, nonNegative } from './parts'
+import ExpandToggleButton from 'src/components/table/ExpandToggleButton'
+import { NARROW_ONLY, NarrowFieldsRow, WIDE_ONLY, cx } from 'src/components/table/narrow'
 import { packageT } from 'src/i18n'
 // the package's words (its own locales/, then the core's)
 const t = packageT('aquarium-dashboard')
@@ -79,74 +81,86 @@ const DurationSelect = ({ value, options, none, onChange, label, disabled }) => 
   )
 }
 
+// On a phone (components/table/narrow.jsx) the row shows the value and Record; the other settings - in
+// its expanded part (the toggle next to Record).
 const SeriesRow = ({ s, onSave }) => {
+  const [open, setOpen] = useState(false)
   const periodic = s.mode === 'period'
   const onChange = s.mode === 'change'
   const setMode = (mode) =>
     // a period series needs its period: the default 15 min when it had none
     onSave(s, mode === 'period' && !s.periodS ? { mode, periodS: 15 * MIN } : { mode })
+  const none = <span className="small text-body-tertiary">-</span>
+  const period = periodic ? (
+    <DurationSelect value={s.periodS} options={PERIODS} label={t('{{name}} - period', { name: s.name })} onChange={(periodS) => onSave(s, { periodS })} />
+  ) : null
+  const deadband = onChange ? (
+    <NumberCell
+      value={s.deadband}
+      placeholder="0"
+      check={(n) => n === null || nonNegative(n)}
+      label={t('{{name}} - deadband{{v1}}', { name: s.name, v1: s.unit ? `, ${s.unit}` : '' })}
+      onCommit={(deadband) => onSave(s, { deadband })}
+    />
+  ) : null
+  const atLeast = onChange ? (
+    <DurationSelect
+      value={s.maxIntervalS}
+      options={MAX_INTERVALS}
+      none={t('Default')}
+      label={t('{{name}} - at least every', { name: s.name })}
+      onChange={(maxIntervalS) => onSave(s, { maxIntervalS })}
+    />
+  ) : null
+  const expires = (
+    <DurationSelect
+      value={s.staleS}
+      options={STALE}
+      none={t('Never')}
+      disabled={s.mode === 'off'}
+      label={t('{{name}} - expires after', { name: s.name })}
+      onChange={(staleS) => onSave(s, { staleS })}
+    />
+  )
   return (
-    <CTableRow className="border-top">
-      <CTableDataCell>
-        <div className="fw-semibold">{s.name}</div>
-        <div className="small text-body-secondary lh-sm">
-          {s.valueKey}
-          {s.unit ? `, ${s.unit}` : ''}
-        </div>
-      </CTableDataCell>
-      <CTableDataCell>
-        <CFormSelect size="sm" aria-label={t('{{name}} - record', { name: s.name })} value={s.mode} onChange={(e) => setMode(e.target.value)}>
-          {MODES.map((m) => (
-            <option key={m.value} value={m.value}>
-              {m.label}
-            </option>
-          ))}
-        </CFormSelect>
-      </CTableDataCell>
-      <CTableDataCell>
-        {periodic ? (
-          <DurationSelect value={s.periodS} options={PERIODS} label={t('{{name}} - period', { name: s.name })} onChange={(periodS) => onSave(s, { periodS })} />
-        ) : (
-          <span className="small text-body-tertiary">-</span>
-        )}
-      </CTableDataCell>
-      <CTableDataCell>
-        {onChange ? (
-          <NumberCell
-            value={s.deadband}
-            placeholder="0"
-            check={(n) => n === null || nonNegative(n)}
-            label={t('{{name}} - deadband{{v1}}', { name: s.name, v1: s.unit ? `, ${s.unit}` : '' })}
-            onCommit={(deadband) => onSave(s, { deadband })}
-          />
-        ) : (
-          <span className="small text-body-tertiary">-</span>
-        )}
-      </CTableDataCell>
-      <CTableDataCell>
-        {onChange ? (
-          <DurationSelect
-            value={s.maxIntervalS}
-            options={MAX_INTERVALS}
-            none={t('Default')}
-            label={t('{{name}} - at least every', { name: s.name })}
-            onChange={(maxIntervalS) => onSave(s, { maxIntervalS })}
-          />
-        ) : (
-          <span className="small text-body-tertiary">-</span>
-        )}
-      </CTableDataCell>
-      <CTableDataCell>
-        <DurationSelect
-          value={s.staleS}
-          options={STALE}
-          none={t('Never')}
-          disabled={s.mode === 'off'}
-          label={t('{{name}} - expires after', { name: s.name })}
-          onChange={(staleS) => onSave(s, { staleS })}
+    <>
+      <CTableRow className="border-top">
+        <CTableDataCell>
+          <div className="fw-semibold">{s.name}</div>
+          <div className="small text-body-secondary lh-sm">
+            {s.valueKey}
+            {s.unit ? `, ${s.unit}` : ''}
+          </div>
+        </CTableDataCell>
+        <CTableDataCell>
+          <div className="d-flex align-items-center gap-1">
+            <CFormSelect size="sm" aria-label={t('{{name}} - record', { name: s.name })} value={s.mode} onChange={(e) => setMode(e.target.value)}>
+              {MODES.map((m) => (
+                <option key={m.value} value={m.value}>
+                  {m.label}
+                </option>
+              ))}
+            </CFormSelect>
+            <ExpandToggleButton className={NARROW_ONLY} expanded={open} onClick={() => setOpen(!open)} />
+          </div>
+        </CTableDataCell>
+        <CTableDataCell className={WIDE_ONLY}>{period ?? none}</CTableDataCell>
+        <CTableDataCell className={WIDE_ONLY}>{deadband ?? none}</CTableDataCell>
+        <CTableDataCell className={WIDE_ONLY}>{atLeast ?? none}</CTableDataCell>
+        <CTableDataCell className={WIDE_ONLY}>{expires}</CTableDataCell>
+      </CTableRow>
+      {open && (
+        <NarrowFieldsRow
+          colSpan={6}
+          fields={[
+            { label: t('Period'), value: period },
+            { label: t('Deadband'), value: deadband },
+            { label: t('At least every'), value: atLeast },
+            { label: t('Expires after'), value: expires },
+          ]}
         />
-      </CTableDataCell>
-    </CTableRow>
+      )}
+    </>
   )
 }
 
@@ -194,16 +208,16 @@ const LogsPane = ({ live }) => {
                   <CTableHeaderCell className="small" style={{ width: '10rem' }}>
                     {t('Record')}
                   </CTableHeaderCell>
-                  <CTableHeaderCell className="small" style={{ width: '8rem' }}>
+                  <CTableHeaderCell className={cx(WIDE_ONLY, 'small')} style={{ width: '8rem' }}>
                     {t('Period')}
                   </CTableHeaderCell>
-                  <CTableHeaderCell className="small" style={{ width: '8rem' }}>
+                  <CTableHeaderCell className={cx(WIDE_ONLY, 'small')} style={{ width: '8rem' }}>
                     {t('Deadband')}
                   </CTableHeaderCell>
-                  <CTableHeaderCell className="small" style={{ width: '9rem' }}>
+                  <CTableHeaderCell className={cx(WIDE_ONLY, 'small')} style={{ width: '9rem' }}>
                     {t('At least every')}
                   </CTableHeaderCell>
-                  <CTableHeaderCell className="small" style={{ width: '9rem' }}>
+                  <CTableHeaderCell className={cx(WIDE_ONLY, 'small')} style={{ width: '9rem' }}>
                     {t('Expires after')}
                   </CTableHeaderCell>
                 </CTableRow>

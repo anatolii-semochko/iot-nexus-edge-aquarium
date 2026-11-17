@@ -3,6 +3,7 @@ import { CSpinner, CTable, CTableBody, CTableDataCell, CTableHead, CTableHeaderC
 import { request } from 'src/api/client'
 import { roleMissing } from '../../../aquarium/gauges.ts'
 import { useDashboardSource } from '../dashboardSource'
+import { NARROW_ONLY, WIDE_ONLY, WIDE_ONLY_INLINE, cx } from 'src/components/table/narrow'
 import { packageT } from 'src/i18n'
 // the package's words (its own locales/, then the core's)
 const t = packageT('aquarium-dashboard')
@@ -22,10 +23,11 @@ const startOf = (unit) => {
   if (unit === 'year') d.setMonth(0)
   return d.getTime()
 }
+// [label, unit, the label on a phone]
 const LIVE_PERIODS = [
-  [t('Today'), 'day'],
-  [t('This month'), 'month'],
-  [t('This year'), 'year'],
+  [t('Today'), 'day', t('Today')],
+  [t('This month'), 'month', t('Month')],
+  [t('This year'), 'year', t('Year')],
 ]
 // [energy key, name, the device role it needs (null - the light module)]
 const ENERGY = [
@@ -78,18 +80,33 @@ const LiveStatistic = ({ live }) => {
   }, [live.aquarium.id])
   if (error) return <div className="text-danger">{error}</div>
   if (!stats) return <CSpinner size="sm" />
-  return <StatTable periods={LIVE_PERIODS.map(([label]) => label)} rows={liveRows(stats, live)} />
+  return (
+    <StatTable
+      periods={LIVE_PERIODS.map(([label]) => label)}
+      shortPeriods={LIVE_PERIODS.map(([, , short]) => short)}
+      rows={liveRows(stats, live)}
+    />
+  )
 }
 
-const StatTable = ({ periods, rows }) => (
+// On a phone (components/table/narrow.jsx): no Unit column - the unit follows the name; the periods'
+// short labels (`shortPeriods`) when given.
+const StatTable = ({ periods, shortPeriods, rows }) => (
   <CTable small hover responsive className="align-middle mb-0">
     <CTableHead>
       <CTableRow>
         <CTableHeaderCell>{t('Resource')}</CTableHeaderCell>
-        <CTableHeaderCell>{t('Unit')}</CTableHeaderCell>
-        {periods.map((label) => (
+        <CTableHeaderCell className={WIDE_ONLY}>{t('Unit')}</CTableHeaderCell>
+        {periods.map((label, i) => (
           <CTableHeaderCell key={label} className="text-end">
-            {label}
+            {shortPeriods ? (
+              <>
+                <span className={WIDE_ONLY_INLINE}>{label}</span>
+                <span className={NARROW_ONLY}>{shortPeriods[i]}</span>
+              </>
+            ) : (
+              label
+            )}
           </CTableHeaderCell>
         ))}
       </CTableRow>
@@ -107,8 +124,11 @@ const StatTable = ({ periods, rows }) => (
               </CTableRow>
             )}
             <CTableRow>
-              <CTableDataCell className="ps-3">{name}</CTableDataCell>
-              <CTableDataCell className="text-body-secondary">{unit}</CTableDataCell>
+              <CTableDataCell className="ps-3">
+                {name}
+                <span className={cx(NARROW_ONLY, 'text-body-secondary')}>, {unit}</span>
+              </CTableDataCell>
+              <CTableDataCell className={cx(WIDE_ONLY, 'text-body-secondary')}>{unit}</CTableDataCell>
               {values.map((v, j) => (
                 <CTableDataCell key={j} className="text-end" style={{ fontVariantNumeric: 'tabular-nums' }}>
                   {v.toFixed(decimals)}

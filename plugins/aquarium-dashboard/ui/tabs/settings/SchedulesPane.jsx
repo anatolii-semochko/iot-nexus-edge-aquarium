@@ -5,6 +5,7 @@ import { DEVICE_ICONS } from '../../deviceIcons'
 import ScheduleModal from '../../ScheduleModal'
 import { configsOf, SERVICE_NAMES } from '../../serviceModel'
 import { ScheduleIcon } from '../../serviceIcons'
+import { NARROW_ONLY, WIDE_ONLY, WIDE_ONLY_INLINE, cx } from 'src/components/table/narrow'
 import { packageT } from 'src/i18n'
 // the package's words (its own locales/, then the core's)
 const t = packageT('aquarium-dashboard')
@@ -62,7 +63,7 @@ const SchedulesPane = ({ live, services, onOpenTab }) => {
             <CTableHead>
               <CTableRow>
                 <CTableHeaderCell className="small">{t('Service')}</CTableHeaderCell>
-                <CTableHeaderCell className="small">{t('Schedule')}</CTableHeaderCell>
+                <CTableHeaderCell className={cx(WIDE_ONLY, 'small')}>{t('Schedule')}</CTableHeaderCell>
                 <CTableHeaderCell />
               </CTableRow>
             </CTableHead>
@@ -70,6 +71,18 @@ const SchedulesPane = ({ live, services, onOpenTab }) => {
               {shown.map((s) => {
                 const Icon = DEVICE_ICONS[s.icon]
                 const light = s.id === LIGHT_PARENT
+                const schedule = (
+                  <>
+                    <div className="small">
+                      {light ? t('Its program (year / month / week / day profiles)') : scheduleText(s.id, cfg, live)}
+                    </div>
+                    {s.gaps.length > 0 && (
+                      <div className="small text-danger">
+                        {s.gaps.map((g) => t('{{v0}} doesn\'t run {{on}}-{{off}}', { v0: SERVICE_NAMES[g.parent], on: g.on, off: g.off })).join('; ')}
+                      </div>
+                    )}
+                  </>
+                )
                 return (
                   <CTableRow key={s.id} className="border-top">
                     <CTableDataCell style={{ width: '14rem' }}>
@@ -79,18 +92,11 @@ const SchedulesPane = ({ live, services, onOpenTab }) => {
                         </span>
                         {s.name}
                       </span>
+                      {/* a phone: the schedule under the service - no column of its own */}
+                      <div className={NARROW_ONLY}>{schedule}</div>
                     </CTableDataCell>
-                    <CTableDataCell>
-                      <div className="small">
-                        {light ? t('Its program (year / month / week / day profiles)') : scheduleText(s.id, cfg, live)}
-                      </div>
-                      {s.gaps.length > 0 && (
-                        <div className="small text-danger">
-                          {s.gaps.map((g) => t('{{v0}} doesn\'t run {{on}}-{{off}}', { v0: SERVICE_NAMES[g.parent], on: g.on, off: g.off })).join('; ')}
-                        </div>
-                      )}
-                    </CTableDataCell>
-                    <CTableDataCell className="text-end" style={{ width: '9rem' }}>
+                    <CTableDataCell className={WIDE_ONLY}>{schedule}</CTableDataCell>
+                    <CTableDataCell className="text-end text-nowrap" style={{ width: '1%' }}>
                       <CButton
                         size="sm"
                         color={s.gaps.length > 0 ? 'danger' : 'primary'}
@@ -102,7 +108,7 @@ const SchedulesPane = ({ live, services, onOpenTab }) => {
                         <span style={{ width: '1.1rem', height: '1.1rem' }}>
                           <ScheduleIcon />
                         </span>
-                        {light ? t('Main Light') : t('Edit')}
+                        <span className={WIDE_ONLY_INLINE}>{light ? t('Main Light') : t('Edit')}</span>
                       </CButton>
                     </CTableDataCell>
                   </CTableRow>

@@ -114,6 +114,9 @@ const hexToRgb = (hex) => {
  * those, this isn't about a period's own boundary, just "where in the
  * axis is right now".
  */
+// the narrowest gap between two axis labels, px
+const LABEL_MIN_PX = 36
+
 const AquariumProfileChart = ({
   totalUnits,
   cellUnits,
@@ -231,7 +234,9 @@ const AquariumProfileChart = ({
       }))
     : []
 
-  const minLabelSpacingPx = 50 * pxPerUnit
+  // never closer than a label is wide: the labels' font is a fixed 10 px ("00:00" ~ 28 px), the
+  // proportional spacing alone let them run into each other on a narrow chart (a phone, 2026-11-17)
+  const minLabelSpacingPx = Math.max(50 * pxPerUnit, LABEL_MIN_PX)
   // `minorCandidates` (15/30/60/120) and `zoom` (1/2/4/8/16, ProgramsTab's
   // own ZOOM_OPTIONS) are both powers of 2 apart, so a candidate's own
   // pixel spacing lands EXACTLY on `minLabelSpacingPx` at a specific zoom
@@ -249,9 +254,16 @@ const AquariumProfileChart = ({
   // halving at each step. `- 1e-6` resolves the tie in favor of the
   // finer candidate the design already intends, with no effect on any
   // genuinely-non-boundary comparison.
-  const minorInterval =
-    (minorCandidates ?? []).find((candidate) => (candidate / totalUnits) * width >= minLabelSpacingPx - 1e-6) ??
-    minorCandidates?.[minorCandidates.length - 1]
+  const fittingMinor = (minorCandidates ?? []).find(
+    (candidate) => (candidate / totalUnits) * width >= minLabelSpacingPx - 1e-6,
+  )
+  const minorInterval = fittingMinor ?? minorCandidates?.[minorCandidates.length - 1]
+  // a narrow chart (a phone): the minor lines without their labels when no step leaves room for them, and
+  // only every n-th major one labelled - the labels never run into each other
+  const minorLabels = Boolean(fittingMinor)
+  const majorGapPx = majorUnits.length > 1 ? ((majorUnits[1] - majorUnits[0]) / totalUnits) * width : width
+  const majorStride = Math.max(1, Math.ceil((minLabelSpacingPx - 1e-6) / majorGapPx))
+  const majorLabelled = (i) => i % majorStride === 0
   const minorUnits = []
   if (minorInterval) {
     for (let u = minorInterval; u < totalUnits; u += minorInterval) {
@@ -436,17 +448,17 @@ const AquariumProfileChart = ({
         {minorUnits.map((u) => (
           <g key={u}>
             <line x1={x(u)} y1={0} x2={x(u)} y2={plotHeight} stroke="var(--cui-border-color, #444)" strokeWidth={pxPerUnit} strokeOpacity={0.3} />
-            {axisLabels && (
+            {axisLabels && minorLabels && (
               <text x={x(u)} y={plotHeight + 11} fontSize={10} fill="#aaa" textAnchor="middle">
                 {formatUnitLabel(u)}
               </text>
             )}
           </g>
         ))}
-        {majorUnits.map((u) => (
+        {majorUnits.map((u, i) => (
           <g key={u}>
             <line x1={x(u)} y1={0} x2={x(u)} y2={plotHeight} stroke="var(--cui-border-color, #444)" strokeWidth={pxPerUnit} strokeOpacity={0.5} />
-            {axisLabels && (
+            {axisLabels && majorLabelled(i) && (
             <text
               x={x(u)}
               y={plotHeight + 11}

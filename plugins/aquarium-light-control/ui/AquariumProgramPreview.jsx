@@ -80,7 +80,7 @@ const AquariumProgramPreview = ({ periods, curve, mainChannels, profilesById, ma
   const curveTop = bandHeight
   const height = bandHeight + curveHeight
 
-  if (!curve) return <div style={{ width, height, background: '#000', borderRadius: 4, overflow: 'hidden' }} />
+  if (!curve) return <div className="ne-table-preview" style={{ width, height, background: '#000', borderRadius: 4, overflow: 'hidden' }} />
 
   const sortedPoints = resampleToGrid(curve.points, curve.step_minutes)
   const sortedPeriods = [...periods].sort((a, b) => a.start - b.start)
@@ -115,6 +115,8 @@ const AquariumProgramPreview = ({ periods, curve, mainChannels, profilesById, ma
 
   return (
     <svg
+      className="ne-table-preview"
+      preserveAspectRatio="none"
       width={width}
       height={height}
       viewBox={`0 0 ${width} ${height}`}

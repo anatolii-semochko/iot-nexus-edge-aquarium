@@ -17,6 +17,7 @@ import { request } from 'src/api/client'
 import NumericStepper from 'src/views/devices/NumericStepper'
 import ExpandToggleButton from 'src/components/table/ExpandToggleButton'
 import { useExpandableRows } from 'src/hooks/useExpandableRows'
+import { NarrowFields, WIDE_ONLY, cx } from 'src/components/table/narrow'
 import { useProcessLiveState } from 'src/api/useLiveProcess'
 import ConfirmDeleteButton from './ConfirmDeleteButton'
 import DefaultToggle from './DefaultToggle'
@@ -499,12 +500,12 @@ const AquariumLightControlTemplatesTab = ({ process }) => {
       <CTable responsive className="table-no-last-border mb-0">
         <CTableHead>
           <CTableRow>
-            <CTableHeaderCell>{tr('Icon')}</CTableHeaderCell>
+            <CTableHeaderCell className={WIDE_ONLY}>{tr('Icon')}</CTableHeaderCell>
             <CTableHeaderCell>{tr('Name')}</CTableHeaderCell>
             <CTableHeaderCell>{tr('Preview')}</CTableHeaderCell>
-            <CTableHeaderCell>{tr('Power')}</CTableHeaderCell>
-            <CTableHeaderCell>{tr('Total')}</CTableHeaderCell>
-            <CTableHeaderCell>{tr('Max Total')}</CTableHeaderCell>
+            <CTableHeaderCell className={WIDE_ONLY}>{tr('Power')}</CTableHeaderCell>
+            <CTableHeaderCell className={WIDE_ONLY}>{tr('Total')}</CTableHeaderCell>
+            <CTableHeaderCell className={WIDE_ONLY}>{tr('Max Total')}</CTableHeaderCell>
             <CTableHeaderCell className="text-end">
               <CButton size="sm" variant="outline" color="secondary" disabled={creating} onClick={startNew}>
                 {tr('Create')}
@@ -529,49 +530,50 @@ const AquariumLightControlTemplatesTab = ({ process }) => {
           )}
           {templates.map((t) => {
             const noBorderWhenExpanded = isExpanded(t.id) ? 'border-bottom-0' : undefined
+            const colPower = formatSplit(
+              t.base_power_watts,
+              t.plant_max_watts,
+              hasPlantChannels,
+              'W',
+              1,
+              tr('Constant power (W) this profile draws at every moment of the day, across ALL channels, at its own configured spectrum.'),
+              tr('Constant power (W) this profile draws at every moment of the day, from PLANT channels only, at its own configured spectrum.'),
+            )
+            const colTotal = formatSplit(
+              t.total_wh,
+              t.plant_wh,
+              hasPlantChannels,
+              'Wh',
+              0,
+              tr('Energy (Wh) this profile would deliver over a full day at its own native power, across ALL channels, before any Total/Day scaling.'),
+              tr('Energy (Wh) this profile would deliver over a full day at its own native power, from PLANT channels only, before any Total/Day scaling.'),
+            )
+            const colMaxTotal = formatSplit(
+              t.max_total_wh,
+              t.plant_max_total_wh,
+              hasPlantChannels,
+              'Wh',
+              0,
+              tr('The largest Total/Day (Wh) this profile could reach via uniform scaling, across ALL channels, before a channel\'s own power cap would distort the spectrum.'),
+              tr('The largest Total/Day (Wh) this profile could reach via uniform scaling, from PLANT channels only, before a channel\'s own power cap would distort the spectrum.'),
+            )
             return (
             <React.Fragment key={t.id}>
               <CTableRow>
-                <CTableDataCell className={noBorderWhenExpanded} style={{ fontSize: '1.1rem' }}>{t.icon}</CTableDataCell>
-                <CTableDataCell title={t.description || undefined} className={noBorderWhenExpanded}>{t.name}</CTableDataCell>
+                <CTableDataCell className={cx(WIDE_ONLY, noBorderWhenExpanded)} style={{ fontSize: '1.1rem' }}>{t.icon}</CTableDataCell>
+                <CTableDataCell title={t.description || undefined} className={noBorderWhenExpanded}>
+                  {/* on a phone the icon goes before the name - no column of its own */}
+                  {t.icon && <span className="d-md-none me-1">{t.icon}</span>}
+                  {t.name}
+                </CTableDataCell>
                 <CTableDataCell className={noBorderWhenExpanded}>
                   <AquariumLightProfilePreview channelWatts={channelWattsFromRow(t, mainChannels)} mainChannels={mainChannels} />
                 </CTableDataCell>
-                <CTableDataCell className={noBorderWhenExpanded}>
-                  {formatSplit(
-                    t.base_power_watts,
-                    t.plant_max_watts,
-                    hasPlantChannels,
-                    'W',
-                    1,
-                    tr('Constant power (W) this profile draws at every moment of the day, across ALL channels, at its own configured spectrum.'),
-                    tr('Constant power (W) this profile draws at every moment of the day, from PLANT channels only, at its own configured spectrum.'),
-                  )}
-                </CTableDataCell>
-                <CTableDataCell className={noBorderWhenExpanded}>
-                  {formatSplit(
-                    t.total_wh,
-                    t.plant_wh,
-                    hasPlantChannels,
-                    'Wh',
-                    0,
-                    tr('Energy (Wh) this profile would deliver over a full day at its own native power, across ALL channels, before any Total/Day scaling.'),
-                    tr('Energy (Wh) this profile would deliver over a full day at its own native power, from PLANT channels only, before any Total/Day scaling.'),
-                  )}
-                </CTableDataCell>
-                <CTableDataCell className={noBorderWhenExpanded}>
-                  {formatSplit(
-                    t.max_total_wh,
-                    t.plant_max_total_wh,
-                    hasPlantChannels,
-                    'Wh',
-                    0,
-                    tr('The largest Total/Day (Wh) this profile could reach via uniform scaling, across ALL channels, before a channel\'s own power cap would distort the spectrum.'),
-                    tr('The largest Total/Day (Wh) this profile could reach via uniform scaling, from PLANT channels only, before a channel\'s own power cap would distort the spectrum.'),
-                  )}
-                </CTableDataCell>
+                <CTableDataCell className={cx(WIDE_ONLY, noBorderWhenExpanded)}>{colPower}</CTableDataCell>
+                <CTableDataCell className={cx(WIDE_ONLY, noBorderWhenExpanded)}>{colTotal}</CTableDataCell>
+                <CTableDataCell className={cx(WIDE_ONLY, noBorderWhenExpanded)}>{colMaxTotal}</CTableDataCell>
                 <CTableDataCell className={`text-end ${noBorderWhenExpanded ?? ''}`}>
-                  <div className="d-flex justify-content-end gap-1">
+                  <div className="d-flex justify-content-end gap-1 ne-row-actions">
                     <DefaultToggle active={t.is_default} disabled={busyId === t.id} onClick={() => setDefault(t.id)} />
                     <ConfirmDeleteButton
                       itemLabel={t.name}
@@ -592,6 +594,13 @@ const AquariumLightControlTemplatesTab = ({ process }) => {
               {isExpanded(t.id) && (
                 <CTableRow>
                   <CTableDataCell colSpan={7} className="p-0">
+                    <NarrowFields
+                      fields={[
+                        { label: tr('Power'), value: colPower },
+                        { label: tr('Total'), value: colTotal },
+                        { label: tr('Max Total'), value: colMaxTotal },
+                      ]}
+                    />
                     {renderEditor(t.id)}
                   </CTableDataCell>
                 </CTableRow>

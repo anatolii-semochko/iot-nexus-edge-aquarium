@@ -25,54 +25,84 @@ const ParentsPane = ({ services, edits }) => {
     const next = list.includes(parent) ? list.filter((p) => p !== parent) : [...list, parent]
     edits.commit({ owner: 'control', path: ['services', id, 'parents'] }, next)
   }
+  const loopTitle = (s, p) =>
+    wouldCycle(cfgServices, s.id, p.id) && !(cfgServices[s.id]?.parents ?? []).includes(p.id)
+      ? t('{{name}} already depends on {{name2}} - a loop', { name: p.name, name2: s.name })
+      : undefined
+  // a box: service `s` needs `p` (`label` - shown next to it, the phone's cards)
+  const parentCheck = (s, p, label) => {
+    const on = (cfgServices[s.id]?.parents ?? []).includes(p.id)
+    const loop = wouldCycle(cfgServices, s.id, p.id)
+    return (
+      <CFormCheck
+        className={label ? undefined : 'd-inline-block'}
+        id={label ? `parent-${s.id}-${p.id}` : undefined}
+        label={label}
+        checked={on}
+        disabled={loop && !on}
+        invalid={on && cycles.has(s.id) && loop}
+        onChange={() => toggle(s.id, p.id)}
+        aria-label={t('{{name}} needs {{name2}}', { name: s.name, name2: p.name })}
+      />
+    )
+  }
   return (
     <CCard className="shadow-sm">
       <CCardBody className="p-3">
         <div className="form-text mt-0 mb-2">{t('A service runs only while the services ticked in its row work.')}</div>
-        <CTable small borderless responsive className="align-middle text-center mb-0">
-          <CTableHead>
-            <CTableRow>
-              <CTableHeaderCell className="small text-start">{t('Service needs')}</CTableHeaderCell>
-              {shown.map((p) => (
-                <CTableHeaderCell key={p.id} className="small" style={{ width: '6.5rem' }}>
-                  {p.name}
-                </CTableHeaderCell>
-              ))}
-            </CTableRow>
-          </CTableHead>
-          <CTableBody>
-            {rows.map((s) => {
-              const parents = cfgServices[s.id]?.parents ?? []
-              return (
-                <CTableRow key={s.id} className="border-top">
-                  <CTableDataCell className="fw-semibold text-start">{s.name}</CTableDataCell>
-                  {shown.map((p) => {
-                    if (p.id === s.id)
+        <div className="d-none d-md-block">
+          <CTable small borderless responsive className="align-middle text-center mb-0">
+            <CTableHead>
+              <CTableRow>
+                <CTableHeaderCell className="small text-start">{t('Service needs')}</CTableHeaderCell>
+                {shown.map((p) => (
+                  <CTableHeaderCell key={p.id} className="small" style={{ width: '6.5rem' }}>
+                    {p.name}
+                  </CTableHeaderCell>
+                ))}
+              </CTableRow>
+            </CTableHead>
+            <CTableBody>
+              {rows.map((s) => {
+                return (
+                  <CTableRow key={s.id} className="border-top">
+                    <CTableDataCell className="fw-semibold text-start">{s.name}</CTableDataCell>
+                    {shown.map((p) => {
+                      if (p.id === s.id)
+                        return (
+                          <CTableDataCell key={p.id} className="text-body-tertiary">
+                            -
+                          </CTableDataCell>
+                        )
                       return (
-                        <CTableDataCell key={p.id} className="text-body-tertiary">
-                          -
+                        <CTableDataCell key={p.id} title={loopTitle(s, p)}>
+                          {parentCheck(s, p)}
                         </CTableDataCell>
                       )
-                    const on = parents.includes(p.id)
-                    const loop = wouldCycle(cfgServices, s.id, p.id)
-                    return (
-                      <CTableDataCell key={p.id} title={loop && !on ? t('{{name}} already depends on {{name2}} - a loop', { name: p.name, name2: s.name }) : undefined}>
-                        <CFormCheck
-                          className="d-inline-block"
-                          checked={on}
-                          disabled={loop && !on}
-                          invalid={on && cycles.has(s.id) && loop}
-                          onChange={() => toggle(s.id, p.id)}
-                          aria-label={t('{{name}} needs {{name2}}', { name: s.name, name2: p.name })}
-                        />
-                      </CTableDataCell>
-                    )
-                  })}
-                </CTableRow>
-              )
-            })}
-          </CTableBody>
-        </CTable>
+                    })}
+                  </CTableRow>
+                )
+              })}
+            </CTableBody>
+          </CTable>
+        </div>
+        {/* a phone: a card per service - what it needs, ticked by name (the grid is 8 columns wide) */}
+        <div className="d-md-none">
+          {rows.map((s) => (
+            <div key={s.id} className="border-top py-2">
+              <div className="fw-semibold mb-1">{s.name}</div>
+              <div className="d-flex flex-wrap column-gap-3">
+                {shown
+                  .filter((p) => p.id !== s.id)
+                  .map((p) => (
+                    <span key={p.id} title={loopTitle(s, p)}>
+                      {parentCheck(s, p, p.name)}
+                    </span>
+                  ))}
+              </div>
+            </div>
+          ))}
+        </div>
       </CCardBody>
     </CCard>
   )

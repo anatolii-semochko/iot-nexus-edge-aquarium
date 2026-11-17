@@ -112,13 +112,16 @@ const SystemTab = ({ live }) => {
   const services = servicesView(live).filter(
     (s) => (s.installed || s.deviceOff) && SAFETY_RULES.some((r) => r.cells.some((c) => c.service === s.id)),
   )
-  const rules = SAFETY_RULES.filter((r) => registered(r.role) && r.cells.some((c) => services.some((s) => s.id === c.service)))
+  // the rules' and the settings' words in the viewer's language (safety.ts keeps them in English)
+  const rules = SAFETY_RULES.filter((r) => registered(r.role) && r.cells.some((c) => services.some((s) => s.id === c.service))).map(
+    (r) => ({ ...r, name: t(r.name), hint: t(r.hint), threshold: r.threshold && { ...r.threshold, unit: t(r.threshold.unit) } }),
+  )
   // the rules in force now - the processes' own verdicts (safety.ts
   // evaluateSafety, published in their metrics.safety)
   const inForce = new Set(Object.values(processOf).flatMap((p) => p?.metrics?.safety?.active ?? []))
   const advanced = SAFETY_ADVANCED.filter(
     (a) => (!a.role || registered(a.role)) && (!a.module || snap[a.module]) && processOf[a.bind.owner],
-  )
+  ).map((a) => ({ ...a, label: t(a.label), hint: t(a.hint), unit: t(a.unit) }))
 
   const set = (bind, value) => {
     setSaved(false)
@@ -175,6 +178,53 @@ const SystemTab = ({ live }) => {
   // the parents' view shows its edits at once (before the reload)
   const parentsLive = { ...live, control: { ...live.control, config: edits.config('control') } }
 
+  // the pieces of a rule - the table's (a wide screen) and the cards' (a phone)
+  const ruleName = (r) => (
+    <>
+      <div className="fw-semibold">
+        {r.name}
+        {inForce.has(r.id) && (
+          <CBadge color="danger" className="ms-2 align-middle" title={t('Its condition holds now')}>
+            {t('In force')}
+          </CBadge>
+        )}
+      </div>
+      <div className="small text-body-secondary lh-sm">{r.hint}</div>
+    </>
+  )
+  const ruleThreshold = (r) =>
+    r.threshold ? (
+      <ThresholdInput
+        {...r.threshold}
+        limits={limitsOf(r.threshold.bind)}
+        value={value(r.threshold.bind)}
+        onChange={(n) => set(r.threshold.bind, n)}
+        disabled={!processOf[r.threshold.bind.owner]}
+      />
+    ) : null
+  const ruleCell = (r, s, cell) =>
+    !cell ? (
+      <span className="text-body-tertiary">-</span>
+    ) : cell.fixed ? (
+      <FixedCell action={cell.action} />
+    ) : (
+      <div className="d-inline-flex align-items-center gap-1">
+        <CFormSwitch
+          checked={Boolean(value(cell.bind))}
+          disabled={!processOf[cell.bind.owner]}
+          onChange={(e) => set(cell.bind, e.target.checked)}
+          title={`${r.name}: ${ACTION_LABELS[cell.action]} ${s.name}`}
+          aria-label={`${r.name}: ${ACTION_LABELS[cell.action]} ${s.name}`}
+        />
+        <span
+          className="small fw-semibold"
+          style={{ color: value(cell.bind) ? ACTION_COLORS[cell.action] : 'var(--cui-secondary-color)' }}
+        >
+          {ACTION_LABELS[cell.action]}
+        </span>
+      </div>
+    )
+
   return (
     <div className="d-flex flex-column gap-3">
       <SubTabs tabs={tabs} tab={active} onChange={setTab} size="md" />
@@ -186,79 +236,71 @@ const SystemTab = ({ live }) => {
           title={t('Safety rules')}
           note={t('What a measured condition does to each service, whatever its schedule or AUTO. Switch a rule off only for an equipment that doesn\'t need it (e.g. an immersion heater and no flow).')}
         >
-          <CTable responsive borderless className="align-middle mb-0">
-            <CTableHead>
-              <CTableRow>
-                <CTableHeaderCell className="small">{t('Condition')}</CTableHeaderCell>
-                <CTableHeaderCell className="small" style={{ width: '12rem' }}>
-                  {t('Threshold')}
+          <div className="d-none d-md-block">
+            <CTable responsive borderless className="align-middle mb-0">
+              <CTableHead>
+                <CTableRow>
+                  <CTableHeaderCell className="small" style={{ minWidth: '15rem' }}>
+                  {t('Condition')}
                 </CTableHeaderCell>
-                {services.map((s) => (
-                  <CTableHeaderCell key={s.id} className="small text-center" style={{ width: '6.5rem' }}>
-                    {s.name}
+                  <CTableHeaderCell className="small" style={{ width: '12rem' }}>
+                    {t('Threshold')}
                   </CTableHeaderCell>
+                  {services.map((s) => (
+                    <CTableHeaderCell key={s.id} className="small text-center" style={{ width: '6.5rem' }}>
+                      {s.name}
+                    </CTableHeaderCell>
+                  ))}
+                </CTableRow>
+              </CTableHead>
+              <CTableBody>
+                {rules.map((r) => (
+                  <CTableRow key={r.id} className="border-top">
+                    <CTableDataCell title={r.hint}>
+                      {ruleName(r)}
+                    </CTableDataCell>
+                    <CTableDataCell>
+                      {ruleThreshold(r) ?? <span className="small text-body-secondary">-</span>}
+                    </CTableDataCell>
+                    {services.map((s) => {
+                      const cell = r.cells.find((c) => c.service === s.id)
+                      return (
+                        <CTableDataCell key={s.id} className="text-center">
+                          {ruleCell(r, s, cell)}
+                        </CTableDataCell>
+                      )
+                    })}
+                  </CTableRow>
                 ))}
-              </CTableRow>
-            </CTableHead>
-            <CTableBody>
-              {rules.map((r) => (
-                <CTableRow key={r.id} className="border-top">
-                  <CTableDataCell title={r.hint}>
-                    <div className="fw-semibold">
-                      {r.name}
-                      {inForce.has(r.id) && (
-                        <CBadge color="danger" className="ms-2 align-middle" title={t('Its condition holds now')}>
-                          {t('In force')}
-                        </CBadge>
-                      )}
-                    </div>
-                    <div className="small text-body-secondary lh-sm">{r.hint}</div>
-                  </CTableDataCell>
-                  <CTableDataCell>
-                    {r.threshold ? (
-                      <ThresholdInput
-                        {...r.threshold}
-                        limits={limitsOf(r.threshold.bind)}
-                        value={value(r.threshold.bind)}
-                        onChange={(n) => set(r.threshold.bind, n)}
-                        disabled={!processOf[r.threshold.bind.owner]}
-                      />
-                    ) : (
-                      <span className="small text-body-secondary">-</span>
-                    )}
-                  </CTableDataCell>
+              </CTableBody>
+            </CTable>
+          </div>
+          {/* a phone: a card per condition - the services it acts on listed under it (the grid is 8 columns wide) */}
+          <div className="d-md-none">
+            {rules.map((r) => (
+              <div key={r.id} className="border-top py-2">
+                <div title={r.hint}>{ruleName(r)}</div>
+                {r.threshold && (
+                  <div className="d-flex align-items-center gap-2 mt-2">
+                    <span className="small text-body-secondary">{t('Threshold')}</span>
+                    {ruleThreshold(r)}
+                  </div>
+                )}
+                <div className="d-grid align-items-center gap-1 mt-2" style={{ gridTemplateColumns: '1fr auto' }}>
                   {services.map((s) => {
                     const cell = r.cells.find((c) => c.service === s.id)
+                    if (!cell) return null
                     return (
-                      <CTableDataCell key={s.id} className="text-center">
-                        {!cell ? (
-                          <span className="text-body-tertiary">-</span>
-                        ) : cell.fixed ? (
-                          <FixedCell action={cell.action} />
-                        ) : (
-                          <div className="d-inline-flex align-items-center gap-1">
-                            <CFormSwitch
-                              checked={Boolean(value(cell.bind))}
-                              disabled={!processOf[cell.bind.owner]}
-                              onChange={(e) => set(cell.bind, e.target.checked)}
-                              title={`${r.name}: ${ACTION_LABELS[cell.action]} ${s.name}`}
-                              aria-label={`${r.name}: ${ACTION_LABELS[cell.action]} ${s.name}`}
-                            />
-                            <span
-                              className="small fw-semibold"
-                              style={{ color: value(cell.bind) ? ACTION_COLORS[cell.action] : 'var(--cui-secondary-color)' }}
-                            >
-                              {ACTION_LABELS[cell.action]}
-                            </span>
-                          </div>
-                        )}
-                      </CTableDataCell>
+                      <React.Fragment key={s.id}>
+                        <span className="small">{s.name}</span>
+                        <span className="text-end">{ruleCell(r, s, cell)}</span>
+                      </React.Fragment>
                     )
                   })}
-                </CTableRow>
-              ))}
-            </CTableBody>
-          </CTable>
+                </div>
+              </div>
+            ))}
+          </div>
         </FormCard>
       )}
 
