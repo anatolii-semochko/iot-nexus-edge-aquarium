@@ -6313,9 +6313,13 @@ them in sync):
   devices by role.
 - New device types:
   - aquarium-private: water-flow, pump-power, level-switch,
-    volume-counter, gauge-pressure, ph, do-saturation,
-    do-concentration, conductivity, nitrate, ammonium, bottle-level
-    (raw, calibrated to ml by the process), pump-current;
+    volume-counter, gauge-pressure, do-saturation,
+    do-concentration, nitrate, ammonium, bottle-level
+    (raw, calibrated to ml by the process), pump-current; ph and
+    conductivity were here too until 2026-11-20 - now the core's
+    (`devices/standalone/sensor/{ph,conductivity}`, the same contract,
+    EdgeX resources `PH` / `Conductivity`; the core's metal shop needed
+    them, the two copies clashed in the device service);
   - core: `relay` (now with its EdgeX profile) and `timed-output`.
 - `timed-output` semantics (fail-safe by design):
   - writing N > 0 = on for N ms from receipt;
