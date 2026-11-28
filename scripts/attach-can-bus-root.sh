@@ -20,7 +20,9 @@ if "$NSENTER" -t "$PID" -n "$IP" link show "$CAN_IFACE" >/dev/null 2>&1; then
 fi
 
 "$IP" link set "$CAN_IFACE" netns "$PID"
-"$NSENTER" -t "$PID" -n "$IP" link set "$CAN_IFACE" type can bitrate "$CAN_BITRATE"
+# restart-ms: leave bus-off by itself after 100 ms (the default 0 keeps the
+# interface dead until it is set down / up by hand)
+"$NSENTER" -t "$PID" -n "$IP" link set "$CAN_IFACE" type can bitrate "$CAN_BITRATE" restart-ms 100
 "$NSENTER" -t "$PID" -n "$IP" link set "$CAN_IFACE" up
 
 echo "attach-can-bus: done - $CAN_IFACE is up at ${CAN_BITRATE}bit/s inside the target namespace."

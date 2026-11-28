@@ -1,0 +1,62 @@
+# Raspberry Control Node (Raspberry Control Board) - the LED / buzzer / button mirrors (frames 0x303-0x305). Node-specific:
+# canId / byteOffset live on the profile (apps/device-service CAN mapping),
+# so the shared one-value profiles (NexusEdge-Temperature, NexusEdge-Led...)
+# can't carry them. Frame layouts: nexus-edge
+# devices/nodes/control-node/docs/README.md ("CAN IDs").
+# readWrite RW everywhere - core-command (simulate, physical writes) needs it;
+# the Devices API keeps the readings read-only by capabilities.readOnly.
+name: "NexusEdge-ControlNode-Indicators"
+manufacturer: "NexusEdge"
+model: "control-node-indicators"
+labels:
+  - "control-node"
+description: "Control Node - status LEDs, buzzer and Mute button as the firmware drives them (mirror)"
+
+deviceResources:
+  - name: "LedGreen"
+    isHidden: false
+    description: "Green LED"
+    properties:
+      valueType: "Bool"
+      readWrite: "RW"
+    attributes:
+      canId: "0x303"
+      byteOffset: 0
+  - name: "LedYellow"
+    isHidden: false
+    description: "Yellow LED"
+    properties:
+      valueType: "Bool"
+      readWrite: "RW"
+    attributes:
+      canId: "0x303"
+      byteOffset: 1
+  - name: "LedRed"
+    isHidden: false
+    description: "Red LED"
+    properties:
+      valueType: "Bool"
+      readWrite: "RW"
+    attributes:
+      canId: "0x303"
+      byteOffset: 2
+  - name: "Buzzer"
+    isHidden: false
+    description: "Buzzer sounding"
+    properties:
+      valueType: "Bool"
+      readWrite: "RW"
+    attributes:
+      canId: "0x304"
+      byteOffset: 0
+  - name: "Button"
+    isHidden: false
+    description: "Mute button pressed"
+    properties:
+      valueType: "Bool"
+      readWrite: "RW"
+    attributes:
+      canId: "0x305"
+      byteOffset: 0
+
+deviceCommands: []

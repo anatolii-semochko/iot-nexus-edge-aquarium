@@ -168,6 +168,41 @@ Verified live (software/backend only - no physical board exists yet,
 see nexus-edge's own AGENTS.md section 47 for what's still
 build/flash-untested in the firmware).
 
+Raspberry Control Node (2026-11-28, the Raspberry Control Board prototype -
+firmware with INA226, fan PWM, CAN IDs 0x306-0x309; nexus-edge
+devices/nodes/control-node/docs/README.md):
+- Every reading is on the bus now: `extra-res/profiles/NexusEdge-ControlNode-*`
+  (Env 0x302, Power 0x306 / 0x307, Fan 0x308 / 0x309, Indicators 0x303-0x305)
+  - node-specific multi-resource profiles, since canId lives on the profile
+  and the shared one-value profiles can't carry it; the CAN codec reads
+  Bool / Int32 / Uint32 / Float32 only (the fan frames use Uint32 fields).
+  New EdgeX devices `control-node-can-*` (an existing EdgeX device keeps its
+  old profile); `migrations/041_control_node_board.sql` moves the rows to them,
+  adds supply voltage / current / power and fan / fan duty / fan failsafe, and
+  the process's new settings' defaults (a person's value wins).
+- `plugins/control-node/process.ts`: every device optional - a missing id, a
+  NaN (the firmware's "no module") or a reading older than `readingStaleS` is
+  "no reading"; two-sided ranges for the enclosure climate and the Pi's 5 V
+  supply; the fan curve "temperature -> %" (SoC / enclosure / the hotter),
+  hysteresis on the way down, the command every tick (the firmware's
+  keepalive - 100 % by itself after 10 s without one); modes auto / manual /
+  off (the node decides); a warning when the node stays on its failsafe while
+  commands go out; series declared for the panel's chart.
+- `plugins/control-node/ui/`: the panel (status line, gauges, supply, LED
+  mirrors, today's chart) replaces the core's simpler ControlNodePanel (the
+  plugin registers after the built-ins); the settings (Climate / Supply / Fan
+  with the curve editor) in the process's Settings popup.
+
+CAN on the Pi (2026-11-28, Raspberry Control Board prototype: MCP2515 on
+SPI0, `dtoverlay=mcp2515-can0,oscillator=8000000,interrupt=25`): the host's
+`can0` lives inside device-service's network namespace. The unit
+`systemd/nexus-edge-can-attach.service` (`make install-can-autostart`) runs
+`scripts/wait-and-attach-can-bus.sh` permanently - it attaches at boot and
+again whenever device-service restarts or is recreated (its namespace dies,
+`can0` falls back to the host - it was a boot-time one-shot before and the
+bus stayed dead after such a restart); `restart-ms 100` - the interface
+leaves bus-off by itself.
+
 **Weather Node** (2026-08-23, AGENTS_TO_DO.md "Node Weather Control") -
 another STM32F103C8T6 board, same non-aquarium-domain category as
 Control Node above: an outdoor weather station (temperature, humidity,

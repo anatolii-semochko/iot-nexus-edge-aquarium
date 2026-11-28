@@ -1,0 +1,46 @@
+# Raspberry Control Node (Raspberry Control Board) - the Pi's fan (frames 0x308 / 0x309). Node-specific:
+# canId / byteOffset live on the profile (apps/device-service CAN mapping),
+# so the shared one-value profiles (NexusEdge-Temperature, NexusEdge-Led...)
+# can't carry them. Frame layouts: nexus-edge
+# devices/nodes/control-node/docs/README.md ("CAN IDs").
+# readWrite RW everywhere - core-command (simulate, physical writes) needs it;
+# the Devices API keeps the readings read-only by capabilities.readOnly.
+name: "NexusEdge-ControlNode-Fan"
+manufacturer: "NexusEdge"
+model: "control-node-fan"
+labels:
+  - "control-node"
+description: "Control Node - fan speed command, applied duty, failsafe flag"
+
+deviceResources:
+  - name: "FanSpeed"
+    isHidden: false
+    description: "Fan speed command from NexusEdge, 0-100 %"
+    properties:
+      valueType: "Uint32"
+      readWrite: "RW"
+      units: "%"
+    attributes:
+      canId: "0x308"
+      byteOffset: 0
+  - name: "FanDuty"
+    isHidden: false
+    description: "Duty the node applies, 0-100 %"
+    properties:
+      valueType: "Uint32"
+      readWrite: "RW"
+      units: "%"
+    attributes:
+      canId: "0x309"
+      byteOffset: 0
+  - name: "FanFailsafe"
+    isHidden: false
+    description: "The node runs the fan at 100 % on its own (no pulse / no command)"
+    properties:
+      valueType: "Bool"
+      readWrite: "RW"
+    attributes:
+      canId: "0x309"
+      byteOffset: 4
+
+deviceCommands: []

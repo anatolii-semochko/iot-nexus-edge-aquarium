@@ -1,32 +1,32 @@
 #!/usr/bin/env bash
-# Boot-time wrapper around attach-can-bus.sh (AGENTS_TO_DO.md, 2026-08-28
-# "При старті Raspberry не підключається CAN adapter автоматично") - on
-# a real reboot, Docker's own `restart: unless-stopped` containers come
-# back up asynchronously and take a while (postgres/EdgeX stack
-# especially) - attach-can-bus.sh itself just fails fast if
-# device-service isn't running yet ("start it first"), so this script
-# is the retry loop around it, meant to be invoked once from systemd at
-# boot (see ../systemd/nexus-edge-can-attach.service), not by hand -
-# `make attach-can-bus` still exists for that (or if this unit somehow
-# still lost the race - re-running is always safe, both scripts are
-# idempotent, attach-can-bus-root.sh's own first check is exactly
-# "already attached? nothing to do").
+# Keeps the host's CAN interface inside device-service's network namespace
+# (run by ../systemd/nexus-edge-can-attach.service, not by hand - `make
+# attach-can-bus` is the manual one-shot).
+#
+# At boot the containers come up asynchronously, so the first attach is
+# retried until device-service runs. After that the script stays running:
+# when device-service is recreated or restarts, its namespace dies and the
+# interface falls back to the host (2026-11-28, Raspberry Control Board
+# prototype: device-service restarted 5 s after the attach and the bus stayed
+# dead until a manual attach) - seen here as the interface back in the host
+# namespace, and attached again. Both scripts are idempotent.
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
 
 CAN_IFACE="${1:-can0}"
 CAN_BITRATE="${2:-500000}"
-MAX_ATTEMPTS=60
-SLEEP_SECONDS=5
+POLL_SECONDS="${CAN_ATTACH_POLL_SECONDS:-5}"
 
-for attempt in $(seq 1 "$MAX_ATTEMPTS"); do
-  if ./scripts/attach-can-bus.sh "$CAN_IFACE" "$CAN_BITRATE"; then
-    exit 0
+attached=false
+while true; do
+  # In the host namespace = not attached (yet, or again after a restart).
+  if ip link show "$CAN_IFACE" >/dev/null 2>&1; then
+    if ./scripts/attach-can-bus.sh "$CAN_IFACE" "$CAN_BITRATE"; then
+      attached=true
+    elif [ "$attached" = true ]; then
+      echo "wait-and-attach-can-bus: re-attach failed, retrying in ${POLL_SECONDS}s..." >&2
+    fi
   fi
-  echo "wait-and-attach-can-bus: attempt $attempt/$MAX_ATTEMPTS failed, retrying in ${SLEEP_SECONDS}s..." >&2
-  sleep "$SLEEP_SECONDS"
+  sleep "$POLL_SECONDS"
 done
-
-echo "wait-and-attach-can-bus: gave up after $MAX_ATTEMPTS attempts ($((MAX_ATTEMPTS * SLEEP_SECONDS))s) - device-service never came up, or $CAN_IFACE never appeared." >&2
-exit 1

@@ -164,3 +164,101 @@ deviceList:
       transport:
         type: "can"
         bus: "can0"
+
+  # Raspberry Control Node (2026-11-28, Raspberry Control Board prototype) -
+  # every reading on the bus: node-specific multi-resource profiles carry
+  # canId / byteOffset (../profiles/NexusEdge-ControlNode-*.yaml). New EdgeX
+  # names on purpose: an existing EdgeX device keeps its old profile ("exists,
+  # using the existing one"), so the virtual entries above stay registered and
+  # the Postgres rows move to these (migrations/041_control_node_board.sql).
+  - name: "control-node-can-led-green"
+    profileName: "NexusEdge-ControlNode-Indicators"
+    description: "Control Node - green LED as the firmware drives it (0x303)"
+    labels: [ "indicator" ]
+    protocols:
+      backend: { mode: "physical" }
+      transport: { type: "can", bus: "can0" }
+  - name: "control-node-can-led-yellow"
+    profileName: "NexusEdge-ControlNode-Indicators"
+    description: "Control Node - yellow LED (0x303)"
+    labels: [ "indicator" ]
+    protocols:
+      backend: { mode: "physical" }
+      transport: { type: "can", bus: "can0" }
+  - name: "control-node-can-led-red"
+    profileName: "NexusEdge-ControlNode-Indicators"
+    description: "Control Node - red LED (0x303)"
+    labels: [ "indicator" ]
+    protocols:
+      backend: { mode: "physical" }
+      transport: { type: "can", bus: "can0" }
+  - name: "control-node-can-buzzer"
+    profileName: "NexusEdge-ControlNode-Indicators"
+    description: "Control Node - buzzer sounding (0x304)"
+    labels: [ "indicator" ]
+    protocols:
+      backend: { mode: "physical" }
+      transport: { type: "can", bus: "can0" }
+  - name: "control-node-can-mute-button"
+    profileName: "NexusEdge-ControlNode-Indicators"
+    description: "Control Node - Mute button pressed (0x305)"
+    labels: [ "indicator" ]
+    protocols:
+      backend: { mode: "physical" }
+      transport: { type: "can", bus: "can0" }
+  - name: "control-node-can-temperature"
+    profileName: "NexusEdge-ControlNode-Env"
+    description: "Control Node - enclosure temperature, AHT20 (0x302)"
+    labels: [ "sensor" ]
+    protocols:
+      backend: { mode: "physical" }
+      transport: { type: "can", bus: "can0" }
+  - name: "control-node-can-humidity"
+    profileName: "NexusEdge-ControlNode-Env"
+    description: "Control Node - enclosure humidity, AHT20 (0x302)"
+    labels: [ "sensor" ]
+    protocols:
+      backend: { mode: "physical" }
+      transport: { type: "can", bus: "can0" }
+  - name: "control-node-can-voltage"
+    profileName: "NexusEdge-ControlNode-Power"
+    description: "Control Node - the Pi's 5 V rail voltage, INA226 #1 (0x306)"
+    labels: [ "sensor" ]
+    protocols:
+      backend: { mode: "physical" }
+      transport: { type: "can", bus: "can0" }
+  - name: "control-node-can-current"
+    profileName: "NexusEdge-ControlNode-Power"
+    description: "Control Node - the Pi's 5 V rail current, INA226 #1 (0x306)"
+    labels: [ "sensor" ]
+    protocols:
+      backend: { mode: "physical" }
+      transport: { type: "can", bus: "can0" }
+  - name: "control-node-can-power"
+    profileName: "NexusEdge-ControlNode-Power"
+    description: "Control Node - the Pi's 5 V rail power, INA226 #1 (0x307)"
+    labels: [ "sensor" ]
+    protocols:
+      backend: { mode: "physical" }
+      transport: { type: "can", bus: "can0" }
+  - name: "control-node-can-fan"
+    profileName: "NexusEdge-ControlNode-Fan"
+    description: "Control Node - fan speed command, 0-100 % (0x308)"
+    labels: [ "actuator" ]
+    protocols:
+      backend: { mode: "physical" }
+      transport: { type: "can", bus: "can0" }
+  - name: "control-node-can-fan-duty"
+    profileName: "NexusEdge-ControlNode-Fan"
+    description: "Control Node - fan duty the node applies (0x309)"
+    labels: [ "sensor" ]
+    protocols:
+      backend: { mode: "physical" }
+      transport: { type: "can", bus: "can0" }
+  - name: "control-node-can-fan-failsafe"
+    profileName: "NexusEdge-ControlNode-Fan"
+    description: "Control Node - fan failsafe (node forces 100 %) (0x309)"
+    labels: [ "indicator" ]
+    protocols:
+      backend: { mode: "physical" }
+      transport: { type: "can", bus: "can0" }
