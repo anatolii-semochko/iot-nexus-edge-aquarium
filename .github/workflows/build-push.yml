@@ -48,7 +48,11 @@ jobs:
         run: |
           set -e
           repo="${{ github.repository_owner }}/iot-nexus-edge"
-          if gh api "repos/${repo}/branches/${GITHUB_REF_NAME}" >/dev/null 2>&1; then
+          # .core-ref names the core branch this branch builds against when the
+          # names differ (feat/development-2 here, feature/development-3 there)
+          if [ -s .core-ref ]; then
+            echo "ref=$(tr -d '[:space:]' < .core-ref)" >> "$GITHUB_OUTPUT"
+          elif gh api "repos/${repo}/branches/${GITHUB_REF_NAME}" >/dev/null 2>&1; then
             echo "ref=${GITHUB_REF_NAME}" >> "$GITHUB_OUTPUT"
           else
             default_branch=$(gh api "repos/${repo}" --jq .default_branch)
