@@ -205,6 +205,7 @@ services:
         VITE_PROJECT_NAME: ${PROJECT_NAME}
         VITE_NODE_ENV: ${NODE_ENV:-production}
         VITE_SIMULATION_BADGE: ${SIMULATION_BADGE:-}
+        VITE_DEFAULT_THEME: ${DEFAULT_THEME:-auto}
     container_name: nexus-edge-aquarium-ui
     restart: unless-stopped
     env_file: .env
