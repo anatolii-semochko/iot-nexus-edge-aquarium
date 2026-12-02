@@ -9,11 +9,12 @@
 //   alone.
 import React from 'react'
 import { dashboardRegistry } from 'src/dashboardRegistry'
-import AquariumDashboard from './AquariumDashboard'
-import PhotoAvatar from './PhotoAvatar'
 import { packageT } from 'src/i18n'
 // the package's words (its own locales/, then the core's)
 const t = packageT('aquarium-dashboard')
+// loaded when first shown (2026-12-02: the panels were in the main chunk - the page's start)
+const AquariumDashboard = React.lazy(() => import('./AquariumDashboard'))
+const PhotoAvatar = React.lazy(() => import('./PhotoAvatar'))
 
 // (a .js file - no JSX)
 const h = React.createElement

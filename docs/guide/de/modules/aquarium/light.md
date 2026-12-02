@@ -30,7 +30,7 @@ Vorlagenbibliothek.
 
 ![Die Steuerung des Lichts](screen:aq-light-control)
 
-- **Aktive Vorlage** - ihr Typ und die Vorlage selbst; der Ein/Aus-Knopf
+- **Aktive Vorlage** - ihr Typ und die Vorlage selbst; der Ein-/Aus-Knopf
   schaltet nur AUTO ab (manuell und Test laufen weiter).
 - **Schnelltest** - eine Dauer in Sekunden und der Startknopf.
 - **Der Rahmen** - der Modus (AUTO, MANUAL, TEST, OFF), **Wh/D**, **Max**

@@ -5,11 +5,15 @@
 // `src/` alias (vite.config.mjs, nexus-edge core) resolves back into
 // core's own apps/ui/src/ so this file can reach processTypeRegistry
 // despite living outside that package.
+import React from 'react'
 import { dashboardRegistry } from 'src/dashboardRegistry'
 import { processTypeRegistry } from 'src/processTypeRegistry'
-import { AquariumLightControlProcessPanel } from './AquariumLightControlPanel'
 import AquariumLightControlSettingsSection from './AquariumLightControlSettingsSection'
 import { packageT } from 'src/i18n'
+// loaded when first shown (2026-12-02: the panels were in the main chunk - the page's start)
+const AquariumLightControlProcessPanel = React.lazy(() =>
+  import('./AquariumLightControlPanel').then((m) => ({ default: m.AquariumLightControlProcessPanel })),
+)
 // the package's words (its own locales/, then the core's)
 const t = packageT('aquarium-light-control')
 

@@ -1,12 +1,15 @@
 // Private process-kind UI registration (nexus-edge AGENTS.md section 31) -
 // loaded by core's import.meta.glob('plugins/*/ui/register.js').
+import React from 'react'
 import { processTypeRegistry } from 'src/processTypeRegistry'
-import AquariumControlPanel from './AquariumControlPanel'
-import Co2ControlPanel from './Co2ControlPanel'
-import DosingPanel from './DosingPanel'
-import SimulationPanel from './SimulationPanel'
-import WaterQualityPanel from './WaterQualityPanel'
 import { makeModuleSignalingSection } from './ModuleSignalingSection'
+
+// loaded when first shown (2026-12-02: the panels were in the main chunk - the page's start)
+const AquariumControlPanel = React.lazy(() => import('./AquariumControlPanel'))
+const Co2ControlPanel = React.lazy(() => import('./Co2ControlPanel'))
+const DosingPanel = React.lazy(() => import('./DosingPanel'))
+const SimulationPanel = React.lazy(() => import('./SimulationPanel'))
+const WaterQualityPanel = React.lazy(() => import('./WaterQualityPanel'))
 
 processTypeRegistry.registerPanel('aquarium-control', AquariumControlPanel)
 // The settings popups hold only the technical part - who gets the

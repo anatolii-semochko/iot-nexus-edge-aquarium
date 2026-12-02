@@ -1,9 +1,10 @@
 import React from 'react'
 import { dashboardRegistry } from 'src/dashboardRegistry'
-import AquariumDemo from './AquariumDemo'
 import { packageT } from 'src/i18n'
 // the package's words (its own locales/, then the core's)
 const t = packageT('aquarium-demo')
+// loaded when first shown (2026-12-02: it was in the main chunk - the page's start)
+const AquariumDemo = React.lazy(() => import('./AquariumDemo'))
 
 // The aquarium demo (AGENTS_TO_DO.md 2026-10-16, tech debt 16) - a system
 // Dashboard component (no process): the demo aquarium with its element

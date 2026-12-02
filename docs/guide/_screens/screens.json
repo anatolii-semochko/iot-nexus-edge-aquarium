@@ -457,7 +457,7 @@
         "wait": 700
       },
       {
-        "js": "(()=>{const m=[...document.querySelectorAll('.modal.show')].pop(); const r=[...m.querySelectorAll('tbody tr')].find(t=>[...t.cells].some(c=>c.textContent.trim()==='Sunny Day')); if(!r) return; [...r.querySelectorAll('button')].pop().click(); setTimeout(()=>r.scrollIntoView({block:'start'}),400);})()"
+        "js": "(()=>{const m=[...document.querySelectorAll('.modal.show')].pop(); const r=[...m.querySelectorAll('tbody tr')].find(t=>[...t.cells].some(c=>c.textContent.trim().endsWith('Sunny Day'))); if(!r) return; [...r.querySelectorAll('button')].pop().click(); setTimeout(()=>r.scrollIntoView({block:'start'}),400);})()"
       },
       {
         "wait": 1200
@@ -486,7 +486,7 @@
         "wait": 700
       },
       {
-        "js": "(()=>{const m=[...document.querySelectorAll('.modal.show')].pop(); const r=[...m.querySelectorAll('tbody tr')].find(t=>[...t.cells].some(c=>c.textContent.trim()==='Tropical Sun')); if(!r) return; [...r.querySelectorAll('button')].pop().click(); setTimeout(()=>r.scrollIntoView({block:'start'}),400);})()"
+        "js": "(()=>{const m=[...document.querySelectorAll('.modal.show')].pop(); const r=[...m.querySelectorAll('tbody tr')].find(t=>[...t.cells].some(c=>c.textContent.trim().endsWith('Tropical Sun'))); if(!r) return; [...r.querySelectorAll('button')].pop().click(); setTimeout(()=>r.scrollIntoView({block:'start'}),400);})()"
       },
       {
         "wait": 1200
@@ -515,7 +515,7 @@
         "wait": 700
       },
       {
-        "js": "(()=>{const m=[...document.querySelectorAll('.modal.show')].pop(); const r=[...m.querySelectorAll('tbody tr')].find(t=>[...t.cells].some(c=>c.textContent.trim()==='Summer Day')); if(!r) return; [...r.querySelectorAll('button')].pop().click(); setTimeout(()=>r.scrollIntoView({block:'start'}),400);})()"
+        "js": "(()=>{const m=[...document.querySelectorAll('.modal.show')].pop(); const r=[...m.querySelectorAll('tbody tr')].find(t=>[...t.cells].some(c=>c.textContent.trim().endsWith('Summer Day'))); if(!r) return; [...r.querySelectorAll('button')].pop().click(); setTimeout(()=>r.scrollIntoView({block:'start'}),400);})()"
       },
       {
         "wait": 1200
@@ -544,7 +544,7 @@
         "wait": 700
       },
       {
-        "js": "(()=>{const m=[...document.querySelectorAll('.modal.show')].pop(); const r=[...m.querySelectorAll('tbody tr')].find(t=>[...t.cells].some(c=>c.textContent.trim()==='Siesta')); if(!r) return; [...r.querySelectorAll('button')].pop().click(); setTimeout(()=>r.scrollIntoView({block:'start'}),400);})()"
+        "js": "(()=>{const m=[...document.querySelectorAll('.modal.show')].pop(); const r=[...m.querySelectorAll('tbody tr')].find(t=>[...t.cells].some(c=>c.textContent.trim().endsWith('Siesta'))); if(!r) return; [...r.querySelectorAll('button')].pop().click(); setTimeout(()=>r.scrollIntoView({block:'start'}),400);})()"
       },
       {
         "wait": 1200
@@ -573,7 +573,7 @@
         "wait": 700
       },
       {
-        "js": "(()=>{const m=[...document.querySelectorAll('.modal.show')].pop(); const r=[...m.querySelectorAll('tbody tr')].find(t=>[...t.cells].some(c=>c.textContent.trim()==='Summer Day')); if(!r) return; [...r.querySelectorAll('button')].pop().click(); setTimeout(()=>r.scrollIntoView({block:'start'}),400);})()"
+        "js": "(()=>{const m=[...document.querySelectorAll('.modal.show')].pop(); const r=[...m.querySelectorAll('tbody tr')].find(t=>[...t.cells].some(c=>c.textContent.trim().endsWith('Summer Day'))); if(!r) return; [...r.querySelectorAll('button')].pop().click(); setTimeout(()=>r.scrollIntoView({block:'start'}),400);})()"
       },
       {
         "wait": 1200
@@ -602,7 +602,7 @@
         "wait": 700
       },
       {
-        "js": "(()=>{const m=[...document.querySelectorAll('.modal.show')].pop(); const r=[...m.querySelectorAll('tbody tr')].find(t=>[...t.cells].some(c=>c.textContent.trim()==='Siesta')); if(!r) return; [...r.querySelectorAll('button')].pop().click(); setTimeout(()=>r.scrollIntoView({block:'start'}),400);})()"
+        "js": "(()=>{const m=[...document.querySelectorAll('.modal.show')].pop(); const r=[...m.querySelectorAll('tbody tr')].find(t=>[...t.cells].some(c=>c.textContent.trim().endsWith('Siesta'))); if(!r) return; [...r.querySelectorAll('button')].pop().click(); setTimeout(()=>r.scrollIntoView({block:'start'}),400);})()"
       },
       {
         "wait": 1200
@@ -631,7 +631,7 @@
         "wait": 700
       },
       {
-        "js": "(()=>{const m=[...document.querySelectorAll('.modal.show')].pop(); const r=[...m.querySelectorAll('tbody tr')].find(t=>[...t.cells].some(c=>c.textContent.trim()==='Summer Day')); if(!r) return; [...r.querySelectorAll('button')].pop().click(); setTimeout(()=>r.scrollIntoView({block:'start'}),400);})()"
+        "js": "(()=>{const m=[...document.querySelectorAll('.modal.show')].pop(); const r=[...m.querySelectorAll('tbody tr')].find(t=>[...t.cells].some(c=>c.textContent.trim().endsWith('Summer Day'))); if(!r) return; [...r.querySelectorAll('button')].pop().click(); setTimeout(()=>r.scrollIntoView({block:'start'}),400);})()"
       },
       {
         "wait": 1200
@@ -667,7 +667,7 @@
         "wait": 700
       },
       {
-        "js": "(()=>{const m=[...document.querySelectorAll('.modal.show')].pop(); const r=[...m.querySelectorAll('tbody tr')].find(t=>[...t.cells].some(c=>c.textContent.trim()==='Summer Day')); if(!r) return; [...r.querySelectorAll('button')].pop().click(); setTimeout(()=>r.scrollIntoView({block:'start'}),400);})()"
+        "js": "(()=>{const m=[...document.querySelectorAll('.modal.show')].pop(); const r=[...m.querySelectorAll('tbody tr')].find(t=>[...t.cells].some(c=>c.textContent.trim().endsWith('Summer Day'))); if(!r) return; [...r.querySelectorAll('button')].pop().click(); setTimeout(()=>r.scrollIntoView({block:'start'}),400);})()"
       },
       {
         "wait": 1200
