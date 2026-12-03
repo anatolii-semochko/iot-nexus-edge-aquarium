@@ -100,7 +100,7 @@ export function targetBand(
   def: (TargetDef & { service: string }) | null,
   configs: { control: any; co2: any },
   gaugeEntry: { target?: number | null; hysteresis?: number | null } | undefined,
-  co2Metrics: { target?: { open: number; close: number } | null } | null | undefined,
+  co2Metrics: { target?: { open: number; close: number } | null; windowOpen?: boolean } | null | undefined,
 ): { low: number; high: number } | null {
   if (!def) return null;
   const read = (b: Binding) => b.path.reduce((o: any, k) => (o == null ? undefined : o[k]), b.owner === "co2" ? configs.co2 : configs.control);
@@ -111,7 +111,9 @@ export function targetBand(
   }
   if (def.kind === "point") {
     if (def.unit !== undefined) {
-      // relative (pH drop, CO2 mg/L): the pH band the CO2 process holds now
+      // relative (pH drop, CO2 mg/L): the pH band the CO2 process holds now -
+      // none outside its CO2 window (no CO2 at night, the pH rises by design)
+      if (co2Metrics?.windowOpen === false) return null;
       const t = co2Metrics?.target;
       return t ? { low: t.close, high: t.open } : null;
     }
