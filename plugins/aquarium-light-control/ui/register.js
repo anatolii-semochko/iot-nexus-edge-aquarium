@@ -14,11 +14,14 @@ import { packageT } from 'src/i18n'
 const AquariumLightControlProcessPanel = React.lazy(() =>
   import('./AquariumLightControlPanel').then((m) => ({ default: m.AquariumLightControlProcessPanel })),
 )
+const AquariumLightControlCard = React.lazy(() =>
+  import('./AquariumLightControlPanel').then((m) => ({ default: m.AquariumLightControlCard })),
+)
 // the package's words (its own locales/, then the core's)
 const t = packageT('aquarium-light-control')
 
-// Processes: the control frame and the fast test only - the rest is in
-// the aquarium's Service -> Main Light (AGENTS_TO_DO.md 2026-10-15)
+// Processes: the whole panel with its tabs - a light node may run without
+// an aquarium (2026-12-06); the aquarium's Service -> Main Light shows it too
 processTypeRegistry.registerPanel('aquarium-light-control', AquariumLightControlProcessPanel)
 // '*' - this section stages an object of several top-level config fields
 // at once (mainChannels, externalChannels, messageGroupIds, ...), not one
@@ -31,11 +34,11 @@ processTypeRegistry.registerSettingsSection(
 )
 
 // a Dashboard card per light (dashboardRegistry, 2026-10-16): its control
-// frame and the fast test - as in Processes
+// frame and the fast test
 dashboardRegistry.registerComponent({
   key: 'light.control',
   title: t('Light control'),
   description: t('The light\'s mode, power and day curves, the fast test'),
   processKind: 'aquarium-light-control',
-  Component: AquariumLightControlProcessPanel,
+  Component: AquariumLightControlCard,
 })

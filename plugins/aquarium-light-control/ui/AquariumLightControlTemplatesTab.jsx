@@ -23,11 +23,15 @@ import ConfirmDeleteButton from './ConfirmDeleteButton'
 import DefaultToggle from './DefaultToggle'
 import AquariumLightProfilePreview from './AquariumLightProfilePreview'
 import AquariumTestStopButton from './AquariumTestStopButton'
+import LiveSpectrumPlayButton from './LiveSpectrumPlayButton'
 import { DEFAULT_TEST_DURATION_SEC, startAquariumTest, stopAquariumTest, isSameTestTarget } from './aquariumTest'
 import { BORDER_GREY } from './theme'
 import { packageT } from 'src/i18n'
 // the package's words (its own locales/, then the core's)
 const tr = packageT('aquarium-light-control')
+
+// A channel's slider moves in 1 % of its own max power.
+const CHANNEL_STEPS = 100
 
 // Left-of-thumb fill for the channel regulator sliders (AGENTS_TO_DO.md
 // 2026-09-06, "сіренький бар... замалювати кольором з конфігу, але
@@ -365,18 +369,9 @@ const AquariumLightControlTemplatesTab = ({ process }) => {
     // error banner (AGENTS_TO_DO.md 2026-09-07, direct instruction: only
     // disable the button, never show an error block for this).
     const canIncreasePower = !enabledChannels.some(({ channel, i }) => draft.channelWatts[i] >= channel.maxPowerWatts - 1e-6)
-    // Test/Stop epic - "динамічно" (AGENTS_TO_DO.md 2026-09-21 spec's
-    // own words) means whatever is CURRENTLY in the form (a snapshot at
-    // the moment Test is clicked), contrasted with the list row's own
-    // "статично" saved-template apply above - not a continuously-
-    // re-applied live stream while dragging, which `startTest`'s own
-    // static one-shot write doesn't support anyway (re-clicking Test
-    // after a slider move re-snapshots). `draftToPayload` already
-    // converts the draft's own absolute-Watts shape into
-    // `basePowerWatts`/`channelSpectrum` at the save boundary - reused
-    // here for the SAME conversion, just not persisted.
+    // Play here - a live preview of the form (LiveSpectrumPlayButton): the
+    // draft's absolute Watts converted the way a save does, not persisted.
     const { basePowerWatts, channelSpectrum } = draftToPayload(draft)
-    const isTestingThis = isSameTestTarget(liveTest, 'liveSpectrum')
     return (
       <div className="py-1 px-2">
         {/* "як в Day Profiles" layout (AGENTS_TO_DO.md 2026-09-21) - left
@@ -414,18 +409,11 @@ const AquariumLightControlTemplatesTab = ({ process }) => {
                 incrementDisabled={!canIncreasePower}
                 onCommit={(v) => setTotalPower(id, v)}
               />
-              <AquariumTestStopButton
-                active={isTestingThis}
-                disabled={id === 'new'}
-                onStart={() =>
-                  startAquariumTest(process.id, {
-                    kind: 'liveSpectrum',
-                    channelSpectrum,
-                    basePowerWatts,
-                    durationMs: DEFAULT_TEST_DURATION_SEC * 1000,
-                  })
-                }
-                onStop={() => stopAquariumTest(process.id)}
+              <LiveSpectrumPlayButton
+                processId={process.id}
+                channelSpectrum={channelSpectrum}
+                basePowerWatts={basePowerWatts}
+                liveTest={liveTest}
                 label={draft.name || tr('Test')}
               />
             </div>
@@ -463,13 +451,13 @@ const AquariumLightControlTemplatesTab = ({ process }) => {
                   className="channel-power-range flex-grow-1"
                   min={0}
                   max={channel.maxPowerWatts}
-                  step={0.1}
+                  step={channel.maxPowerWatts / CHANNEL_STEPS}
                   value={watts}
                   style={channelRangeStyle(channel.color, fillPercent)}
                   onChange={(e) => setChannelWatts(id, i, Number(e.target.value))}
                 />
-                <span className="text-body-secondary small text-end" style={{ width: '3.5rem', flex: '0 0 auto' }}>
-                  {watts.toFixed(1)}W
+                <span className="text-body-secondary small text-end text-nowrap" style={{ width: '7rem', flex: '0 0 auto' }}>
+                  {Math.round(fillPercent)}% · {watts.toFixed(2)}W
                 </span>
               </div>
             )

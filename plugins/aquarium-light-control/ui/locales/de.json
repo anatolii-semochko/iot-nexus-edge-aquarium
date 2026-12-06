@@ -143,5 +143,12 @@
   "Year": "Jahr",
   "Year Profile": "Jahresprofil",
   "sec": "s",
-  "{{name}}, {{toFixed}}Wh/day": "{{name}}, {{toFixed}}Wh/Tag"
+  "{{name}}, {{toFixed}}Wh/day": "{{name}}, {{toFixed}}Wh/Tag",
+  "The light node keeps these channels off:": "Der Lichtknoten hält diese Kanäle ausgeschaltet:",
+  "its current sensor (INA219) does not answer": "der Stromsensor (INA219) antwortet nicht",
+  "over its power limit": "Leistung über dem Kanallimit",
+  "open string - no current at the set duty": "LED-Strang unterbrochen - kein Strom beim eingestellten Tastgrad",
+  "current without PWM - the driver is stuck on": "Strom ohne PWM - der Treiber schaltet nicht ab",
+  "fault": "Störung",
+  "Clear faults": "Störungen quittieren"
 }

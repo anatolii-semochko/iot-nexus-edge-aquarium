@@ -143,5 +143,12 @@
   "Year": "Año",
   "Year Profile": "Perfil anual",
   "sec": "s",
-  "{{name}}, {{toFixed}}Wh/day": "{{name}}, {{toFixed}}Wh/día"
+  "{{name}}, {{toFixed}}Wh/day": "{{name}}, {{toFixed}}Wh/día",
+  "The light node keeps these channels off:": "El nodo de luz mantiene apagados estos canales:",
+  "its current sensor (INA219) does not answer": "su sensor de corriente (INA219) no responde",
+  "over its power limit": "potencia por encima del límite del canal",
+  "open string - no current at the set duty": "tira de LED abierta - sin corriente con el ciclo de trabajo fijado",
+  "current without PWM - the driver is stuck on": "corriente sin PWM - el driver no se apaga",
+  "fault": "fallo",
+  "Clear faults": "Restablecer fallos"
 }

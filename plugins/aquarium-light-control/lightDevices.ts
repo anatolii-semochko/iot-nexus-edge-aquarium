@@ -7,7 +7,12 @@
  * the config's mainChannels / externalChannels order):
  * - light node: "light-heartbeat", "light-target-k" / "light-actual-k"
  *   (a main channel's power target / measured power), "light-dimmer-k" (an
- *   external channel);
+ *   external channel); a real board (not simulated) also "light-state-k" /
+ *   "light-current-k" (a main channel's state code / string current, mA),
+ *   "light-max-k" / "light-max-stored-k" (its power limit in the node's
+ *   flash: the one to set / the one the node keeps), "light-clear-faults"
+ *   (clears every channel's latched fault),
+ *   "light-supply-voltage", "light-faults" (the latched-fault channel mask);
  * - panel node: "panel-heartbeat", "panel-display", "panel-buzzer",
  *   "panel-button-auto", "panel-button-manual-short",
  *   "panel-button-manual-long".
@@ -20,6 +25,13 @@ export const LIGHT_ROLES = {
   target: (k: number) => `light-target-${k}`,
   actual: (k: number) => `light-actual-${k}`,
   dimmer: (k: number) => `light-dimmer-${k}`,
+  state: (k: number) => `light-state-${k}`,
+  current: (k: number) => `light-current-${k}`,
+  max: (k: number) => `light-max-${k}`,
+  maxStored: (k: number) => `light-max-stored-${k}`,
+  supplyVoltage: "light-supply-voltage",
+  faults: "light-faults",
+  clearFaults: "light-clear-faults",
 };
 export const PANEL_ROLES = {
   heartbeat: "panel-heartbeat",
@@ -41,6 +53,8 @@ export function withLightDevices(config: any, light: RoleMap, panel: RoleMap): a
   return {
     ...config,
     lightHeartbeatDeviceId: light.get(LIGHT_ROLES.heartbeat),
+    // a real board only
+    clearFaultsDeviceId: light.get(LIGHT_ROLES.clearFaults),
     panelHeartbeatDeviceId: panel.get(PANEL_ROLES.heartbeat),
     displayDeviceId: panel.get(PANEL_ROLES.display),
     buzzerDeviceId: panel.get(PANEL_ROLES.buzzer),
@@ -48,7 +62,15 @@ export function withLightDevices(config: any, light: RoleMap, panel: RoleMap): a
     button2ShortCounterDeviceId: panel.get(PANEL_ROLES.buttonShort),
     button2LongCounterDeviceId: panel.get(PANEL_ROLES.buttonLong),
     mainChannels: Array.isArray(config?.mainChannels)
-      ? config.mainChannels.map((c: any, i: number) => ({ ...c, targetDeviceId: light.get(LIGHT_ROLES.target(i + 1)), actualDeviceId: light.get(LIGHT_ROLES.actual(i + 1)) }))
+      ? config.mainChannels.map((c: any, i: number) => ({
+          ...c,
+          targetDeviceId: light.get(LIGHT_ROLES.target(i + 1)),
+          actualDeviceId: light.get(LIGHT_ROLES.actual(i + 1)),
+          // a real board only (none on a simulated node)
+          stateDeviceId: light.get(LIGHT_ROLES.state(i + 1)),
+          maxDeviceId: light.get(LIGHT_ROLES.max(i + 1)),
+          maxStoredDeviceId: light.get(LIGHT_ROLES.maxStored(i + 1)),
+        }))
       : config?.mainChannels,
     externalChannels: Array.isArray(config?.externalChannels)
       ? config.externalChannels.map((c: any, i: number) => ({ ...c, deviceId: light.get(LIGHT_ROLES.dimmer(i + 1)) }))

@@ -143,5 +143,12 @@
   "Year": "Рік",
   "Year Profile": "Профіль року",
   "sec": "с",
-  "{{name}}, {{toFixed}}Wh/day": "{{name}}, {{toFixed}}Wh/добу"
+  "{{name}}, {{toFixed}}Wh/day": "{{name}}, {{toFixed}}Wh/добу",
+  "The light node keeps these channels off:": "Нода світла тримає ці канали вимкненими:",
+  "its current sensor (INA219) does not answer": "не відповідає датчик струму (INA219)",
+  "over its power limit": "потужність вища за межу каналу",
+  "open string - no current at the set duty": "обрив гірлянди - немає струму при заданому заповненні",
+  "current without PWM - the driver is stuck on": "струм без ШІМ - драйвер не вимикається",
+  "fault": "аварія",
+  "Clear faults": "Скинути аварії"
 }

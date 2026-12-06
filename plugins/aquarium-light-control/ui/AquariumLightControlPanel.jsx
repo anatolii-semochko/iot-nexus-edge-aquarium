@@ -37,6 +37,14 @@ import { packageT } from 'src/i18n'
 // the package's words (its own locales/, then the core's)
 const tr = packageT('aquarium-light-control')
 
+// A real board's channel fault codes (firmware src/config.h ChannelState, 10+).
+const BOARD_FAULT_TEXT = {
+  10: 'its current sensor (INA219) does not answer',
+  11: 'over its power limit',
+  12: 'open string - no current at the set duty',
+  13: 'current without PWM - the driver is stuck on',
+}
+
 // Labels renamed 2026-09-12 (Seasons/profile-hierarchy spec,
 // AGENTS_TO_DO.md) - these three become the bottom three levels of a
 // planned 6-level profile hierarchy, so "Programs"/"Light Profiles"/
@@ -278,6 +286,21 @@ const ControlTab = ({ process, controls = 'all', height }) => {
   }, [controls])
   const liveTest = metrics.test ?? null
   const [testDurationSec, setTestDurationSec] = useState(DEFAULT_TEST_DURATION_SEC)
+  // a real board's latched channel faults (the process's metrics) and their clearing
+  const boardFaults = Array.isArray(metrics.boardFaults) ? metrics.boardFaults : []
+  const [clearing, setClearing] = useState(false)
+  const [clearError, setClearError] = useState(null)
+  const clearFaults = async () => {
+    setClearing(true)
+    setClearError(null)
+    try {
+      await api.sendProcessCommand(process.id, 'clearFaults')
+    } catch (e) {
+      setClearError(e?.message ?? String(e))
+    } finally {
+      setClearing(false)
+    }
+  }
   const mainChannels = process.config.mainChannels ?? []
   const hasPlantChannels = mainChannels.some((c) => c.enabled && c.isPlant)
   // Fixed system-aggregate ceiling - kept only as the chart's own
@@ -787,6 +810,26 @@ const ControlTab = ({ process, controls = 'all', height }) => {
           .aq-active-template > .input-group > .form-select:first-of-type { flex: 0 0 7rem !important; }
         }
       `}</style>
+      {/* A real board's latched faults: the node keeps such a channel off until cleared - after the
+          cause is fixed (a channel still faulty latches again at once). */}
+      {controls !== 'none' && boardFaults.length > 0 && (
+        <CAlert color="danger" className="d-flex flex-wrap align-items-center column-gap-3 row-gap-2 py-2 mb-2">
+          <div className="me-auto">
+            <strong>{tr('The light node keeps these channels off:')}</strong>
+            {boardFaults.map((f) => (
+              <div key={f.channel}>
+                {f.name}: {tr(BOARD_FAULT_TEXT[f.state] ?? 'fault')}
+              </div>
+            ))}
+            {clearError && <div className="small">{clearError}</div>}
+          </div>
+          {metrics.canClearFaults && (
+            <CButton color="danger" variant="outline" size="sm" disabled={clearing} onClick={clearFaults}>
+              {tr('Clear faults')}
+            </CButton>
+          )}
+        </CAlert>
+      )}
       {/* One row (AGENTS_TO_DO.md 2026-09-27): what AUTO plays + this tab's
           own Test/Stop. Mode, Total/Day, Max, the clock and live power
           moved into the control frame below the row. Type + Template +
@@ -1000,12 +1043,19 @@ const AquariumLightControlPanel = ({ process }) => {
 }
 
 /**
- * The light process's row in Processes (AGENTS_TO_DO.md 2026-10-15): its
- * control frame and the fast test only - the profiles, curves and
- * templates are edited in the aquarium's Service -> Main Light (this same
- * panel, whole), not repeated here.
+ * The light process's row in Processes: the whole panel with its tabs - a
+ * light node may run without an aquarium (2026-12-06; from 2026-10-15 to
+ * then the row had the control frame only, the library being edited in the
+ * aquarium's Service -> Main Light - which a light of its own lacks).
  */
 export const AquariumLightControlProcessPanel = ({ process }) => (
+  <div className="pt-0 pb-3 px-2">
+    <AquariumLightControlPanel process={process} />
+  </div>
+)
+
+/** A Dashboard card per light: its control frame and the fast test only. */
+export const AquariumLightControlCard = ({ process }) => (
   <div className="pt-0 pb-3 px-2">
     <ControlTab process={process} controls="fastTest" />
   </div>

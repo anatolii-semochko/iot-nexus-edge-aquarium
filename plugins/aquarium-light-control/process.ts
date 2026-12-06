@@ -37,6 +37,13 @@ import { DEFAULT_TEST_DURATION_SEC } from "./testPlayback.ts";
 import { inQuietHours } from "../aquarium/messages.ts";
 import { createNodeRoleCache, withLightDevices } from "./lightDevices.ts";
 
+// A channel target's decimals (W): 1 mW - fine enough for a 1 W channel's
+// 1 % steps, coarse enough to drop floating-point noise (divided by a whole
+// power of ten, so 0.3 stays 0.3, not 0.30000000000000004).
+const TARGET_W_DECIMALS = 3;
+const TARGET_W_SCALE = 10 ** TARGET_W_DECIMALS;
+const roundTargetW = (watts: number) => Math.round(watts * TARGET_W_SCALE) / TARGET_W_SCALE;
+
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- registry/apiClient/logger/alarm-policy types live in nexus-edge's own orchestrator package, not importable here (see file header) - keeping this file dependency-free is the point, not a shortcut.
 export default function registerAquariumLightControl(
   register: any,
@@ -101,6 +108,37 @@ export default function registerAquariumLightControl(
   // requirement - a channel ramping toward a fresh target must not be
   // flagged as an error just because it hasn't arrived yet.)
   const mainTargetChangedAt = new Map<string, number>();  // keyed `${processId}:${channelIndex}`
+
+  // A real board (CAN, plugins/nodes/aquarium-light-control/firmware
+  // src/config.h ChannelState): its channel state codes the process acts on.
+  const BOARD_NOT_CONFIGURED = 2;
+  const BOARD_LIMITED = 3;
+  const BOARD_FAULTS: Record<number, string> = {
+    10: "its current sensor (INA219) does not answer",
+    11: "over its power limit",
+    12: "open string - no current at the set duty",
+    13: "current without PWM - the driver is stuck on",
+  };
+  // The node keeps each channel's power limit in its flash; the process
+  // keeps it equal to the channel's maxPowerWatts - set when the stored one
+  // (the node's report) differs, at most once per MAX_SYNC_MS (the node
+  // answers a refused value with the one it keeps - no write every tick).
+  const MAX_SYNC_MS = 30_000;
+  const maxSyncAt = new Map<string, number>();  // keyed `${processId}:${channelIndex}`
+  async function syncBoardMax(processId: number, i: number, channel: any, values: Map<number, unknown>, now: number): Promise<void> {
+    if (channel.maxDeviceId === undefined || !Number.isFinite(channel.maxPowerWatts)) return;
+    const want = Math.round(channel.maxPowerWatts * 100) / 100;
+    const stored = channel.maxStoredDeviceId !== undefined ? Number(values.get(channel.maxStoredDeviceId)) : NaN;
+    if (Number.isFinite(stored) && Math.abs(stored - want) < 0.005) return;
+    const key = `${processId}:${i}`;
+    if (now - (maxSyncAt.get(key) ?? 0) < MAX_SYNC_MS) return;
+    maxSyncAt.set(key, now);
+    try {
+      await apiClient.setDeviceAuto(channel.maxDeviceId, want);
+    } catch (err) {
+      logger.warn({ processId, channel: i, err }, "failed to set the light node's channel limit");
+    }
+  }
   const mainLastTarget = new Map<string, number>();  // same key - this process's own last-commanded target
 
   // Display scroll offset for the Warnings/Errors "бігуча стрічка"
@@ -172,7 +210,7 @@ export default function registerAquariumLightControl(
       if (!channel?.enabled || channel.targetDeviceId === undefined) continue;
       let targetW = targets[i] ?? 0;
       if (channel.maxPowerWatts !== undefined) targetW = Math.min(targetW, channel.maxPowerWatts);
-      targetW = Math.round(targetW * 10) / 10;
+      targetW = roundTargetW(targetW);
       await apiClient.setDeviceAuto(channel.targetDeviceId, targetW);
       totalPowerW += targetW;
       if (channel.isPlant) plantPowerW += targetW;
@@ -366,6 +404,7 @@ export default function registerAquariumLightControl(
       button1CounterDeviceId,
       button2ShortCounterDeviceId,
       button2LongCounterDeviceId,
+      clearFaultsDeviceId,
     } = await configWithDevices(process.config);
 
     if (
@@ -379,6 +418,21 @@ export default function registerAquariumLightControl(
         "aquarium-light-control process is missing lightNodeId/panelNodeId/mainChannels/externalChannels",
       );
       return;
+    }
+
+    // One-shot commands (process_commands): "clearFaults" - a real board
+    // clears every channel's latched fault (a new value each time - every
+    // command reaches the node as a write).
+    for (const command of process.commands ?? []) {
+      let result: unknown = { ok: true };
+      try {
+        if (command.action !== "clearFaults") throw new Error(`unknown command ${command.action}`);
+        if (clearFaultsDeviceId === undefined) throw new Error("the light node has no fault clearing (not a real board)");
+        await apiClient.setDeviceAuto(clearFaultsDeviceId, command.id);
+      } catch (err) {
+        result = { error: err instanceof Error ? err.message : String(err) };
+      }
+      await apiClient.completeCommand(process.id, command.id, result).catch(() => undefined);
     }
 
     const tolerance = (powerTolerancePercent ?? 5) / 100;
@@ -671,6 +725,9 @@ export default function registerAquariumLightControl(
     let plantPowerW = 0;
     let nonPlantPowerW = 0;
     const errorEntries: { code: string; level: number; text: string }[] = [];
+    const warningEntries: { code: string; level: number; text: string }[] = [];
+    // a real board's latched faults - the Control tab lists them with the "clear" button
+    const boardFaults: { channel: number; name: string; state: number }[] = [];
 
     if (runningTest) {
       totalPowerW = runningTest.lastTotals.totalPowerW;
@@ -680,9 +737,11 @@ export default function registerAquariumLightControl(
       // every channel's measured power in ONE batch read (core POST
       // /devices/values, nexus-edge AGENTS.md section 88) - not one EdgeX
       // round trip per channel per tick
+      // - and a real board's channel states and stored limits with them
       const actualIds = mainChannels
-        .filter((c: any) => c?.enabled && c.actualDeviceId !== undefined)
-        .map((c: any) => c.actualDeviceId as number);
+        .filter((c: any) => c?.enabled)
+        .flatMap((c: any) => [c.actualDeviceId, c.stateDeviceId, c.maxStoredDeviceId])
+        .filter((id: unknown): id is number => id !== undefined);
       const actuals = new Map<number, unknown>();
       if (actualIds.length > 0 && typeof apiClient.getDeviceValues === "function") {
         const { values } = await apiClient.getDeviceValues(actualIds);
@@ -715,8 +774,9 @@ export default function registerAquariumLightControl(
         // tick as the noise itself shifts by float epsilon - reading as
         // a value that's both too long and constantly "blinking" even
         // when the real target hasn't meaningfully changed
-        // (AGENTS_TO_DO.md, 2026-09-15 - "Довгі і блимають").
-        targetW = Math.round(targetW * 10) / 10;
+        // (AGENTS_TO_DO.md, 2026-09-15 - "Довгі і блимають"). To 1 mW,
+        // not 0.1 W: a 1 W channel would move in 10 % steps (2026-12-06).
+        targetW = roundTargetW(targetW);
 
         // Grace-period clock keys off THIS process's own last-commanded
         // target (a local comparison, not a getDevice round trip before
@@ -729,10 +789,29 @@ export default function registerAquariumLightControl(
           mainLastTarget.set(key, targetW);
         }
         await apiClient.setDeviceAuto(channel.targetDeviceId, targetW);
+        await syncBoardMax(process.id, i, channel, actuals, now);
 
         totalPowerW += targetW;
         if (channel.isPlant) plantPowerW += targetW;
         else nonPlantPowerW += targetW;
+
+        // a real board's own verdict on the channel (its state code)
+        const state = channel.stateDeviceId !== undefined ? Number(actuals.get(channel.stateDeviceId)) : NaN;
+        const name = channel.name ?? `Channel ${i + 1}`;
+        if (BOARD_FAULTS[state]) {
+          // latched on the node until cleared - the tolerance check below says nothing more
+          errorEntries.push({ code: `main_channel_${i}_fault`, level: 1, text: `${name}: ${BOARD_FAULTS[state]} - the node keeps it off` });
+          boardFaults.push({ channel: i + 1, name, state });
+          continue;
+        }
+        if (state === BOARD_NOT_CONFIGURED && targetW > 0) {
+          errorEntries.push({ code: `main_channel_${i}_not_configured`, level: 1, text: `${name}: no power limit on the node - it stays off` });
+          continue;
+        }
+        if (state === BOARD_LIMITED) {
+          warningEntries.push({ code: `main_channel_${i}_limited`, level: 1, text: `${name}: held at the node's limit, below the target ${targetW.toFixed(1)}W` });
+          continue;
+        }
 
         if (channel.actualDeviceId === undefined) continue;
         const actualW = Number(
@@ -757,9 +836,10 @@ export default function registerAquariumLightControl(
     }
 
     await apiClient.setCritical(process.id, errorEntries.length > 0);
-    await apiClient.setWarning(process.id, profileWarning);
+    await apiClient.setWarning(process.id, profileWarning || warningEntries.length > 0);
     // every message of this process is about the aquarium's light service (subject - nexus-edge migrations/1690000000063)
     await apiClient.syncMessages(process.id, "error", errorEntries.map((m: any) => ({ ...m, subject: "light" })));
+    await apiClient.syncMessages(process.id, "warning", warningEntries.map((m: any) => ({ ...m, subject: "light" })));
 
     // --- 6. External channels - WE blink reaction only, no template of
     // their own ("Для каналів Зовнішнього... немає зміни Потужності і
@@ -830,6 +910,8 @@ export default function registerAquariumLightControl(
       totalPowerW,
       plantPowerW,
       nonPlantPowerW,
+      boardFaults,
+      canClearFaults: clearFaultsDeviceId !== undefined,
       serverMinute: minuteOfDay,
       serverDate,
       // Test/Stop epic (AGENTS_TO_DO.md 2026-09-21) - lets every open

@@ -1,0 +1,54 @@
+# Aquarium light node - one main channel's state (frame 0x337, one per
+# channel, the channel in byte 0 - each device selects its channel with its
+# transport `prefix`). Firmware: plugins/nodes/aquarium-light-control/
+# firmware/src/config.h, CAN_ID_CHANNEL_STATUS.
+# readWrite RW everywhere - core-command (simulate, physical writes) needs it;
+# the Devices API keeps the readings read-only by capabilities.readOnly.
+name: "NexusEdge-LightChannelStatus"
+manufacturer: "NexusEdge"
+model: "light-channel-status"
+labels:
+  - "aquarium-light"
+description: "Aquarium light node - a main channel's state, PWM duty, string current and voltage"
+
+deviceResources:
+  - name: "State"
+    isHidden: false
+    description: "0 off, 1 on, 2 not configured, 3 limited, 4 unreached; 10 sensor, 11 over power, 12 open string, 13 current without PWM (10+ - latched faults)"
+    properties:
+      valueType: "Uint8"
+      readWrite: "RW"
+    attributes:
+      canId: "0x337"
+      byteOffset: 1
+  - name: "Duty"
+    isHidden: false
+    description: "PWM duty, 0-10000 (0.01 %)"
+    properties:
+      valueType: "Uint16"
+      readWrite: "RW"
+    attributes:
+      canId: "0x337"
+      byteOffset: 2
+  - name: "Current"
+    isHidden: false
+    description: "String current, mA (the INA219, averaged over the PWM)"
+    properties:
+      valueType: "Uint16"
+      readWrite: "RW"
+      units: "mA"
+    attributes:
+      canId: "0x337"
+      byteOffset: 4
+  - name: "StringVoltage"
+    isHidden: false
+    description: "String voltage, mV (sampled at 35 % duty or more, else the last value)"
+    properties:
+      valueType: "Uint16"
+      readWrite: "RW"
+      units: "mV"
+    attributes:
+      canId: "0x337"
+      byteOffset: 6
+
+deviceCommands: []

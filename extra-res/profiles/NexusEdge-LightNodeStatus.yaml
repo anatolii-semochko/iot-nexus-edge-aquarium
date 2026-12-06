@@ -1,0 +1,52 @@
+# Aquarium light node - the node's own state (frame 0x338). Firmware:
+# plugins/nodes/aquarium-light-control/firmware/src/config.h,
+# CAN_ID_NODE_STATUS.
+# readWrite RW everywhere - core-command (simulate, physical writes) needs it;
+# the Devices API keeps the readings read-only by capabilities.readOnly.
+name: "NexusEdge-LightNodeStatus"
+manufacturer: "NexusEdge"
+model: "light-node-status"
+labels:
+  - "aquarium-light"
+description: "Aquarium light node - supply voltage, latched-fault and warning channel masks, flags"
+
+deviceResources:
+  - name: "SupplyVoltage"
+    isHidden: false
+    description: "The drivers' supply voltage"
+    properties:
+      valueType: "Float32"
+      readWrite: "RW"
+      units: "V"
+    attributes:
+      canId: "0x338"
+      byteOffset: 0
+  - name: "FaultMask"
+    isHidden: false
+    description: "Channels with a latched fault, bit n - channel n+1"
+    properties:
+      valueType: "Uint8"
+      readWrite: "RW"
+    attributes:
+      canId: "0x338"
+      byteOffset: 4
+  - name: "WarningMask"
+    isHidden: false
+    description: "Channels limited or unreached, bit n - channel n+1"
+    properties:
+      valueType: "Uint8"
+      readWrite: "RW"
+    attributes:
+      canId: "0x338"
+      byteOffset: 5
+  - name: "Flags"
+    isHidden: false
+    description: "Bit 0 - the INA226 answers, bit 1 - settings from flash, bit 2 - started by the watchdog"
+    properties:
+      valueType: "Uint8"
+      readWrite: "RW"
+    attributes:
+      canId: "0x338"
+      byteOffset: 6
+
+deviceCommands: []

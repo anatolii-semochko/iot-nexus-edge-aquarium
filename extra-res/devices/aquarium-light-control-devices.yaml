@@ -164,3 +164,413 @@ deviceList:
     protocols:
       backend: { mode: "virtual" }
       virtual: { "initial.Level": 0.0 }
+
+  # The physical board on the CAN bus (2026-12-06; firmware
+  # plugins/nodes/aquarium-light-control/firmware/src/config.h, "CAN"):
+  # the same shared one-value profiles, each device's frame in its own
+  # transport canId (nexus-edge device-service, per-device CAN mapping).
+  # The virtual entries above stay - the simulated twins (a simulated node,
+  # the demo) - migration 047 points the devices here.
+  - name: "aquarium-light-can-heartbeat"
+    profileName: "NexusEdge-Heartbeat"
+    description: "Firmware's free-running counter (0x320)"
+    labels: [ "sensor" ]
+    protocols:
+      backend: { mode: "physical" }
+      transport: { type: "can", bus: "can0", canId: "0x320" }
+  - name: "aquarium-light-can-main-0-target"
+    profileName: "NexusEdge-LightPowerTarget"
+    description: "Main channel 0 (Plant 1) - target power, W (0x321)"
+    labels: [ "actuator" ]
+    protocols:
+      backend: { mode: "physical" }
+      transport: { type: "can", bus: "can0", canId: "0x321" }
+  - name: "aquarium-light-can-main-0-actual"
+    profileName: "NexusEdge-LightPowerActual"
+    description: "Main channel 0 (Plant 1) - measured power, W (0x329)"
+    labels: [ "sensor" ]
+    protocols:
+      backend: { mode: "physical" }
+      transport: { type: "can", bus: "can0", canId: "0x329" }
+  - name: "aquarium-light-can-main-1-target"
+    profileName: "NexusEdge-LightPowerTarget"
+    description: "Main channel 1 (Plant 2) - target power, W (0x322)"
+    labels: [ "actuator" ]
+    protocols:
+      backend: { mode: "physical" }
+      transport: { type: "can", bus: "can0", canId: "0x322" }
+  - name: "aquarium-light-can-main-1-actual"
+    profileName: "NexusEdge-LightPowerActual"
+    description: "Main channel 1 (Plant 2) - measured power, W (0x32A)"
+    labels: [ "sensor" ]
+    protocols:
+      backend: { mode: "physical" }
+      transport: { type: "can", bus: "can0", canId: "0x32A" }
+  - name: "aquarium-light-can-main-2-target"
+    profileName: "NexusEdge-LightPowerTarget"
+    description: "Main channel 2 (Warm white) - target power, W (0x323)"
+    labels: [ "actuator" ]
+    protocols:
+      backend: { mode: "physical" }
+      transport: { type: "can", bus: "can0", canId: "0x323" }
+  - name: "aquarium-light-can-main-2-actual"
+    profileName: "NexusEdge-LightPowerActual"
+    description: "Main channel 2 (Warm white) - measured power, W (0x32B)"
+    labels: [ "sensor" ]
+    protocols:
+      backend: { mode: "physical" }
+      transport: { type: "can", bus: "can0", canId: "0x32B" }
+  - name: "aquarium-light-can-main-3-target"
+    profileName: "NexusEdge-LightPowerTarget"
+    description: "Main channel 3 (Cold white) - target power, W (0x324)"
+    labels: [ "actuator" ]
+    protocols:
+      backend: { mode: "physical" }
+      transport: { type: "can", bus: "can0", canId: "0x324" }
+  - name: "aquarium-light-can-main-3-actual"
+    profileName: "NexusEdge-LightPowerActual"
+    description: "Main channel 3 (Cold white) - measured power, W (0x32C)"
+    labels: [ "sensor" ]
+    protocols:
+      backend: { mode: "physical" }
+      transport: { type: "can", bus: "can0", canId: "0x32C" }
+  - name: "aquarium-light-can-main-4-target"
+    profileName: "NexusEdge-LightPowerTarget"
+    description: "Main channel 4 (Red) - target power, W (0x325)"
+    labels: [ "actuator" ]
+    protocols:
+      backend: { mode: "physical" }
+      transport: { type: "can", bus: "can0", canId: "0x325" }
+  - name: "aquarium-light-can-main-4-actual"
+    profileName: "NexusEdge-LightPowerActual"
+    description: "Main channel 4 (Red) - measured power, W (0x32D)"
+    labels: [ "sensor" ]
+    protocols:
+      backend: { mode: "physical" }
+      transport: { type: "can", bus: "can0", canId: "0x32D" }
+  - name: "aquarium-light-can-main-5-target"
+    profileName: "NexusEdge-LightPowerTarget"
+    description: "Main channel 5 (Green) - target power, W (0x326)"
+    labels: [ "actuator" ]
+    protocols:
+      backend: { mode: "physical" }
+      transport: { type: "can", bus: "can0", canId: "0x326" }
+  - name: "aquarium-light-can-main-5-actual"
+    profileName: "NexusEdge-LightPowerActual"
+    description: "Main channel 5 (Green) - measured power, W (0x32E)"
+    labels: [ "sensor" ]
+    protocols:
+      backend: { mode: "physical" }
+      transport: { type: "can", bus: "can0", canId: "0x32E" }
+  - name: "aquarium-light-can-main-6-target"
+    profileName: "NexusEdge-LightPowerTarget"
+    description: "Main channel 6 (Blue) - target power, W (0x327)"
+    labels: [ "actuator" ]
+    protocols:
+      backend: { mode: "physical" }
+      transport: { type: "can", bus: "can0", canId: "0x327" }
+  - name: "aquarium-light-can-main-6-actual"
+    profileName: "NexusEdge-LightPowerActual"
+    description: "Main channel 6 (Blue) - measured power, W (0x32F)"
+    labels: [ "sensor" ]
+    protocols:
+      backend: { mode: "physical" }
+      transport: { type: "can", bus: "can0", canId: "0x32F" }
+  - name: "aquarium-light-can-main-7-target"
+    profileName: "NexusEdge-LightPowerTarget"
+    description: "Main channel 7 (Reserve) - target power, W (0x328)"
+    labels: [ "actuator" ]
+    protocols:
+      backend: { mode: "physical" }
+      transport: { type: "can", bus: "can0", canId: "0x328" }
+  - name: "aquarium-light-can-main-7-actual"
+    profileName: "NexusEdge-LightPowerActual"
+    description: "Main channel 7 (Reserve) - measured power, W (0x330)"
+    labels: [ "sensor" ]
+    protocols:
+      backend: { mode: "physical" }
+      transport: { type: "can", bus: "can0", canId: "0x330" }
+  - name: "aquarium-light-can-external-0"
+    profileName: "NexusEdge-LightDimmer"
+    description: "External channel 0 (Red) - PWM level, 0-100% (0x331)"
+    labels: [ "actuator" ]
+    protocols:
+      backend: { mode: "physical" }
+      transport: { type: "can", bus: "can0", canId: "0x331" }
+  - name: "aquarium-light-can-external-1"
+    profileName: "NexusEdge-LightDimmer"
+    description: "External channel 1 (Green) - PWM level, 0-100% (0x332)"
+    labels: [ "actuator" ]
+    protocols:
+      backend: { mode: "physical" }
+      transport: { type: "can", bus: "can0", canId: "0x332" }
+  - name: "aquarium-light-can-external-2"
+    profileName: "NexusEdge-LightDimmer"
+    description: "External channel 2 (Blue) - PWM level, 0-100% (0x333)"
+    labels: [ "actuator" ]
+    protocols:
+      backend: { mode: "physical" }
+      transport: { type: "can", bus: "can0", canId: "0x333" }
+  - name: "aquarium-light-can-external-3"
+    profileName: "NexusEdge-LightDimmer"
+    description: "External channel 3 (Spare) - PWM level, 0-100% (0x334)"
+    labels: [ "actuator" ]
+    protocols:
+      backend: { mode: "physical" }
+      transport: { type: "can", bus: "can0", canId: "0x334" }
+
+  # The board's status frames (0x337 per channel - selected by the
+  # transport prefix, the channel in byte 0; 0x338 the node). Real boards
+  # only: migration 048 adds their Nexus Edge devices to a light node that
+  # isn't simulated (no simulated twins).
+  - name: "aquarium-light-can-main-0-state"
+    profileName: "NexusEdge-LightChannelStatus"
+    description: "Main channel 0 (Plant 1) - state (0x337, channel 0)"
+    labels: [ "sensor" ]
+    protocols:
+      backend: { mode: "physical" }
+      transport: { type: "can", bus: "can0", prefix: "0" }
+  - name: "aquarium-light-can-main-0-current"
+    profileName: "NexusEdge-LightChannelStatus"
+    description: "Main channel 0 (Plant 1) - string current, mA (0x337, channel 0)"
+    labels: [ "sensor" ]
+    protocols:
+      backend: { mode: "physical" }
+      transport: { type: "can", bus: "can0", prefix: "0" }
+  - name: "aquarium-light-can-main-1-state"
+    profileName: "NexusEdge-LightChannelStatus"
+    description: "Main channel 1 (Plant 2) - state (0x337, channel 1)"
+    labels: [ "sensor" ]
+    protocols:
+      backend: { mode: "physical" }
+      transport: { type: "can", bus: "can0", prefix: "1" }
+  - name: "aquarium-light-can-main-1-current"
+    profileName: "NexusEdge-LightChannelStatus"
+    description: "Main channel 1 (Plant 2) - string current, mA (0x337, channel 1)"
+    labels: [ "sensor" ]
+    protocols:
+      backend: { mode: "physical" }
+      transport: { type: "can", bus: "can0", prefix: "1" }
+  - name: "aquarium-light-can-main-2-state"
+    profileName: "NexusEdge-LightChannelStatus"
+    description: "Main channel 2 (Warm white) - state (0x337, channel 2)"
+    labels: [ "sensor" ]
+    protocols:
+      backend: { mode: "physical" }
+      transport: { type: "can", bus: "can0", prefix: "2" }
+  - name: "aquarium-light-can-main-2-current"
+    profileName: "NexusEdge-LightChannelStatus"
+    description: "Main channel 2 (Warm white) - string current, mA (0x337, channel 2)"
+    labels: [ "sensor" ]
+    protocols:
+      backend: { mode: "physical" }
+      transport: { type: "can", bus: "can0", prefix: "2" }
+  - name: "aquarium-light-can-main-3-state"
+    profileName: "NexusEdge-LightChannelStatus"
+    description: "Main channel 3 (Cold white) - state (0x337, channel 3)"
+    labels: [ "sensor" ]
+    protocols:
+      backend: { mode: "physical" }
+      transport: { type: "can", bus: "can0", prefix: "3" }
+  - name: "aquarium-light-can-main-3-current"
+    profileName: "NexusEdge-LightChannelStatus"
+    description: "Main channel 3 (Cold white) - string current, mA (0x337, channel 3)"
+    labels: [ "sensor" ]
+    protocols:
+      backend: { mode: "physical" }
+      transport: { type: "can", bus: "can0", prefix: "3" }
+  - name: "aquarium-light-can-main-4-state"
+    profileName: "NexusEdge-LightChannelStatus"
+    description: "Main channel 4 (Red) - state (0x337, channel 4)"
+    labels: [ "sensor" ]
+    protocols:
+      backend: { mode: "physical" }
+      transport: { type: "can", bus: "can0", prefix: "4" }
+  - name: "aquarium-light-can-main-4-current"
+    profileName: "NexusEdge-LightChannelStatus"
+    description: "Main channel 4 (Red) - string current, mA (0x337, channel 4)"
+    labels: [ "sensor" ]
+    protocols:
+      backend: { mode: "physical" }
+      transport: { type: "can", bus: "can0", prefix: "4" }
+  - name: "aquarium-light-can-main-5-state"
+    profileName: "NexusEdge-LightChannelStatus"
+    description: "Main channel 5 (Green) - state (0x337, channel 5)"
+    labels: [ "sensor" ]
+    protocols:
+      backend: { mode: "physical" }
+      transport: { type: "can", bus: "can0", prefix: "5" }
+  - name: "aquarium-light-can-main-5-current"
+    profileName: "NexusEdge-LightChannelStatus"
+    description: "Main channel 5 (Green) - string current, mA (0x337, channel 5)"
+    labels: [ "sensor" ]
+    protocols:
+      backend: { mode: "physical" }
+      transport: { type: "can", bus: "can0", prefix: "5" }
+  - name: "aquarium-light-can-main-6-state"
+    profileName: "NexusEdge-LightChannelStatus"
+    description: "Main channel 6 (Blue) - state (0x337, channel 6)"
+    labels: [ "sensor" ]
+    protocols:
+      backend: { mode: "physical" }
+      transport: { type: "can", bus: "can0", prefix: "6" }
+  - name: "aquarium-light-can-main-6-current"
+    profileName: "NexusEdge-LightChannelStatus"
+    description: "Main channel 6 (Blue) - string current, mA (0x337, channel 6)"
+    labels: [ "sensor" ]
+    protocols:
+      backend: { mode: "physical" }
+      transport: { type: "can", bus: "can0", prefix: "6" }
+  - name: "aquarium-light-can-main-7-state"
+    profileName: "NexusEdge-LightChannelStatus"
+    description: "Main channel 7 (Reserve) - state (0x337, channel 7)"
+    labels: [ "sensor" ]
+    protocols:
+      backend: { mode: "physical" }
+      transport: { type: "can", bus: "can0", prefix: "7" }
+  - name: "aquarium-light-can-main-7-current"
+    profileName: "NexusEdge-LightChannelStatus"
+    description: "Main channel 7 (Reserve) - string current, mA (0x337, channel 7)"
+    labels: [ "sensor" ]
+    protocols:
+      backend: { mode: "physical" }
+      transport: { type: "can", bus: "can0", prefix: "7" }
+  - name: "aquarium-light-can-supply-voltage"
+    profileName: "NexusEdge-LightNodeStatus"
+    description: "The light node - the drivers' supply voltage (0x338)"
+    labels: [ "sensor" ]
+    protocols:
+      backend: { mode: "physical" }
+      transport: { type: "can", bus: "can0" }
+  - name: "aquarium-light-can-faults"
+    profileName: "NexusEdge-LightNodeStatus"
+    description: "The light node - channels with a latched fault (bit mask) (0x338)"
+    labels: [ "sensor" ]
+    protocols:
+      backend: { mode: "physical" }
+      transport: { type: "can", bus: "can0" }
+
+  # The channels' power limits in the node's flash: set (0x335) and
+  # stored (0x336), channel and field selected by the prefix (migration 049).
+  - name: "aquarium-light-can-main-0-max"
+    profileName: "NexusEdge-LightChannelMax"
+    description: "Main channel 0 (Plant 1) - power limit to set, W"
+    labels: [ "actuator" ]
+    protocols:
+      backend: { mode: "physical" }
+      transport: { type: "can", bus: "can0", prefix: "0 0" }
+  - name: "aquarium-light-can-main-0-max-stored"
+    profileName: "NexusEdge-LightChannelMax"
+    description: "Main channel 0 (Plant 1) - power limit stored, W"
+    labels: [ "sensor" ]
+    protocols:
+      backend: { mode: "physical" }
+      transport: { type: "can", bus: "can0", prefix: "0 0" }
+  - name: "aquarium-light-can-main-1-max"
+    profileName: "NexusEdge-LightChannelMax"
+    description: "Main channel 1 (Plant 2) - power limit to set, W"
+    labels: [ "actuator" ]
+    protocols:
+      backend: { mode: "physical" }
+      transport: { type: "can", bus: "can0", prefix: "1 0" }
+  - name: "aquarium-light-can-main-1-max-stored"
+    profileName: "NexusEdge-LightChannelMax"
+    description: "Main channel 1 (Plant 2) - power limit stored, W"
+    labels: [ "sensor" ]
+    protocols:
+      backend: { mode: "physical" }
+      transport: { type: "can", bus: "can0", prefix: "1 0" }
+  - name: "aquarium-light-can-main-2-max"
+    profileName: "NexusEdge-LightChannelMax"
+    description: "Main channel 2 (Warm white) - power limit to set, W"
+    labels: [ "actuator" ]
+    protocols:
+      backend: { mode: "physical" }
+      transport: { type: "can", bus: "can0", prefix: "2 0" }
+  - name: "aquarium-light-can-main-2-max-stored"
+    profileName: "NexusEdge-LightChannelMax"
+    description: "Main channel 2 (Warm white) - power limit stored, W"
+    labels: [ "sensor" ]
+    protocols:
+      backend: { mode: "physical" }
+      transport: { type: "can", bus: "can0", prefix: "2 0" }
+  - name: "aquarium-light-can-main-3-max"
+    profileName: "NexusEdge-LightChannelMax"
+    description: "Main channel 3 (Cold white) - power limit to set, W"
+    labels: [ "actuator" ]
+    protocols:
+      backend: { mode: "physical" }
+      transport: { type: "can", bus: "can0", prefix: "3 0" }
+  - name: "aquarium-light-can-main-3-max-stored"
+    profileName: "NexusEdge-LightChannelMax"
+    description: "Main channel 3 (Cold white) - power limit stored, W"
+    labels: [ "sensor" ]
+    protocols:
+      backend: { mode: "physical" }
+      transport: { type: "can", bus: "can0", prefix: "3 0" }
+  - name: "aquarium-light-can-main-4-max"
+    profileName: "NexusEdge-LightChannelMax"
+    description: "Main channel 4 (Red) - power limit to set, W"
+    labels: [ "actuator" ]
+    protocols:
+      backend: { mode: "physical" }
+      transport: { type: "can", bus: "can0", prefix: "4 0" }
+  - name: "aquarium-light-can-main-4-max-stored"
+    profileName: "NexusEdge-LightChannelMax"
+    description: "Main channel 4 (Red) - power limit stored, W"
+    labels: [ "sensor" ]
+    protocols:
+      backend: { mode: "physical" }
+      transport: { type: "can", bus: "can0", prefix: "4 0" }
+  - name: "aquarium-light-can-main-5-max"
+    profileName: "NexusEdge-LightChannelMax"
+    description: "Main channel 5 (Green) - power limit to set, W"
+    labels: [ "actuator" ]
+    protocols:
+      backend: { mode: "physical" }
+      transport: { type: "can", bus: "can0", prefix: "5 0" }
+  - name: "aquarium-light-can-main-5-max-stored"
+    profileName: "NexusEdge-LightChannelMax"
+    description: "Main channel 5 (Green) - power limit stored, W"
+    labels: [ "sensor" ]
+    protocols:
+      backend: { mode: "physical" }
+      transport: { type: "can", bus: "can0", prefix: "5 0" }
+  - name: "aquarium-light-can-main-6-max"
+    profileName: "NexusEdge-LightChannelMax"
+    description: "Main channel 6 (Blue) - power limit to set, W"
+    labels: [ "actuator" ]
+    protocols:
+      backend: { mode: "physical" }
+      transport: { type: "can", bus: "can0", prefix: "6 0" }
+  - name: "aquarium-light-can-main-6-max-stored"
+    profileName: "NexusEdge-LightChannelMax"
+    description: "Main channel 6 (Blue) - power limit stored, W"
+    labels: [ "sensor" ]
+    protocols:
+      backend: { mode: "physical" }
+      transport: { type: "can", bus: "can0", prefix: "6 0" }
+  - name: "aquarium-light-can-main-7-max"
+    profileName: "NexusEdge-LightChannelMax"
+    description: "Main channel 7 (Reserve) - power limit to set, W"
+    labels: [ "actuator" ]
+    protocols:
+      backend: { mode: "physical" }
+      transport: { type: "can", bus: "can0", prefix: "7 0" }
+  - name: "aquarium-light-can-main-7-max-stored"
+    profileName: "NexusEdge-LightChannelMax"
+    description: "Main channel 7 (Reserve) - power limit stored, W"
+    labels: [ "sensor" ]
+    protocols:
+      backend: { mode: "physical" }
+      transport: { type: "can", bus: "can0", prefix: "7 0" }
+
+  # Clear the channels' latched faults (0x335, channel 0xFF, field 1 - the
+  # profile's prefix); migration 050.
+  - name: "aquarium-light-can-clear-faults"
+    profileName: "NexusEdge-LightNodeCommand"
+    description: "The light node - clear every channel's latched fault (0x335)"
+    labels: [ "actuator" ]
+    protocols:
+      backend: { mode: "physical" }
+      transport: { type: "can", bus: "can0" }

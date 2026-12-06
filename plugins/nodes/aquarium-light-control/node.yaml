@@ -22,3 +22,7 @@ supports:
   - light-power-actual
   - light-dimmer
   - heartbeat
+  # a real board's status (CAN 0x337 / 0x338)
+  - analog
+  - current
+  - voltage
