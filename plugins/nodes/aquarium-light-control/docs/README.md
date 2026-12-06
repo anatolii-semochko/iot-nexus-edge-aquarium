@@ -17,20 +17,32 @@ node - see that node's docs for the manual-control side of things.
 
 | Group | Channels | Sensing | UI value |
 |---|---|---|---|
-| Main | 8 | PT4115 constant-current LED driver + INA226 power monitor per channel | Watts, e.g. `0.00W` |
+| Main | 8 | PT4115 constant-current LED driver + INA219 in the LED- wire per channel | Watts, e.g. `0.00W` |
 | External | 4 | plain PWM, no sensing | percent, e.g. `0%` |
 
-Both groups share one PCA9685 16-channel I2C PWM expander (see
-[`wiring.md`](wiring.md) for the full pin/bus reference). On power-up,
-before any command is received, every channel is 0. The node posts a
-heartbeat once per second.
+Both groups are dimmed by the Blue Pill's own timers (1 kHz, 16-bit; see
+[`wiring.md`](wiring.md) for the pins, the power and the CAN frames). A
+main channel's pulse is never shorter than the driver takes (low levels
+skip periods instead - pulse density) and the period varies at random by
++-12 % (no beat against the INA219's sampling); channel 1 is DC-dimmed
+through an RC filter on DIM ([`schematics/channel_dc.svg`](schematics/channel_dc.svg)). On
+power-up, before any command is received, every channel is 0. The node
+posts a heartbeat once per second.
+
+Each main channel's **max power is kept in the node** (flash) and
+enforced there: the node steers the duty by the measured power and never
+goes above the max, whatever target arrives; a fault (over the max, a
+silent sensor, an open string) switches the channel off. NexusEdge writes
+and reads the max over CAN (`wiring.md`, 0x335 / 0x336 / 0x339) - the
+process side of that is still to come: until then the max shown in
+NexusEdge is the process's own copy.
 
 ## Channel behavior
 
 - **Main channels**: the process sends a *target* power in Watts. The
   node ramps its physical output smoothly from the current value to the
   target (about 2 seconds), so re-targeting mid-ramp redirects smoothly
-  instead of restarting. It reports back the *measured* power (INA226),
+  instead of restarting. It reports back the *measured* power (INA219 current x the string's voltage),
   not the target.
 - **External channels**: the process sends a *target* percent, and the
   node applies it immediately - any smoothing (e.g. for a blink
@@ -103,8 +115,12 @@ LED driver, a blown fuse, or a miswired channel.
 ## Known limitations
 
 - The daily program/ADLT engine isn't implemented (tracked separately).
-- No physical board exists yet - this node stays `backend: virtual`
-  until hardware is assembled and flashed.
+- The perfboard prototype runs on the Raspberry Pi's CAN bus (the demo's
+  instance stays simulated). Its PT4115 drivers (~1 A shunts) limit the
+  low end: under ~0.5 % duty the pulse-density pattern flickers visibly,
+  and the DC-dimmed channel 1 starts at 16 % of its driver's current.
+  The next board's custom driver and the measurements behind it -
+  [`next-board.md`](next-board.md).
 - The `heartbeat` device type's shared library profile hardcodes CAN ID
   `0x301`; that's fine with a single physical instance, but needs a
   per-instance override before more than one physical node of any kind
