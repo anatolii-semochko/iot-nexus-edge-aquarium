@@ -282,33 +282,17 @@ LightPowerActual,LightPowerTarget}.yaml` (this project's own
 `EXTRA_RES_DIR` merge, not core's `apps/device-service/res/profiles/`
 anymore).
 
-**Known, deliberately-not-fixed gap, documented in `event-counter`'s own
-profile header**: `heartbeat`'s shared library profile hardcodes
-`canId: "0x301"` directly in the profile YAML - fine while only one
-physical instance exists per fleet, but every node type sharing the
-unmodified profile (including both nodes here) would collide the moment
-more than one goes `backend: physical` simultaneously. Real fix
-(per-instance canId override) is its own separate pass, out of scope
-here since both nodes stay `backend: virtual` this whole pass anyway.
+**CAN addressing**: a device's own transport may set `canId` /
+`byteOffset` (and a leading-byte `prefix`) over its profile's - core's
+device-service, 2026-12-06 - so one profile serves every channel and the
+light node's heartbeat is `0x320`, not the shared profile's `0x301`.
 
-**Firmware highlights** (both scaffolds untested - components not yet
-ordered, same "build simulated first" order as Control Node/Weather
-Node above): PCA9685 16-channel I2C PWM driver for the 12 PWM channels
-(8 main + 4 external) that don't fit a Blue Pill's own timer/GPIO budget
-alongside CAN+I2C, sharing I2C1 with 8× INA226 power sensors at
-different addresses. Firmware-side button classification (debounce +
-short/long-press timing done in firmware, reported via `event-counter`),
-not raw state polling - the orchestrator's 1Hz tick could otherwise miss
-a sub-second press. Fixed-step-size ramp (main channels ramp
-target→actual over `RAMP_DURATION_MS` 2000ms in `RAMP_STEPS` 40 fixed
-`RAMP_STEP_MS` 50ms ticks, so re-targeting mid-ramp smoothly redirects
-instead of restarting); external channels apply instantly, per spec.
-Display text has no CAN transport scheme yet (`oledDisplayShowText()`
-exists standalone but `main.cpp` never calls it - deferred, both nodes
-stay virtual this pass). `FIRMWARE_MAX_CHANNEL_POWER_W` (`main.cpp`,
-20.0f) is a generic Watts→PWM-duty scale placeholder, NOT the real
-per-channel limit - that's the process's own `maxPowerWatts` config
-field, which the process should never command above in the first place.
+**Firmware** - superseded by the perfboard prototype (section "The light
+node on the real board", end of this file): the Blue Pill's own timers
+instead of a PCA9685, an INA219 per main channel and an INA226 for the
+supply, each channel's max kept and enforced by the node. The panel
+node's firmware (buttons via `event-counter`, the display) is still a
+scaffold - the panel stays virtual.
 
 - `migrations/003_seed_aquarium_light.sql` - both nodes, all 27 devices
   (`backend: virtual` - components not yet ordered), and the permanent
@@ -8066,3 +8050,45 @@ items' texts (built whole in `maintenance.ts`) and the water change's summary.
   0.05 em (`padding-top: 0.1em`) - capitals and digits have no descenders and sat above the middle.
 - The demo photo (`aquarium-demo/ui/assets/aquarium-image.jpg`) lost its last 8 px columns - a dark
   strip at the right edge showed as a line inside the cabinet's frame.
+
+## The light node on the real board (2026-12-06)
+
+The perfboard prototype (Blue Pill, PT4115 driver modules, INA219 per
+main channel in the LED- wire, INA226 for the supply, WCMCU-230 CAN) runs
+on the Raspberry Pi's can0 (500 kbit/s, inside the device-service's
+network namespace). Hardware, pins, frames and measurements -
+`plugins/nodes/aquarium-light-control/docs/` (`wiring.md`, `README.md`,
+`next-board.md`).
+
+- **Devices** (`extra-res/devices/aquarium-light-control-devices.yaml`,
+  migrations 047-050): the node's devices are physical
+  `aquarium-light-can-*` on `can0`, the former virtual ones their
+  simulated twins (`edgex_device_name_simulated` - the demo's node 5
+  stays simulated, the Pi's is real). Per channel: target 0x321+N (Float32
+  W + ramp tier), actual 0x329+N, state / current from 0x337 (prefix = the
+  channel), max / max-stored (0x335 / 0x336, prefix "N 0"); the node's
+  supply voltage and fault mask (0x338); clear-faults (0x335, prefix
+  "0xFF 1"). Profiles `NexusEdge-Light{ChannelStatus,NodeStatus,
+  ChannelMax,NodeCommand}.yaml`.
+- **The process** (`plugins/aquarium-light-control/`): `lightDevices.ts`
+  finds them by role (state, current, max, maxStored, supplyVoltage,
+  faults, clearFaults); `process.ts` syncs each channel's
+  `maxPowerWatts` to the board (every 30 s, `syncBoardMax`), raises an
+  error per latched fault and a warning per limited / unreached channel,
+  runs the `clearFaults` command (the Control tab's "Clear faults").
+  Targets are rounded to 1 mW (`roundTargetW`).
+- **The UI**: Processes -> Light Control has its tabs again (the node
+  works without an aquarium); the Dashboard card is the compact
+  `AquariumLightControlCard`. The spectrum editor's Play is a live preview
+  (`LiveSpectrumPlayButton` - renewed every 20 s, debounced, stopped on
+  unmount); a channel's slider steps by 1 % of its max.
+- **The firmware's control** (`firmware/src/channels.cpp`, `pwm_out.cpp`):
+  a closed loop on the measured power; PWM pulses never shorter than
+  25 us (pulse density below), the period jittered +-12 % (no beat against
+  the INA219's sampling), the INA219 offset learned while dark; channel 1
+  DC-dimmed through an RC filter (`MAIN_CHANNEL_DC`).
+- **Limits of the PT4115 board** (why `next-board.md` exists): ~1 A
+  shunts; under ~0.5 % duty the pulses repeat below ~200 Hz - visible
+  flicker; the DC channel's floor is 16 % of the driver's current. The
+  next board: a synchronous buck per channel as a current source (analog
+  loop, PWM-filtered set point, EN as the dark state).
