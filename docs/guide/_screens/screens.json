@@ -1,0 +1,915 @@
+[
+  {
+    "name": "aquarium",
+    "path": "/dashboard/1",
+    "waitMs": 3000
+  },
+  {
+    "name": "hero-aquarium",
+    "path": "/dashboard/1",
+    "width": 1080,
+    "height": 1530,
+    "waitMs": 3000,
+    "steps": [
+      {
+        "js": "document.querySelector('.header-toggler')?.click()"
+      }
+    ]
+  },
+  {
+    "name": "aq-service-control",
+    "path": "/dashboard/1",
+    "width": 1440,
+    "height": 1500,
+    "waitMs": 2500,
+    "steps": [
+      {
+        "js": "document.querySelector('button[title^=\"Service\"]').click()"
+      },
+      {
+        "click": "Control"
+      }
+    ],
+    "clip": ".modal-content",
+    "clipLast": true
+  },
+  {
+    "name": "aq-service-devices",
+    "path": "/dashboard/1",
+    "width": 1440,
+    "height": 1500,
+    "waitMs": 2500,
+    "steps": [
+      {
+        "js": "document.querySelector('button[title^=\"Service\"]').click()"
+      },
+      {
+        "click": "Devices"
+      }
+    ],
+    "clip": ".modal-content",
+    "clipLast": true
+  },
+  {
+    "name": "aq-service-dosing",
+    "path": "/dashboard/1",
+    "width": 1440,
+    "height": 1500,
+    "waitMs": 2500,
+    "steps": [
+      {
+        "js": "document.querySelector('button[title^=\"Service\"]').click()"
+      },
+      {
+        "click": "Dosing"
+      }
+    ],
+    "clip": ".modal-content",
+    "clipLast": true
+  },
+  {
+    "name": "aq-service-calibration",
+    "path": "/dashboard/1",
+    "width": 1440,
+    "height": 860,
+    "waitMs": 2500,
+    "steps": [
+      {
+        "js": "document.querySelector('button[title^=\"Service\"]').click()"
+      },
+      {
+        "click": "Calibration"
+      }
+    ],
+    "clip": ".modal-content",
+    "clipLast": true
+  },
+  {
+    "name": "aq-cal-ph",
+    "path": "/dashboard/1",
+    "width": 1440,
+    "height": 1000,
+    "waitMs": 2500,
+    "steps": [
+      {
+        "js": "document.querySelector('button[title^=\"Service\"]').click()"
+      },
+      {
+        "click": "Calibration"
+      },
+      {
+        "js": "[...document.querySelectorAll('.modal.show button[title^=\"Calibrate - \"]')].find(b=>/pH/i.test(b.title)).click()"
+      },
+      {
+        "wait": 1500
+      }
+    ],
+    "clip": ".modal-content",
+    "clipLast": true
+  },
+  {
+    "name": "aq-cal-flow",
+    "path": "/dashboard/1",
+    "width": 1440,
+    "height": 1000,
+    "waitMs": 2500,
+    "steps": [
+      {
+        "js": "document.querySelector('button[title^=\"Service\"]').click()"
+      },
+      {
+        "click": "Calibration"
+      },
+      {
+        "js": "[...document.querySelectorAll('.modal.show button[title^=\"Calibrate - \"]')].find(b=>/flow/i.test(b.title)).click()"
+      },
+      {
+        "wait": 1500
+      }
+    ],
+    "clip": ".modal-content",
+    "clipLast": true
+  },
+  {
+    "name": "aq-cal-levels",
+    "path": "/dashboard/1",
+    "width": 1440,
+    "height": 1000,
+    "waitMs": 2500,
+    "steps": [
+      {
+        "js": "document.querySelector('button[title^=\"Service\"]').click()"
+      },
+      {
+        "click": "Calibration"
+      },
+      {
+        "js": "[...document.querySelectorAll('.modal.show button[title^=\"Calibrate - \"]')].find(b=>/bottle/i.test(b.title)).click()"
+      },
+      {
+        "wait": 1500
+      }
+    ],
+    "clip": ".modal-content",
+    "clipLast": true
+  },
+  {
+    "name": "aq-cal-pumps",
+    "path": "/dashboard/1",
+    "width": 1440,
+    "height": 1000,
+    "waitMs": 2500,
+    "steps": [
+      {
+        "js": "document.querySelector('button[title^=\"Service\"]').click()"
+      },
+      {
+        "click": "Calibration"
+      },
+      {
+        "js": "[...document.querySelectorAll('.modal.show button[title^=\"Calibrate - \"]')].find(b=>/pump/i.test(b.title)).click()"
+      },
+      {
+        "wait": 1500
+      }
+    ],
+    "clip": ".modal-content",
+    "clipLast": true
+  },
+  {
+    "name": "aq-service-profile",
+    "path": "/dashboard/1",
+    "width": 1440,
+    "height": 1500,
+    "waitMs": 2500,
+    "steps": [
+      {
+        "js": "document.querySelector('button[title^=\"Service\"]').click()"
+      },
+      {
+        "click": "Profile"
+      }
+    ],
+    "clip": ".modal-content",
+    "clipLast": true
+  },
+  {
+    "name": "aq-settings-parameters",
+    "path": "/dashboard/1",
+    "width": 1440,
+    "height": 1500,
+    "waitMs": 2500,
+    "steps": [
+      {
+        "js": "document.querySelector('button[title^=\"Service\"]').click()"
+      },
+      {
+        "click": "Settings"
+      },
+      {
+        "click": "Parameters"
+      }
+    ],
+    "clip": ".modal-content",
+    "clipLast": true
+  },
+  {
+    "name": "aq-settings-schedules",
+    "path": "/dashboard/1",
+    "width": 1440,
+    "height": 1500,
+    "waitMs": 2500,
+    "steps": [
+      {
+        "js": "document.querySelector('button[title^=\"Service\"]').click()"
+      },
+      {
+        "click": "Settings"
+      },
+      {
+        "click": "Schedules"
+      }
+    ],
+    "clip": ".modal-content",
+    "clipLast": true
+  },
+  {
+    "name": "aq-settings-messages",
+    "path": "/dashboard/1",
+    "width": 1440,
+    "height": 1500,
+    "waitMs": 2500,
+    "steps": [
+      {
+        "js": "document.querySelector('button[title^=\"Service\"]').click()"
+      },
+      {
+        "click": "Settings"
+      },
+      {
+        "click": "Messages"
+      }
+    ],
+    "clip": ".modal-content",
+    "clipLast": true
+  },
+  {
+    "name": "aq-service-system",
+    "path": "/dashboard/1",
+    "width": 1440,
+    "height": 1500,
+    "waitMs": 2500,
+    "steps": [
+      {
+        "js": "document.querySelector('button[title^=\"Service\"]').click()"
+      },
+      {
+        "click": "System"
+      }
+    ],
+    "clip": ".modal-content",
+    "clipLast": true
+  },
+  {
+    "name": "aq-light-control",
+    "path": "/dashboard/1",
+    "width": 1440,
+    "height": 860,
+    "waitMs": 2500,
+    "steps": [
+      {
+        "js": "document.querySelector('button[title^=\"Service\"]').click()"
+      },
+      {
+        "click": "Main Light"
+      },
+      {
+        "click": "Control"
+      }
+    ],
+    "clip": ".modal-content",
+    "clipLast": true
+  },
+  {
+    "name": "aq-light-day",
+    "path": "/dashboard/1",
+    "width": 1440,
+    "height": 860,
+    "waitMs": 2500,
+    "steps": [
+      {
+        "js": "document.querySelector('button[title^=\"Service\"]').click()"
+      },
+      {
+        "click": "Main Light"
+      },
+      {
+        "click": "Day"
+      }
+    ],
+    "clip": ".modal-content",
+    "clipLast": true
+  },
+  {
+    "name": "aq-light-curves",
+    "path": "/dashboard/1",
+    "width": 1440,
+    "height": 860,
+    "waitMs": 2500,
+    "steps": [
+      {
+        "js": "document.querySelector('button[title^=\"Service\"]').click()"
+      },
+      {
+        "click": "Main Light"
+      },
+      {
+        "click": "Day Curves"
+      }
+    ],
+    "clip": ".modal-content",
+    "clipLast": true
+  },
+  {
+    "name": "aq-light-spectrum",
+    "path": "/dashboard/1",
+    "width": 1440,
+    "height": 860,
+    "waitMs": 2500,
+    "steps": [
+      {
+        "js": "document.querySelector('button[title^=\"Service\"]').click()"
+      },
+      {
+        "click": "Main Light"
+      },
+      {
+        "click": "Spectrum Profiles"
+      }
+    ],
+    "clip": ".modal-content",
+    "clipLast": true
+  },
+  {
+    "name": "aq-light-week",
+    "path": "/dashboard/1",
+    "width": 1440,
+    "height": 860,
+    "waitMs": 2500,
+    "steps": [
+      {
+        "js": "document.querySelector('button[title^=\"Service\"]').click()"
+      },
+      {
+        "click": "Main Light"
+      },
+      {
+        "click": "Week"
+      },
+      {
+        "wait": 600
+      },
+      {
+        "js": "(()=>{const m=[...document.querySelectorAll('.modal.show')].pop(); const r=[...m.querySelectorAll('tbody tr')].find(t=>t.cells[0]?.textContent.trim()==='Work week & weekend'); if(!r) return; const b=[...r.querySelectorAll('button')].pop(); b.click(); setTimeout(()=>r.scrollIntoView({block:'start'}),300);})()"
+      },
+      {
+        "wait": 900
+      }
+    ],
+    "clip": ".modal-content",
+    "clipLast": true
+  },
+  {
+    "name": "aq-light-month",
+    "path": "/dashboard/1",
+    "width": 1440,
+    "height": 860,
+    "waitMs": 2500,
+    "steps": [
+      {
+        "js": "document.querySelector('button[title^=\"Service\"]').click()"
+      },
+      {
+        "click": "Main Light"
+      },
+      {
+        "click": "Month"
+      },
+      {
+        "wait": 600
+      },
+      {
+        "js": "(()=>{const m=[...document.querySelectorAll('.modal.show')].pop(); const r=[...m.querySelectorAll('tbody tr')].find(t=>t.cells[0]?.textContent.trim()==='Algae break'); if(!r) return; const b=[...r.querySelectorAll('button')].pop(); b.click(); setTimeout(()=>r.scrollIntoView({block:'start'}),300);})()"
+      },
+      {
+        "wait": 900
+      }
+    ],
+    "clip": ".modal-content",
+    "clipLast": true
+  },
+  {
+    "name": "aq-light-year",
+    "path": "/dashboard/1",
+    "width": 1440,
+    "height": 860,
+    "waitMs": 2500,
+    "steps": [
+      {
+        "js": "document.querySelector('button[title^=\"Service\"]').click()"
+      },
+      {
+        "click": "Main Light"
+      },
+      {
+        "click": "Year"
+      },
+      {
+        "wait": 600
+      },
+      {
+        "js": "(()=>{const m=[...document.querySelectorAll('.modal.show')].pop(); const r=[...m.querySelectorAll('tbody tr')].find(t=>t.cells[0]?.textContent.trim()==='Seasons'); if(!r) return; const b=[...r.querySelectorAll('button')].pop(); b.click(); setTimeout(()=>r.scrollIntoView({block:'start'}),300);})()"
+      },
+      {
+        "wait": 900
+      }
+    ],
+    "clip": ".modal-content",
+    "clipLast": true
+  },
+  {
+    "name": "aq-light-spectrum-edit",
+    "path": "/dashboard/1",
+    "width": 1440,
+    "height": 900,
+    "waitMs": 2500,
+    "steps": [
+      {
+        "js": "document.querySelector('button[title^=\"Service\"]').click()"
+      },
+      {
+        "click": "Main Light"
+      },
+      {
+        "click": "Spectrum Profiles"
+      },
+      {
+        "wait": 700
+      },
+      {
+        "js": "(()=>{const m=[...document.querySelectorAll('.modal.show')].pop(); const r=[...m.querySelectorAll('tbody tr')].find(t=>[...t.cells].some(c=>c.textContent.trim().endsWith('Sunny Day'))); if(!r) return; [...r.querySelectorAll('button')].pop().click(); setTimeout(()=>r.scrollIntoView({block:'start'}),400);})()"
+      },
+      {
+        "wait": 1200
+      }
+    ],
+    "clip": ".modal-content",
+    "clipLast": true
+  },
+  {
+    "name": "aq-light-spectrum-edit-2",
+    "path": "/dashboard/1",
+    "width": 1440,
+    "height": 900,
+    "waitMs": 2500,
+    "steps": [
+      {
+        "js": "document.querySelector('button[title^=\"Service\"]').click()"
+      },
+      {
+        "click": "Main Light"
+      },
+      {
+        "click": "Spectrum Profiles"
+      },
+      {
+        "wait": 700
+      },
+      {
+        "js": "(()=>{const m=[...document.querySelectorAll('.modal.show')].pop(); const r=[...m.querySelectorAll('tbody tr')].find(t=>[...t.cells].some(c=>c.textContent.trim().endsWith('Tropical Sun'))); if(!r) return; [...r.querySelectorAll('button')].pop().click(); setTimeout(()=>r.scrollIntoView({block:'start'}),400);})()"
+      },
+      {
+        "wait": 1200
+      }
+    ],
+    "clip": ".modal-content",
+    "clipLast": true
+  },
+  {
+    "name": "aq-light-curves-edit",
+    "path": "/dashboard/1",
+    "width": 1440,
+    "height": 900,
+    "waitMs": 2500,
+    "steps": [
+      {
+        "js": "document.querySelector('button[title^=\"Service\"]').click()"
+      },
+      {
+        "click": "Main Light"
+      },
+      {
+        "click": "Day Curves"
+      },
+      {
+        "wait": 700
+      },
+      {
+        "js": "(()=>{const m=[...document.querySelectorAll('.modal.show')].pop(); const r=[...m.querySelectorAll('tbody tr')].find(t=>[...t.cells].some(c=>c.textContent.trim().endsWith('Summer Day'))); if(!r) return; [...r.querySelectorAll('button')].pop().click(); setTimeout(()=>r.scrollIntoView({block:'start'}),400);})()"
+      },
+      {
+        "wait": 1200
+      }
+    ],
+    "clip": ".modal-content",
+    "clipLast": true
+  },
+  {
+    "name": "aq-light-curves-siesta",
+    "path": "/dashboard/1",
+    "width": 1440,
+    "height": 900,
+    "waitMs": 2500,
+    "steps": [
+      {
+        "js": "document.querySelector('button[title^=\"Service\"]').click()"
+      },
+      {
+        "click": "Main Light"
+      },
+      {
+        "click": "Day Curves"
+      },
+      {
+        "wait": 700
+      },
+      {
+        "js": "(()=>{const m=[...document.querySelectorAll('.modal.show')].pop(); const r=[...m.querySelectorAll('tbody tr')].find(t=>[...t.cells].some(c=>c.textContent.trim().endsWith('Siesta'))); if(!r) return; [...r.querySelectorAll('button')].pop().click(); setTimeout(()=>r.scrollIntoView({block:'start'}),400);})()"
+      },
+      {
+        "wait": 1200
+      }
+    ],
+    "clip": ".modal-content",
+    "clipLast": true
+  },
+  {
+    "name": "aq-light-day-edit",
+    "path": "/dashboard/1",
+    "width": 1440,
+    "height": 900,
+    "waitMs": 2500,
+    "steps": [
+      {
+        "js": "document.querySelector('button[title^=\"Service\"]').click()"
+      },
+      {
+        "click": "Main Light"
+      },
+      {
+        "click": "Day"
+      },
+      {
+        "wait": 700
+      },
+      {
+        "js": "(()=>{const m=[...document.querySelectorAll('.modal.show')].pop(); const r=[...m.querySelectorAll('tbody tr')].find(t=>[...t.cells].some(c=>c.textContent.trim().endsWith('Summer Day'))); if(!r) return; [...r.querySelectorAll('button')].pop().click(); setTimeout(()=>r.scrollIntoView({block:'start'}),400);})()"
+      },
+      {
+        "wait": 1200
+      }
+    ],
+    "clip": ".modal-content",
+    "clipLast": true
+  },
+  {
+    "name": "aq-light-day-siesta",
+    "path": "/dashboard/1",
+    "width": 1440,
+    "height": 900,
+    "waitMs": 2500,
+    "steps": [
+      {
+        "js": "document.querySelector('button[title^=\"Service\"]').click()"
+      },
+      {
+        "click": "Main Light"
+      },
+      {
+        "click": "Day"
+      },
+      {
+        "wait": 700
+      },
+      {
+        "js": "(()=>{const m=[...document.querySelectorAll('.modal.show')].pop(); const r=[...m.querySelectorAll('tbody tr')].find(t=>[...t.cells].some(c=>c.textContent.trim().endsWith('Siesta'))); if(!r) return; [...r.querySelectorAll('button')].pop().click(); setTimeout(()=>r.scrollIntoView({block:'start'}),400);})()"
+      },
+      {
+        "wait": 1200
+      }
+    ],
+    "clip": ".modal-content",
+    "clipLast": true
+  },
+  {
+    "name": "aq-light-raw",
+    "path": "/dashboard/1",
+    "width": 1440,
+    "height": 900,
+    "waitMs": 2500,
+    "steps": [
+      {
+        "js": "document.querySelector('button[title^=\"Service\"]').click()"
+      },
+      {
+        "click": "Main Light"
+      },
+      {
+        "click": "Day Curves"
+      },
+      {
+        "wait": 700
+      },
+      {
+        "js": "(()=>{const m=[...document.querySelectorAll('.modal.show')].pop(); const r=[...m.querySelectorAll('tbody tr')].find(t=>[...t.cells].some(c=>c.textContent.trim().endsWith('Summer Day'))); if(!r) return; [...r.querySelectorAll('button')].pop().click(); setTimeout(()=>r.scrollIntoView({block:'start'}),400);})()"
+      },
+      {
+        "wait": 1200
+      },
+      {
+        "js": "(()=>{const m=[...document.querySelectorAll('.modal.show')].pop(); const s=[...m.querySelectorAll('select')].find(x=>[...x.options].some(o=>o.value==='smooth')); if(!s) return; Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype,'value').set.call(s,'raw'); s.dispatchEvent(new Event('change',{bubbles:true}));})()"
+      },
+      {
+        "wait": 800
+      }
+    ],
+    "clip": ".modal-content",
+    "clipLast": true,
+    "note": "the editor only - the curve is not saved (Cancel)"
+  },
+  {
+    "name": "aq-light-smooth",
+    "path": "/dashboard/1",
+    "width": 1440,
+    "height": 900,
+    "waitMs": 2500,
+    "steps": [
+      {
+        "js": "document.querySelector('button[title^=\"Service\"]').click()"
+      },
+      {
+        "click": "Main Light"
+      },
+      {
+        "click": "Day Curves"
+      },
+      {
+        "wait": 700
+      },
+      {
+        "js": "(()=>{const m=[...document.querySelectorAll('.modal.show')].pop(); const r=[...m.querySelectorAll('tbody tr')].find(t=>[...t.cells].some(c=>c.textContent.trim().endsWith('Summer Day'))); if(!r) return; [...r.querySelectorAll('button')].pop().click(); setTimeout(()=>r.scrollIntoView({block:'start'}),400);})()"
+      },
+      {
+        "wait": 1200
+      },
+      {
+        "js": "(()=>{const m=[...document.querySelectorAll('.modal.show')].pop(); const s=[...m.querySelectorAll('select')].find(x=>[...x.options].some(o=>o.value==='smooth')); if(!s) return; Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype,'value').set.call(s,'smooth'); s.dispatchEvent(new Event('change',{bubbles:true}));})()"
+      },
+      {
+        "wait": 800
+      }
+    ],
+    "clip": ".modal-content",
+    "clipLast": true,
+    "note": "the editor only - the curve is not saved (Cancel)"
+  },
+  {
+    "name": "aq-history-parameters",
+    "path": "/dashboard/1",
+    "width": 1440,
+    "height": 1200,
+    "waitMs": 2500,
+    "steps": [
+      {
+        "js": "document.querySelector('button[title^=\"History\"]').click()"
+      },
+      {
+        "click": "Parameters"
+      },
+      {
+        "wait": 1500
+      }
+    ],
+    "clip": ".modal-content",
+    "clipLast": true
+  },
+  {
+    "name": "aq-history-tests",
+    "path": "/dashboard/1",
+    "width": 1440,
+    "height": 1100,
+    "waitMs": 2500,
+    "steps": [
+      {
+        "js": "document.querySelector('button[title^=\"History\"]').click()"
+      },
+      {
+        "click": "Manual Tests"
+      },
+      {
+        "wait": 1500
+      }
+    ],
+    "clip": ".modal-content",
+    "clipLast": true
+  },
+  {
+    "name": "aq-history-calibration",
+    "path": "/dashboard/1",
+    "width": 1440,
+    "height": 1100,
+    "waitMs": 2500,
+    "steps": [
+      {
+        "js": "document.querySelector('button[title^=\"History\"]').click()"
+      },
+      {
+        "click": "Calibration"
+      },
+      {
+        "wait": 1500
+      }
+    ],
+    "clip": ".modal-content",
+    "clipLast": true
+  },
+  {
+    "name": "aq-history-logs",
+    "path": "/dashboard/1",
+    "width": 1440,
+    "height": 1100,
+    "waitMs": 2500,
+    "steps": [
+      {
+        "js": "document.querySelector('button[title^=\"History\"]').click()"
+      },
+      {
+        "click": "Logs"
+      },
+      {
+        "wait": 1500
+      }
+    ],
+    "clip": ".modal-content",
+    "clipLast": true
+  },
+  {
+    "name": "aq-history-statistic",
+    "path": "/dashboard/1",
+    "width": 1440,
+    "height": 1300,
+    "waitMs": 2500,
+    "steps": [
+      {
+        "js": "document.querySelector('button[title^=\"History\"]').click()"
+      },
+      {
+        "click": "Statistic"
+      },
+      {
+        "wait": 1500
+      }
+    ],
+    "clip": ".modal-content",
+    "clipLast": true
+  },
+  {
+    "name": "aq-history-changes",
+    "path": "/dashboard/1",
+    "width": 1440,
+    "height": 1100,
+    "waitMs": 2500,
+    "steps": [
+      {
+        "js": "document.querySelector('button[title^=\"History\"]').click()"
+      },
+      {
+        "click": "Changes"
+      },
+      {
+        "wait": 1500
+      }
+    ],
+    "clip": ".modal-content",
+    "clipLast": true
+  },
+  {
+    "name": "aq-maintenance-popup",
+    "path": "/dashboard/1",
+    "width": 1440,
+    "height": 1000,
+    "waitMs": 2500,
+    "steps": [
+      {
+        "js": "[...document.querySelectorAll('button[title$=\" - open\"]')][0].click()"
+      },
+      {
+        "wait": 1500
+      }
+    ],
+    "clip": ".modal-content",
+    "clipLast": true
+  },
+  {
+    "name": "aq-system-parents",
+    "path": "/dashboard/1",
+    "width": 1440,
+    "height": 640,
+    "waitMs": 2500,
+    "steps": [
+      {
+        "js": "document.querySelector('button[title^=\"Service\"]').click()"
+      },
+      {
+        "click": "System"
+      },
+      {
+        "click": "Parents"
+      },
+      {
+        "wait": 1000
+      }
+    ],
+    "clip": ".modal-content",
+    "clipLast": true
+  },
+  {
+    "name": "aq-settings-logs",
+    "path": "/dashboard/1",
+    "width": 1440,
+    "height": 1400,
+    "waitMs": 2500,
+    "steps": [
+      {
+        "js": "document.querySelector('button[title^=\"Service\"]').click()"
+      },
+      {
+        "click": "Settings"
+      },
+      {
+        "click": "Logs"
+      },
+      {
+        "wait": 1000
+      }
+    ],
+    "clip": ".modal-content",
+    "clipLast": true
+  },
+  {
+    "name": "aq-service-backup",
+    "path": "/dashboard/1",
+    "width": 1440,
+    "height": 480,
+    "waitMs": 2500,
+    "steps": [
+      {
+        "js": "document.querySelector('button[title^=\"Service\"]').click()"
+      },
+      {
+        "click": "Backup"
+      },
+      {
+        "wait": 1000
+      }
+    ],
+    "clip": ".modal-content",
+    "clipLast": true
+  },
+  {
+    "name": "aq-photos",
+    "path": "/dashboard/1",
+    "width": 1440,
+    "height": 480,
+    "waitMs": 2500,
+    "steps": [
+      {
+        "js": "document.querySelector('button[aria-label=\"Aquarium photos\"]').click()"
+      },
+      {
+        "wait": 1500
+      }
+    ],
+    "clip": ".modal-content",
+    "clipLast": true
+  },
+  {
+    "name": "aq-maintenance-list",
+    "path": "/dashboard/1",
+    "width": 1440,
+    "height": 1000,
+    "waitMs": 3500,
+    "clip": ".aq-control-panel",
+    "scale": 2.5
+  }
+]

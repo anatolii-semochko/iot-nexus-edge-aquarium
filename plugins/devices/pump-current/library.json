@@ -1,0 +1,5 @@
+{
+  "id": "device-pump-current",
+  "name": "Pump current",
+  "description": "Supply current of a small pump, mA - shows that the pump really runs."
+}

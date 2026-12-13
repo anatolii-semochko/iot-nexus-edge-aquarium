@@ -1,0 +1,143 @@
+-- Virtual aquarium (AGENTS_TO_DO.md 2026-10-09): the four aquarium modules
+-- as nodes - Aquarium Control (base, the aquarium itself), CO2 Control,
+-- Water Quality, Nutrient Dosing - with all their devices, `backend:
+-- virtual` and `simulated: true` (no hardware yet; the aquarium-simulation
+-- process writes their sensors). Generated together with
+-- extra-res/devices/aquarium-*-devices.yaml - keep the two in sync.
+--
+-- Fleet rules (nexus-edge AGENTS.md section 87): optional modules and the
+-- light are attached to the aquarium by `nodes.parent_id`; every device
+-- carries `capabilities.role` (its node type's node.yaml `devices:`), which
+-- is how processes find it; EdgeX names are `<seed_key>-<role>`.
+-- Idempotent: ON CONFLICT on seed_key / edgex_device_name.
+
+INSERT INTO nodes (type, name, seed_key, bus_type, bus_config, simulated, heartbeat_control)
+VALUES
+  ('aquarium-control', 'Planted Tank', 'aquarium-control-01', 'can', '{"bus": "can2"}'::jsonb, true,
+    '{"stoppable": false, "warning": {"numberSkippedTicks": 3, "level": 1}, "error": {"numberSkippedTicks": 10, "level": 1}}'::jsonb),
+  ('aquarium-co2-control', 'Planted Tank CO2', 'aquarium-co2-control-01', 'can', '{"bus": "can2"}'::jsonb, true,
+    '{"stoppable": false, "warning": {"numberSkippedTicks": 3, "level": 1}, "error": {"numberSkippedTicks": 10, "level": 1}}'::jsonb),
+  ('aquarium-water-quality', 'Planted Tank Water Quality', 'aquarium-water-quality-01', 'can', '{"bus": "can2"}'::jsonb, true,
+    '{"stoppable": false, "warning": {"numberSkippedTicks": 3, "level": 1}, "error": {"numberSkippedTicks": 10, "level": 1}}'::jsonb),
+  ('aquarium-nutrient-dosing', 'Planted Tank Dosing', 'aquarium-nutrient-dosing-01', 'can', '{"bus": "can2"}'::jsonb, true,
+    '{"stoppable": false, "warning": {"numberSkippedTicks": 3, "level": 1}, "error": {"numberSkippedTicks": 10, "level": 1}}'::jsonb)
+ON CONFLICT (seed_key) DO NOTHING;
+
+-- Attach the optional modules and the existing light to the aquarium -
+-- only while still unattached, so a later re-attachment by the user wins.
+UPDATE nodes SET parent_id = (SELECT id FROM nodes WHERE seed_key = 'aquarium-control-01')
+  WHERE seed_key IN ('aquarium-co2-control-01', 'aquarium-water-quality-01', 'aquarium-nutrient-dosing-01',
+                     'aquarium-light-control-01')
+    AND parent_id IS NULL;
+
+INSERT INTO devices (type, name, node_id, backend, edgex_device_name, capabilities)
+VALUES
+  ('heartbeat', 'Heartbeat', (SELECT id FROM nodes WHERE seed_key = 'aquarium-control-01'), 'virtual', 'aquarium-control-01-heartbeat',
+    '{"edgexResource": "Heartbeat", "readOnly": true, "role": "heartbeat"}'::jsonb),
+  ('temperature', 'Water temperature', (SELECT id FROM nodes WHERE seed_key = 'aquarium-control-01'), 'virtual', 'aquarium-control-01-water-temperature',
+    '{"edgexResource": "Temperature", "readOnly": true, "role": "water-temperature", "step": 0.1, "min": -10, "max": 50}'::jsonb),
+  ('temperature', 'Room temperature', (SELECT id FROM nodes WHERE seed_key = 'aquarium-control-01'), 'virtual', 'aquarium-control-01-room-temperature',
+    '{"edgexResource": "Temperature", "readOnly": true, "role": "room-temperature", "step": 0.1, "min": -10, "max": 50}'::jsonb),
+  ('water-flow', 'Circulation flow', (SELECT id FROM nodes WHERE seed_key = 'aquarium-control-01'), 'virtual', 'aquarium-control-01-circulation-flow',
+    '{"edgexResource": "FlowRate", "readOnly": true, "role": "circulation-flow", "step": 10, "min": 0, "max": 5000}'::jsonb),
+  ('pump-power', 'Circulation pump', (SELECT id FROM nodes WHERE seed_key = 'aquarium-control-01'), 'virtual', 'aquarium-control-01-circulation-pump',
+    '{"edgexResource": "Power", "readOnly": false, "role": "circulation-pump", "step": 1, "min": 0, "max": 100}'::jsonb),
+  ('relay', 'Heater', (SELECT id FROM nodes WHERE seed_key = 'aquarium-control-01'), 'virtual', 'aquarium-control-01-heater',
+    '{"edgexResource": "Relay", "readOnly": false, "role": "heater"}'::jsonb),
+  ('relay', 'Aeration', (SELECT id FROM nodes WHERE seed_key = 'aquarium-control-01'), 'virtual', 'aquarium-control-01-aeration',
+    '{"edgexResource": "Relay", "readOnly": false, "role": "aeration"}'::jsonb),
+  ('relay', 'UV sterilizer', (SELECT id FROM nodes WHERE seed_key = 'aquarium-control-01'), 'virtual', 'aquarium-control-01-uv',
+    '{"edgexResource": "Relay", "readOnly": false, "role": "uv"}'::jsonb),
+  ('level-switch', 'Level high (overflow)', (SELECT id FROM nodes WHERE seed_key = 'aquarium-control-01'), 'virtual', 'aquarium-control-01-level-high',
+    '{"edgexResource": "Level", "readOnly": true, "role": "level-high"}'::jsonb),
+  ('level-switch', 'Level low', (SELECT id FROM nodes WHERE seed_key = 'aquarium-control-01'), 'virtual', 'aquarium-control-01-level-low',
+    '{"edgexResource": "Level", "readOnly": true, "role": "level-low"}'::jsonb),
+  ('volume-counter', 'Fresh water counter', (SELECT id FROM nodes WHERE seed_key = 'aquarium-control-01'), 'virtual', 'aquarium-control-01-fresh-water-counter',
+    '{"edgexResource": "Volume", "readOnly": true, "role": "fresh-water-counter", "step": 1, "min": 0}'::jsonb),
+  ('gauge-pressure', 'Fresh water pressure', (SELECT id FROM nodes WHERE seed_key = 'aquarium-control-01'), 'virtual', 'aquarium-control-01-fresh-water-pressure',
+    '{"edgexResource": "Pressure", "readOnly": true, "role": "fresh-water-pressure", "step": 0.1, "min": 0, "max": 60}'::jsonb),
+  ('timed-output', 'Fresh water valve', (SELECT id FROM nodes WHERE seed_key = 'aquarium-control-01'), 'virtual', 'aquarium-control-01-fresh-water-valve',
+    '{"edgexResource": "WindowMs", "readOnly": false, "role": "fresh-water-valve", "step": 1000, "min": 0, "max": 600000}'::jsonb),
+  ('active-buzzer', 'Buzzer', (SELECT id FROM nodes WHERE seed_key = 'aquarium-control-01'), 'virtual', 'aquarium-control-01-buzzer',
+    '{"edgexResource": "Buzzer", "readOnly": false, "role": "buzzer"}'::jsonb),
+  ('heartbeat', 'Heartbeat', (SELECT id FROM nodes WHERE seed_key = 'aquarium-co2-control-01'), 'virtual', 'aquarium-co2-control-01-heartbeat',
+    '{"edgexResource": "Heartbeat", "readOnly": true, "role": "heartbeat"}'::jsonb),
+  ('ph', 'pH', (SELECT id FROM nodes WHERE seed_key = 'aquarium-co2-control-01'), 'virtual', 'aquarium-co2-control-01-ph',
+    '{"edgexResource": "PH", "readOnly": true, "role": "ph", "step": 0.01, "min": 0, "max": 14}'::jsonb),
+  ('temperature', 'pH temperature', (SELECT id FROM nodes WHERE seed_key = 'aquarium-co2-control-01'), 'virtual', 'aquarium-co2-control-01-ph-temperature',
+    '{"edgexResource": "Temperature", "readOnly": true, "role": "ph-temperature", "step": 0.1, "min": -10, "max": 50}'::jsonb),
+  ('gauge-pressure', 'Cylinder pressure', (SELECT id FROM nodes WHERE seed_key = 'aquarium-co2-control-01'), 'virtual', 'aquarium-co2-control-01-cylinder-pressure',
+    '{"edgexResource": "Pressure", "readOnly": true, "role": "cylinder-pressure", "step": 0.1, "min": 0, "max": 60}'::jsonb),
+  ('event-counter', 'Bubble counter', (SELECT id FROM nodes WHERE seed_key = 'aquarium-co2-control-01'), 'virtual', 'aquarium-co2-control-01-bubble-counter',
+    '{"edgexResource": "Count", "readOnly": true, "role": "bubble-counter"}'::jsonb),
+  ('timed-output', 'CO2 valve', (SELECT id FROM nodes WHERE seed_key = 'aquarium-co2-control-01'), 'virtual', 'aquarium-co2-control-01-co2-valve',
+    '{"edgexResource": "WindowMs", "readOnly": false, "role": "co2-valve", "step": 1000, "min": 0, "max": 600000}'::jsonb),
+  ('led', 'LED OK', (SELECT id FROM nodes WHERE seed_key = 'aquarium-co2-control-01'), 'virtual', 'aquarium-co2-control-01-led-ok',
+    '{"edgexResource": "Led", "readOnly": false, "role": "led-ok"}'::jsonb),
+  ('led', 'LED Warning', (SELECT id FROM nodes WHERE seed_key = 'aquarium-co2-control-01'), 'virtual', 'aquarium-co2-control-01-led-warning',
+    '{"edgexResource": "Led", "readOnly": false, "role": "led-warning"}'::jsonb),
+  ('led', 'LED Alarm', (SELECT id FROM nodes WHERE seed_key = 'aquarium-co2-control-01'), 'virtual', 'aquarium-co2-control-01-led-alarm',
+    '{"edgexResource": "Led", "readOnly": false, "role": "led-alarm"}'::jsonb),
+  ('active-buzzer', 'Buzzer', (SELECT id FROM nodes WHERE seed_key = 'aquarium-co2-control-01'), 'virtual', 'aquarium-co2-control-01-buzzer',
+    '{"edgexResource": "Buzzer", "readOnly": false, "role": "buzzer"}'::jsonb),
+  ('heartbeat', 'Heartbeat', (SELECT id FROM nodes WHERE seed_key = 'aquarium-water-quality-01'), 'virtual', 'aquarium-water-quality-01-heartbeat',
+    '{"edgexResource": "Heartbeat", "readOnly": true, "role": "heartbeat"}'::jsonb),
+  ('do-saturation', 'DO saturation', (SELECT id FROM nodes WHERE seed_key = 'aquarium-water-quality-01'), 'virtual', 'aquarium-water-quality-01-do-saturation',
+    '{"edgexResource": "Saturation", "readOnly": true, "role": "do-saturation", "step": 1, "min": 0, "max": 200}'::jsonb),
+  ('do-concentration', 'DO concentration', (SELECT id FROM nodes WHERE seed_key = 'aquarium-water-quality-01'), 'virtual', 'aquarium-water-quality-01-do-concentration',
+    '{"edgexResource": "Concentration", "readOnly": true, "role": "do-concentration", "step": 0.1, "min": 0, "max": 20}'::jsonb),
+  ('conductivity', 'Conductivity (EC)', (SELECT id FROM nodes WHERE seed_key = 'aquarium-water-quality-01'), 'virtual', 'aquarium-water-quality-01-conductivity',
+    '{"edgexResource": "Conductivity", "readOnly": true, "role": "conductivity", "step": 10, "min": 0, "max": 5000}'::jsonb),
+  ('nitrate', 'Nitrate', (SELECT id FROM nodes WHERE seed_key = 'aquarium-water-quality-01'), 'virtual', 'aquarium-water-quality-01-nitrate',
+    '{"edgexResource": "Nitrate", "readOnly": true, "role": "nitrate", "step": 0.5, "min": 0, "max": 200}'::jsonb),
+  ('ammonium', 'Ammonium', (SELECT id FROM nodes WHERE seed_key = 'aquarium-water-quality-01'), 'virtual', 'aquarium-water-quality-01-ammonium',
+    '{"edgexResource": "Ammonium", "readOnly": true, "role": "ammonium", "step": 0.01, "min": 0, "max": 10}'::jsonb),
+  ('led', 'LED OK', (SELECT id FROM nodes WHERE seed_key = 'aquarium-water-quality-01'), 'virtual', 'aquarium-water-quality-01-led-ok',
+    '{"edgexResource": "Led", "readOnly": false, "role": "led-ok"}'::jsonb),
+  ('led', 'LED Warning', (SELECT id FROM nodes WHERE seed_key = 'aquarium-water-quality-01'), 'virtual', 'aquarium-water-quality-01-led-warning',
+    '{"edgexResource": "Led", "readOnly": false, "role": "led-warning"}'::jsonb),
+  ('led', 'LED Alarm', (SELECT id FROM nodes WHERE seed_key = 'aquarium-water-quality-01'), 'virtual', 'aquarium-water-quality-01-led-alarm',
+    '{"edgexResource": "Led", "readOnly": false, "role": "led-alarm"}'::jsonb),
+  ('active-buzzer', 'Buzzer', (SELECT id FROM nodes WHERE seed_key = 'aquarium-water-quality-01'), 'virtual', 'aquarium-water-quality-01-buzzer',
+    '{"edgexResource": "Buzzer", "readOnly": false, "role": "buzzer"}'::jsonb),
+  ('heartbeat', 'Heartbeat', (SELECT id FROM nodes WHERE seed_key = 'aquarium-nutrient-dosing-01'), 'virtual', 'aquarium-nutrient-dosing-01-heartbeat',
+    '{"edgexResource": "Heartbeat", "readOnly": true, "role": "heartbeat"}'::jsonb),
+  ('bottle-level', 'Bottle 1 level', (SELECT id FROM nodes WHERE seed_key = 'aquarium-nutrient-dosing-01'), 'virtual', 'aquarium-nutrient-dosing-01-bottle-1-level',
+    '{"edgexResource": "Raw", "readOnly": true, "role": "bottle-1-level", "step": 10, "min": 0, "max": 4095}'::jsonb),
+  ('bottle-level', 'Bottle 2 level', (SELECT id FROM nodes WHERE seed_key = 'aquarium-nutrient-dosing-01'), 'virtual', 'aquarium-nutrient-dosing-01-bottle-2-level',
+    '{"edgexResource": "Raw", "readOnly": true, "role": "bottle-2-level", "step": 10, "min": 0, "max": 4095}'::jsonb),
+  ('bottle-level', 'Bottle 3 level', (SELECT id FROM nodes WHERE seed_key = 'aquarium-nutrient-dosing-01'), 'virtual', 'aquarium-nutrient-dosing-01-bottle-3-level',
+    '{"edgexResource": "Raw", "readOnly": true, "role": "bottle-3-level", "step": 10, "min": 0, "max": 4095}'::jsonb),
+  ('bottle-level', 'Bottle 4 level', (SELECT id FROM nodes WHERE seed_key = 'aquarium-nutrient-dosing-01'), 'virtual', 'aquarium-nutrient-dosing-01-bottle-4-level',
+    '{"edgexResource": "Raw", "readOnly": true, "role": "bottle-4-level", "step": 10, "min": 0, "max": 4095}'::jsonb),
+  ('bottle-level', 'Bottle 5 level', (SELECT id FROM nodes WHERE seed_key = 'aquarium-nutrient-dosing-01'), 'virtual', 'aquarium-nutrient-dosing-01-bottle-5-level',
+    '{"edgexResource": "Raw", "readOnly": true, "role": "bottle-5-level", "step": 10, "min": 0, "max": 4095}'::jsonb),
+  ('timed-output', 'Pump 1', (SELECT id FROM nodes WHERE seed_key = 'aquarium-nutrient-dosing-01'), 'virtual', 'aquarium-nutrient-dosing-01-pump-1',
+    '{"edgexResource": "WindowMs", "readOnly": false, "role": "pump-1", "step": 1000, "min": 0, "max": 600000}'::jsonb),
+  ('timed-output', 'Pump 2', (SELECT id FROM nodes WHERE seed_key = 'aquarium-nutrient-dosing-01'), 'virtual', 'aquarium-nutrient-dosing-01-pump-2',
+    '{"edgexResource": "WindowMs", "readOnly": false, "role": "pump-2", "step": 1000, "min": 0, "max": 600000}'::jsonb),
+  ('timed-output', 'Pump 3', (SELECT id FROM nodes WHERE seed_key = 'aquarium-nutrient-dosing-01'), 'virtual', 'aquarium-nutrient-dosing-01-pump-3',
+    '{"edgexResource": "WindowMs", "readOnly": false, "role": "pump-3", "step": 1000, "min": 0, "max": 600000}'::jsonb),
+  ('timed-output', 'Pump 4', (SELECT id FROM nodes WHERE seed_key = 'aquarium-nutrient-dosing-01'), 'virtual', 'aquarium-nutrient-dosing-01-pump-4',
+    '{"edgexResource": "WindowMs", "readOnly": false, "role": "pump-4", "step": 1000, "min": 0, "max": 600000}'::jsonb),
+  ('timed-output', 'Pump 5', (SELECT id FROM nodes WHERE seed_key = 'aquarium-nutrient-dosing-01'), 'virtual', 'aquarium-nutrient-dosing-01-pump-5',
+    '{"edgexResource": "WindowMs", "readOnly": false, "role": "pump-5", "step": 1000, "min": 0, "max": 600000}'::jsonb),
+  ('pump-current', 'Pump 1 current', (SELECT id FROM nodes WHERE seed_key = 'aquarium-nutrient-dosing-01'), 'virtual', 'aquarium-nutrient-dosing-01-pump-1-current',
+    '{"edgexResource": "Current", "readOnly": true, "role": "pump-1-current", "step": 5, "min": 0, "max": 1000}'::jsonb),
+  ('pump-current', 'Pump 2 current', (SELECT id FROM nodes WHERE seed_key = 'aquarium-nutrient-dosing-01'), 'virtual', 'aquarium-nutrient-dosing-01-pump-2-current',
+    '{"edgexResource": "Current", "readOnly": true, "role": "pump-2-current", "step": 5, "min": 0, "max": 1000}'::jsonb),
+  ('pump-current', 'Pump 3 current', (SELECT id FROM nodes WHERE seed_key = 'aquarium-nutrient-dosing-01'), 'virtual', 'aquarium-nutrient-dosing-01-pump-3-current',
+    '{"edgexResource": "Current", "readOnly": true, "role": "pump-3-current", "step": 5, "min": 0, "max": 1000}'::jsonb),
+  ('pump-current', 'Pump 4 current', (SELECT id FROM nodes WHERE seed_key = 'aquarium-nutrient-dosing-01'), 'virtual', 'aquarium-nutrient-dosing-01-pump-4-current',
+    '{"edgexResource": "Current", "readOnly": true, "role": "pump-4-current", "step": 5, "min": 0, "max": 1000}'::jsonb),
+  ('pump-current', 'Pump 5 current', (SELECT id FROM nodes WHERE seed_key = 'aquarium-nutrient-dosing-01'), 'virtual', 'aquarium-nutrient-dosing-01-pump-5-current',
+    '{"edgexResource": "Current", "readOnly": true, "role": "pump-5-current", "step": 5, "min": 0, "max": 1000}'::jsonb),
+  ('led', 'LED OK', (SELECT id FROM nodes WHERE seed_key = 'aquarium-nutrient-dosing-01'), 'virtual', 'aquarium-nutrient-dosing-01-led-ok',
+    '{"edgexResource": "Led", "readOnly": false, "role": "led-ok"}'::jsonb),
+  ('led', 'LED Warning', (SELECT id FROM nodes WHERE seed_key = 'aquarium-nutrient-dosing-01'), 'virtual', 'aquarium-nutrient-dosing-01-led-warning',
+    '{"edgexResource": "Led", "readOnly": false, "role": "led-warning"}'::jsonb),
+  ('led', 'LED Alarm', (SELECT id FROM nodes WHERE seed_key = 'aquarium-nutrient-dosing-01'), 'virtual', 'aquarium-nutrient-dosing-01-led-alarm',
+    '{"edgexResource": "Led", "readOnly": false, "role": "led-alarm"}'::jsonb),
+  ('active-buzzer', 'Buzzer', (SELECT id FROM nodes WHERE seed_key = 'aquarium-nutrient-dosing-01'), 'virtual', 'aquarium-nutrient-dosing-01-buzzer',
+    '{"edgexResource": "Buzzer", "readOnly": false, "role": "buzzer"}'::jsonb)
+ON CONFLICT (edgex_device_name) DO NOTHING;

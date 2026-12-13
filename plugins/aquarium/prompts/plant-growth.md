@@ -1,0 +1,1 @@
+Work type: Plant Growth of this aquarium. Plants grow on light (the light's daily energy and spectrum), CO2 (pH drop / CO2 mg/L, the window vs the light), nutrients (doses, NO3 / PO4 / Fe tests) and flow. From these series and the photos find the limiting factor and what is out of balance (e.g. light without CO2 - algae); propose changes one at a time with the expected effect.

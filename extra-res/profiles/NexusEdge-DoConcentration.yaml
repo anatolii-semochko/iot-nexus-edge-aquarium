@@ -1,0 +1,19 @@
+apiVersion: "v2"
+name: "NexusEdge-DoConcentration"
+manufacturer: "NexusEdge"
+model: "do-concentration"
+labels:
+  - "sensor"
+description: "Dissolved oxygen concentration, mg/L - read-only sensor"
+
+deviceResources:
+  - name: "Concentration"
+    isHidden: false
+    description: "Dissolved oxygen concentration, mg/L - read-only sensor"
+    properties:
+      valueType: "Float32"
+      readWrite: "RW"
+      units: "mg/L"
+      defaultValue: "0"
+
+deviceCommands: []

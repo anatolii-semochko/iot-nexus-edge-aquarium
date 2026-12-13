@@ -1,0 +1,27 @@
+# Aquarium light node - its one-shot commands on frame 0x335 (the config
+# set: channel @0, field @1, Float32 @2): clear the latched faults of every
+# channel (channel 0xFF, field 1 - CONFIG_FIELD_CLEAR_FAULT; the value is
+# ignored by the node - the light control writes a new one each time, so
+# every command is a write). Firmware: plugins/nodes/aquarium-light-control/
+# firmware/src/config.h.
+# readWrite RW - core-command (physical writes) needs it.
+name: "NexusEdge-LightNodeCommand"
+manufacturer: "NexusEdge"
+model: "light-node-command"
+labels:
+  - "aquarium-light"
+description: "Aquarium light node - clear the latched channel faults"
+
+deviceResources:
+  - name: "ClearFaults"
+    isHidden: false
+    description: "Any value - the node clears every channel's latched fault (a channel still faulty latches again)"
+    properties:
+      valueType: "Float32"
+      readWrite: "RW"
+    attributes:
+      canId: "0x335"
+      prefix: "0xFF 1"
+      byteOffset: 2
+
+deviceCommands: []

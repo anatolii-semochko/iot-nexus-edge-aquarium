@@ -1,0 +1,41 @@
+nodeType: aquarium-co2-control
+description: >
+  CO2 Control (AGENTS_TO_DO.md 2026-10-09) - Optional module - pH-driven CO2 injection: pH probe, CO2 storage pressure, bubble counter, CO2 valve.
+  STM32F103 + CAN on the aquarium bus. Virtual for now (simulated by the
+  aquarium-simulation process); firmware is written when hardware is built.
+bus:
+  type: can
+parents:
+  - aquarium-control
+supports:
+  - active-buzzer
+  - event-counter
+  - gauge-pressure
+  - heartbeat
+  - led
+  - ph
+  - temperature
+  - timed-output
+# Device roles - a process finds each device of its node by
+# `capabilities.role`, never by name (nexus-edge AGENTS.md section 87).
+devices:
+  - role: heartbeat
+    type: heartbeat
+  - role: ph
+    type: ph
+  - role: ph-temperature
+    type: temperature
+  - role: cylinder-pressure
+    type: gauge-pressure
+  - role: bubble-counter
+    type: event-counter
+  - role: co2-valve
+    type: timed-output
+  - role: led-ok
+    type: led
+  - role: led-warning
+    type: led
+  - role: led-alarm
+    type: led
+  - role: buzzer
+    type: active-buzzer

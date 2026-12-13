@@ -1,0 +1,83 @@
+# Planted Tank Water Quality (aquarium-water-quality, seed key aquarium-water-quality-01) - EdgeX device-list entries for
+# migrations/022_seed_virtual_aquarium.sql (generated together - keep in
+# sync). All `backend: virtual` - no hardware yet.
+deviceList:
+  - name: "aquarium-water-quality-01-heartbeat"
+    profileName: "NexusEdge-Heartbeat"
+    description: "Node liveness counter"
+    labels: [ "sensor" ]
+    protocols:
+      backend: { mode: "virtual" }
+      virtual: { "initial.Heartbeat": 0 }
+
+  - name: "aquarium-water-quality-01-do-saturation"
+    profileName: "NexusEdge-DoSaturation"
+    description: "Dissolved oxygen, % of saturation (shown to people)"
+    labels: [ "sensor" ]
+    protocols:
+      backend: { mode: "virtual" }
+      virtual: { "initial.Saturation": 92.0 }
+
+  - name: "aquarium-water-quality-01-do-concentration"
+    profileName: "NexusEdge-DoConcentration"
+    description: "Dissolved oxygen, mg/L (same probe; history/details)"
+    labels: [ "sensor" ]
+    protocols:
+      backend: { mode: "virtual" }
+      virtual: { "initial.Concentration": 7.6 }
+
+  - name: "aquarium-water-quality-01-conductivity"
+    profileName: "NexusEdge-Conductivity"
+    description: "Conductivity (EC), uS/cm - TDS is derived"
+    labels: [ "sensor" ]
+    protocols:
+      backend: { mode: "virtual" }
+      virtual: { "initial.Conductivity": 420.0 }
+
+  - name: "aquarium-water-quality-01-nitrate"
+    profileName: "NexusEdge-Nitrate"
+    description: "Nitrate NO3, mg/L (ISE, optional)"
+    labels: [ "sensor" ]
+    protocols:
+      backend: { mode: "virtual" }
+      virtual: { "initial.Nitrate": 15.0 }
+
+  - name: "aquarium-water-quality-01-ammonium"
+    profileName: "NexusEdge-Ammonium"
+    description: "Ammonium NH4, mg/L (ISE, optional)"
+    labels: [ "sensor" ]
+    protocols:
+      backend: { mode: "virtual" }
+      virtual: { "initial.Ammonium": 0.02 }
+
+  - name: "aquarium-water-quality-01-led-ok"
+    profileName: "NexusEdge-Led"
+    description: "LED OK (green)"
+    labels: [ "actuator" ]
+    protocols:
+      backend: { mode: "virtual" }
+      virtual: { "initial.Led": false }
+
+  - name: "aquarium-water-quality-01-led-warning"
+    profileName: "NexusEdge-Led"
+    description: "LED Warning (yellow)"
+    labels: [ "actuator" ]
+    protocols:
+      backend: { mode: "virtual" }
+      virtual: { "initial.Led": false }
+
+  - name: "aquarium-water-quality-01-led-alarm"
+    profileName: "NexusEdge-Led"
+    description: "LED Alarm (red)"
+    labels: [ "actuator" ]
+    protocols:
+      backend: { mode: "virtual" }
+      virtual: { "initial.Led": false }
+
+  - name: "aquarium-water-quality-01-buzzer"
+    profileName: "NexusEdge-ActiveBuzzer"
+    description: "Alarm buzzer"
+    labels: [ "actuator" ]
+    protocols:
+      backend: { mode: "virtual" }
+      virtual: { "initial.Buzzer": false }

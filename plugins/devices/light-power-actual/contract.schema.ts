@@ -2,7 +2,7 @@
  * Light power actual - atomic sensor, independent library Device type
  * (AGENTS.md section 7/30/32), added 2026-08-23 for the
  * "aquarium-light-control" node (`Node Aquarium Light.txt`,
- * AGENTS_TO_DO.md) - the other of a main lighting channel's two atomic
+ * AGENTS_TO_DO.md) - the other of a Main Light channel's two atomic
  * Devices, paired with `../../actuator/light-power-target`.
  *
  * A single measured-power reading (INA226 current/power monitor on the

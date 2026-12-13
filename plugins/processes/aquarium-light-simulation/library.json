@@ -1,0 +1,5 @@
+{
+  "id": "process-aquarium-light-simulation",
+  "name": "Aquarium Light Simulation",
+  "description": "Simulation process for the aquarium-light-control node's own light-power-actual devices - ramps each channel's simulated actual power toward its target value over successive ticks (PT4115-style soft start), only while both operator-enabled and the target node is in simulated mode."
+}

@@ -1,0 +1,5 @@
+{
+  "id": "process-aquarium-co2-control",
+  "name": "Aquarium CO2 Control",
+  "description": "pH-driven CO2 injection for one aquarium's CO2 Control module - schedule / pH / pH drop (daily baseline) / CO2 mg/L via KH, only in the light period; fish safety (pH and O2 minimum), valve held by a self-expiring lease, bubble-rate band and valve-leak check, CO2 storage and days left."
+}

@@ -1,144 +1,264 @@
-# Aquarium Light Control - wiring (text schematic)
+# Aquarium Light Control - wiring
 
-STM32F103C8T6 ("Blue Pill") + WCMCU-230 (VP230 chip, same CAN
-transceiver as `control-node`/`weather-node` - see those nodes' own
-wiring docs for part-choice reasoning). Simplified/text-format, not a
-real schematic capture (`Node Aquarium Light.txt`, AGENTS_TO_DO.md
-2026-08-23).
+The perfboard prototype (2026-12-02): a Blue Pill (STM32F103C8T6), an
+8-channel and a 4-channel PT4115 constant-current driver module, 8 x INA219
+(one per main channel), 1 x INA226 (WCMCU-226, the supply - voltage and the
+board's whole current), a
+WCMCU-230 (SN65HVD230) CAN transceiver. Supply 12-24 V (the prototype runs
+on 12 V).
 
-Firmware source: `../firmware/` (PlatformIO, STM32duino) - pin
-`#define`s below match `../firmware/src/config.h` exactly; if either
-changes, update both.
+Firmware: `../firmware/` (PlatformIO, STM32duino). The pins below are
+`../firmware/src/config.h`'s - change both together.
 
-## Why a PCA9685, not native GPIO PWM
+## Pins (Blue Pill)
 
-12 independent PWM outputs (8 main + 4 external) don't fit on a Blue
-Pill's own timer/GPIO budget alongside CAN (PA11/PA12, fixed) and I2C
-(PB6/PB7, needed for the INA226 power sensors below) - a Blue Pill has
-enough hardware PWM channels in isolation, but not enough that are
-simultaneously free of other peripheral conflicts for 12 of them. A
-PCA9685 (16-channel I2C PWM driver, the standard solution for exactly
-this "many PWM channels, one MCU" problem) uses 12 of its 16 channels
-and shares the SAME I2C1 bus as the INA226 sensors below, at its own
-fixed-ish address range - no second bus needed, same "share one I2C
-bus at different addresses" pattern `weather-node`'s own AHT20+BMP280
-pairing already established.
+| Pin | To | Note |
+|---|---|---|
+| PA11 / PA12 | WCMCU-230 RXD / TXD | CAN1, fixed |
+| PB6 / PB7 | I2C1 SCL / SDA - INA219 of main channels 1-4 | 400 kHz |
+| PB10 / PB11 | I2C2 SCL / SDA - INA219 of main channels 5-8 | 400 kHz |
+| PB14 / PB15 | software I2C SCL / SDA - INA226 (the supply) | ~100 kHz |
+| PA0, PA1, PA2, PA3 | 8-ch driver PW1-PW4 (main 1-4) | TIM2 CH1-4 |
+| PA6, PA7, PB0, PB1 | 8-ch driver PW5-PW8 (main 5-8) | TIM3 CH1-4 |
+| PA8, PA9, PA10 | 4-ch driver PW1-PW3 (external 1-3) | TIM1 CH1-3 |
+| PB8 | 4-ch driver PW4 (external 4) | TIM4 CH3 |
+| PB12 | green LED via 1 kOhm to GND | NexusEdge's pulse |
+| PB13 | red LED via 1 kOhm to GND | solid - a fault; blinking - a warning |
+| PA13 / PA14, NRST | SWD (ST-Link) | flashing, debugging |
+| 5V, GND | the 5 V buck's output | the Blue Pill's LDO makes 3.3 V |
+| 3.3 | every module's VCC | INA219 x8, INA226, WCMCU-230 |
 
-## Blue Pill pinout used
+Free: PB3, PB4, PB5, PB9, PA4, PA5, PA15, PC14, PC15. USART1 (PA9 / PA10)
+carries PWM - debugging is over SWD only.
 
-| Blue Pill pin | Function                          | Notes |
-|----------------|-----------------------------------|-------|
-| PA11           | CAN1 RX                           | fixed hardware pin, not configurable |
-| PA12           | CAN1 TX                           | fixed hardware pin, not configurable |
-| PB6            | I2C1 SCL (PCA9685 + 8x INA226, shared bus) | |
-| PB7            | I2C1 SDA (PCA9685 + 8x INA226, shared bus) | |
-| 3.3V / GND     | power (control logic only - the PT4115/LED power rail is separate, high-current) | |
+**Every PW line has a 10 kOhm pull-down to GND.** A PT4115's DIM input
+left floating means full brightness: while the Blue Pill resets, is
+flashed or isn't fitted, the pull-downs keep the LEDs dark. Check with a
+meter before the first power-up: a PW line reads 0 V with the Blue Pill out.
 
-## CAN bus
+## Module by module
 
-```
-                 +-------------------+
-   own segment   |  WCMCU-230/VP230  |
-   (see below)   |   CAN transceiver | <--- PA11 (RX) / PA12 (TX)
-   <---> |   (3.3V native)   |
-                 +-------------------+
-```
+Each module's pins, as printed on it, and where they go. The drawings:
+`schematics/power.svg` (the supply) and `schematics/channel.svg` (one main
+channel).
 
-Wiring to the transceiver module is identical to `control-node`'s own
-(`3V3`/`GND`/`TXD`->PA12/`RXD`->PA11/`CANH`+`CANL` to the bus). Own
-segment vs. shared bus with `control-node`/`weather-node` is a
-per-installation wiring decision, same open question `weather-node`'s
-own docs already flag - not settled here either.
+### 8-channel driver (PT4115 x 8, main channels 1-8)
 
-CAN bit rate and arbitration IDs: see `../firmware/src/config.h`'s own
-`CAN_BITRATE`/`CAN_ID_*` block - reproduced here for reference. Uses
-the `0x320`-`0x33F` block:
+| Module pin | To | Note |
+|---|---|---|
+| VCC (all 4 JST) | the VIN rail - after the INA226's IN- | **12-24 V, the drivers' supply - not logic** (its 47 uF / 35 V sits at every JST). Feed all four: a JST carries two channels |
+| GND (all 4 JST) | GND | |
+| PW1 / PW2 | PA0 / PA1 | each PW: 10 kOhm to GND |
+| PW3 / PW4 | PA2 / PA3 | |
+| PW5 / PW6 | PA6 / PA7 | |
+| PW7 / PW8 | PB0 / PB1 | |
+| JP1 LEDn+ | string n's anode | the pairs' order - the module's print; LEDn+ shows ~0.2 Ohm to VCC (the sense resistor). Rb 10 kOhm from the anode to string n's cathode (see "A main channel") |
+| JP1 LEDn- | INA219 n's VIN- | |
 
-| CAN ID        | Direction              | Payload |
-|---------------|-------------------------|---------|
-| 0x320         | node -> Raspberry (TX)  | Uint32, 4 bytes - free-running heartbeat counter |
-| 0x321-0x328   | Raspberry -> node (RX)  | Float32, 4 bytes - main channel N's target power (Watts), one ID per channel (N=0..7) |
-| 0x329-0x330   | node -> Raspberry (TX)  | Float32, 4 bytes - main channel N's measured power (Watts, INA226), one ID per channel |
-| 0x331-0x334   | Raspberry -> node (RX)  | Float32, 4 bytes - external channel N's PWM level (0-100%), one ID per channel (N=0..3) |
+### 4-channel driver (PT4115 x 4, external channels 1-4)
 
-## PCA9685 (12 of 16 channels used)
+| Module pin | To | Note |
+|---|---|---|
+| VCC (both JST) | the VIN rail | as on the 8-channel module - the supply, feed both |
+| GND (both JST) | GND | |
+| PW1 / PW2 | PA8 / PA9 | each PW: 10 kOhm to GND |
+| PW3 / PW4 | PA10 / PB8 | |
+| JP3 LEDn+ | external LED n's anode | through its series resistor (see External channels) |
+| JP3 LEDn- | external LED n's cathode | |
 
-```
-Blue Pill PB6 (SCL) ---- PCA9685 SCL ---- INA226 x8 SCL (same bus)
-Blue Pill PB7 (SDA) ---- PCA9685 SDA ---- INA226 x8 SDA (same bus)
-Blue Pill 3.3V      ---- PCA9685 VCC (logic)
-Blue Pill GND       ---- PCA9685 GND
-                         PCA9685 V+  ---- separate LED-driver-side supply (module-dependent, check datasheet)
-```
+### INA219 x 8 (one per main channel)
 
-I2C address: `0x40` (default, all address pins low) -
-`config.h`'s `PCA9685_I2C_ADDRESS`. Channels 0-7 -> the 8 PT4115
-modules' PWM dimming input (main channels). Channels 8-11 -> the 4
-external channels' own PWM/MOSFET gate drive.
+| Module pin | Channels 1-4 | Channels 5-8 |
+|---|---|---|
+| VCC | Blue Pill 3.3 | Blue Pill 3.3 |
+| GND | GND | GND |
+| SCL | PB6 (I2C1) | PB10 (I2C2) |
+| SDA | PB7 (I2C1) | PB11 (I2C2) |
+| VIN+ | string n's cathode | string n's cathode |
+| VIN- | driver n's LED- (JP1) | driver n's LED- (JP1) |
 
-## INA226 x8 (one per main channel)
+| Channel | Address | A0 pad | A1 pad |
+|---|---|---|---|
+| 1 and 5 | 0x40 | open | open |
+| 2 and 6 | 0x41 | bridged | open |
+| 3 and 7 | 0x44 | open | bridged |
+| 4 and 8 | 0x45 | bridged | bridged |
 
-```
-Blue Pill PB6 (SCL) ---- INA226 #0..#7 SCL (shared bus)
-Blue Pill PB7 (SDA) ---- INA226 #0..#7 SDA (shared bus)
-Blue Pill 3.3V      ---- INA226 #0..#7 VCC
-Blue Pill GND       ---- INA226 #0..#7 GND
-                         INA226 IN+/IN- ---- 0.1 Ohm (or module's own)
-                         shunt resistor, in series with that
-                         channel's PT4115 output
-```
+`INA219_ADDRESS` in `firmware/src/config.h` follows this table. After
+assembly, check it: drive each channel alone and see that only its own
+INA219 reads a current (a module in another channel's socket - its string
+counts as open, F_OPEN).
 
-8 unique I2C addresses via each module's own A0/A1 address-select pins
-(INA226 supports 16 addresses, `0x40`-`0x4F` - `0x40` is taken by the
-PCA9685 above, so this node's own INA226s use `0x44`-`0x4B`,
-`config.h`'s `INA226_I2C_ADDRESSES` array) - strap each module's A0/A1
-pins per its own datasheet's address table before assembly.
+A bridged pad ties the pin to VCC. Every module brings its own SCL / SDA
+pull-ups - four of them in parallel on a bus still suit 400 kHz.
 
-## PT4115 x8 (main channels)
+### INA226 (WCMCU-226, the supply)
 
-```
-PCA9685 channel N (0-7) ---- PT4115 module N's PWM dimming input
-INA226 #N's shunt        ---- in series with PT4115 module N's output,
-                              between the driver and its LED string
-```
+| Module pin | To | Note |
+|---|---|---|
+| VCC | Blue Pill 3.3 | |
+| GND | GND | |
+| SCL / SDA | PB14 / PB15 | the software bus, the INA226 alone on it |
+| ALE | not connected | |
+| IN+ | the supply side (after the TVS) | |
+| IN- | the VIN rail (the drivers' side) | |
+| VBS | IN- | a wire on the module: VBS isn't joined to IN- by itself |
 
-Target hardware: PT4115 8-Channel Constant Current LED Driver Module -
-see the module's own datasheet for its PWM dimming frequency/duty
-convention (firmware maps 0-100% target power, scaled by each
-channel's own configured max power, to a 0-4095 PCA9685 duty value -
-see `../firmware/src/main.cpp`'s own ramp logic).
+Address 0x40 - the module's A0 / A1 at GND (check its pads).
 
-## External channels x4 (design lighting)
+### WCMCU-230 (SN65HVD230, CAN)
 
-```
-PCA9685 channel N (8-11) ---- direct PWM/MOSFET gate drive for
-                              external channel N (no LED driver
-                              module, no current sensing)
-```
+| Module pin | To | Note |
+|---|---|---|
+| 3V3 | Blue Pill 3.3 | |
+| GND | GND | |
+| CTX | PA12 (CAN1 TX) | printed TXD on some boards |
+| CRX | PA11 (CAN1 RX) | printed RXD on some boards |
+| CANH / CANL | the bus | the 120 Ohm terminator - see CAN |
 
-## Ramp behavior
+### 5 V buck
 
-Main channels ramp their physical output from current to target over
-`RAMP_DURATION_MS` (`config.h`, default 2000ms - "1-3 сек" per the
-spec, splitting the difference), stepped every `RAMP_STEP_MS` (50ms,
-40 steps). External channels change instantly, no ramp in firmware
-("плавні зміни будуть реалізовуватися виключно на рівні процесу" - the
-spec's own words - any smoothing for external channels is the
-process's job, not firmware's).
+| Module pin | To |
+|---|---|
+| IN+ | the VIN rail |
+| IN- | GND |
+| OUT+ | Blue Pill 5V (+ 22-47 uF and 100 nF to GND) |
+| OUT- | GND |
 
-## Display text over CAN - NOT YET DESIGNED
+### LEDs and SWD
 
-`aquarium-light-control-panel`'s own `display` Device (String value,
-can exceed one CAN frame's 8-byte payload) has no multi-frame CAN
-scheme defined yet - out of scope for this pass (both nodes stay
-`backend: virtual` until real hardware exists, so nothing here actually
-needs it working over CAN today). See that node's own docs for the
-placeholder CAN ID reserved for it.
+| From | To |
+|---|---|
+| PB12 | 1 kOhm -> green LED's anode, its cathode to GND |
+| PB13 | 1 kOhm -> red LED's anode, its cathode to GND |
+| Blue Pill SWD header: DIO / CLK / GND | ST-Link SWDIO / SWCLK / GND |
+| Blue Pill SWD header: 3.3 | ST-Link 3.3 - only with the board's supply off |
 
 ## Power
 
-High-current LED driver rail (PT4115 modules' own V+ input, and
-whatever powers the PCA9685's V+ if it's driving MOSFETs directly for
-the external channels) is separate from the STM32/PCA9685/INA226 logic
-supply - size and wire per the actual LED string wattage, not covered
-here.
+![The supply](schematics/power.svg)
+
+```
+supply 12-24 V -> fuse -> reverse-polarity (Schottky / P-MOSFET) -> TVS
+  -> INA226 IN+ -> supply shunt -> INA226 IN- (+ VBS)
+  -> 470 uF / 35 V + 100 nF -> VIN of both driver modules
+                            -> 5 V buck (JW6GJ, fixed 5 V) -> 22-47 uF + 100 nF -> Blue Pill 5V
+```
+
+- The supply shunt carries the board's whole current - its voltage gives
+  the current, VBS (on the drivers' side) the voltage the strings get.
+  `config.h` `INA226_SHUNT_OHM` must match the fitted part (10 mOhm by
+  default: up to ~8 A in the INA226's +-81.92 mV span, 0.64 W at 8 A - a
+  1 W part, 2512). Until the shunt is fitted its pads are bridged - the
+  current reads 0, the voltage stays right.
+
+- Set the buck's output (the pads on its back) to 5 V and check it with
+  a meter before the Blue Pill goes on. The JW6GJ takes up to 24 V - for a
+  12-24 V board the next revision needs a buck rated 36 V or more.
+- Never feed the board and USB / the ST-Link's 3.3 V at once.
+
+## A main channel
+
+![A main channel](schematics/channel.svg)
+
+```
+driver LED+ ---- LED string anode ... cathode ---- INA219 VIN+
+             |                         |           INA219 VIN- ---- driver LED-
+             +---------- Rb -----------+
+```
+
+**Rb across every string, 10 kOhm** (4.7-22 kOhm, 0.125 W), anode to
+cathode. A string that's off still glows faintly: tens of microamps leak
+through it - the INA219's input and the driver's switch, off - and a
+modern LED lights on that. Rb takes the leak past the string and keeps its
+voltage far under the LEDs' threshold (100 uA x 10 kOhm = 1 V, while a red
+string starts to glow at ~1.5 V, a white or blue LED at 2-2.5 V each).
+Checked on the prototype: 330 Ohm put the glow out. Don't go that low for
+good: a lit string of ~9 V would put ~27 mA (0.25 W) through it, the
+INA219 counts that in (its shunt is in the same wire) and the driver's
+regulated current loses it. 10 kOhm takes ~0.9 mA, ~8 mW. Still a glow
+with 10 kOhm: measure the dark string's voltage - over ~1 V, take 4.7 kOhm.
+
+The INA219 sits in the **LED- wire**: the string's current flows through
+its shunt, and its bus voltage (measured from GND) is the string's
+cathode. The cathode isn't at GND - the driver's inductor sits under it -
+so the string's own voltage is figured: supply (INA226) - 0.1 V (the
+driver's sense) - cathode - the current x 0.1 Ohm (the INA219's shunt).
+The firmware reads the cathode inside the PWM "on" phase (one 84 us
+conversion triggered at the period's start) - at a duty of 35 % or more;
+below that it keeps the last value. Before the first reading it counts the
+string as the whole supply - power overstated, the limit errs dim.
+
+INA219 addresses (the module's A0 / A1 jumpers): 0x40, 0x41, 0x44, 0x45 on
+each bus. The module's R100 shunt stays (+-320 mV range - up to 3.2 A).
+
+The driver's own sense resistor sets the peak current: `R200` - 0.5 A,
+`R100` - 1 A, `R300` - 0.33 A (I = 0.1 V / R). PWM limits the average,
+not the peak - choose the sense resistor for the luminaire.
+
+## External channels
+
+Plain PWM on the 4-channel driver, no sensing. A LED with a series
+resistor behind a constant-current driver works when the resistor keeps
+the current under the driver's set point at the highest supply - the
+driver then sits fully on and acts as a switch:
+R = (Vsupply - Vf) / I. A shorted or too small resistor gets the
+driver's full current (`R100` - 1 A).
+
+## CAN
+
+WCMCU-230: see Module by module (CTX -> PA12, CRX -> PA11). Its
+120 Ohm terminator stays only when the node is at one end of the bus.
+
+500 kbit/s, IDs `0x320`-`0x33F` (`config.h`):
+
+| ID | Direction | Payload |
+|---|---|---|
+| 0x300 | NE -> node (listened to) | NexusEdge's pulse - the green LED |
+| 0x320 | node -> NE | heartbeat: Uint32 counter, 1 Hz |
+| 0x321-0x328 | NE -> node | main channel N's target: Float32 W @0, ramp tier @4 (0 INSTANT, 1 FAST, 2 SLOW; absent - SLOW) |
+| 0x329-0x330 | node -> NE | main channel N's measured power: Float32 W, 2 Hz |
+| 0x331-0x334 | NE -> node | external channel N's level: Float32 % |
+| 0x335 | NE -> node | a setting: channel @0 (0xFF - all), field @1 (0 - max W, 1 - clear the fault), Float32 @2 |
+| 0x336 | node -> NE | a setting as stored: channel @0, field @1, Float32 @2, flags @6 (bit 0 - in flash); on start, on change, on request |
+| 0x337 | node -> NE | channel state: channel @0, state @1, duty Uint16 @2 (0-10000), current Uint16 mA @4, string Uint16 mV @6; 1 Hz per channel |
+| 0x338 | node -> NE | node: supply Float32 V @0, fault mask @4, warning mask @5, flags @6 (bit 0 - INA226, bit 1 - settings from flash, bit 2 - watchdog restart) |
+| 0x339 | NE -> node | settings request: channel @0 (0xFF - all) |
+| 0x33A | node -> NE | the supply: current Float32 A @0, power Float32 W @4 (NaN - no INA226); 1 Hz |
+
+Channel states: 0 off, 1 on, 2 no max stored (kept off), 3 the target over
+the max (held at the max), 4 warning - full duty and still under the
+target (the string can't take it: too little supply, a dying LED). Latched
+- the channel off until a "clear the fault" or a restart: 10 its INA219
+silent, 11 measured over the max (+10 %, 3 readings), 12 open string (duty
+but no current), 13 current with the duty at 0 (the driver can't be
+switched off - reported, the node can't stop it).
+
+## The max power - kept in the node
+
+Each main channel's max power lives in the node's flash - the one source of
+truth. NexusEdge writes it (0x335) and reads it (0x339 -> 0x336); the node
+holds every channel under it whatever target arrives, steering the duty by
+the measured power. A channel without a stored max stays off.
+
+## Assembly order
+
+1. Power only: the buck at 5 V, the polarity and the fuse checked; every
+   driver JST's VCC at the supply voltage; the PW lines at 0 V.
+2. Blue Pill: flash over SWD; both LEDs light for 2 s at start.
+3. CAN: the heartbeat (0x320) seen on the bus.
+4. INA226: the node status (0x338) shows the supply voltage and its flag;
+   0x33A - the current (0 while the shunt's pads are bridged).
+5. INA219s, one bus at a time: no channel in fault 10.
+6. One main channel with its string: set its max, a small target, compare
+   the current with a meter in series; then the rest.
+7. Every channel at 0: no string glows (the Rb resistors).
+
+## The drawings
+
+`schematics/*.py` - schemdraw 0.19 (`pip install schemdraw==0.19`);
+`python power.py` / `python channel.py` / `python channel_dc.py` (channel
+1, DC dimming) / `python channel_buck.py` (the next board's driver,
+[`next-board.md`](next-board.md)) rewrite the SVG beside the script
+(an argument ending in `.png` renders a PNG instead). Change a drawing
+together with this file.

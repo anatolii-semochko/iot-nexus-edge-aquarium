@@ -1,0 +1,47 @@
+# Raspberry Control Node (Raspberry Control Board) - the Pi's 5 V supply (INA226 #1, frames 0x306 / 0x307). Node-specific:
+# canId / byteOffset live on the profile (apps/device-service CAN mapping),
+# so the shared one-value profiles (NexusEdge-Temperature, NexusEdge-Led...)
+# can't carry them. Frame layouts: nexus-edge
+# devices/nodes/control-node/docs/README.md ("CAN IDs").
+# readWrite RW everywhere - core-command (simulate, physical writes) needs it;
+# the Devices API keeps the readings read-only by capabilities.readOnly.
+name: "NexusEdge-ControlNode-Power"
+manufacturer: "NexusEdge"
+model: "control-node-power"
+labels:
+  - "control-node"
+description: "Control Node - the Pi's 5 V rail: voltage, current, power (NaN without a shunt value)"
+
+deviceResources:
+  - name: "Voltage"
+    isHidden: false
+    description: "5 V rail voltage"
+    properties:
+      valueType: "Float32"
+      readWrite: "RW"
+      units: "V"
+    attributes:
+      canId: "0x306"
+      byteOffset: 0
+  - name: "Current"
+    isHidden: false
+    description: "5 V rail current"
+    properties:
+      valueType: "Float32"
+      readWrite: "RW"
+      units: "A"
+    attributes:
+      canId: "0x306"
+      byteOffset: 4
+  - name: "Power"
+    isHidden: false
+    description: "5 V rail power"
+    properties:
+      valueType: "Float32"
+      readWrite: "RW"
+      units: "W"
+    attributes:
+      canId: "0x307"
+      byteOffset: 0
+
+deviceCommands: []

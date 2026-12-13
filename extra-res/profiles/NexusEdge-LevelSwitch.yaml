@@ -1,0 +1,18 @@
+apiVersion: "v2"
+name: "NexusEdge-LevelSwitch"
+manufacturer: "NexusEdge"
+model: "level-switch"
+labels:
+  - "sensor"
+description: "Discrete water-level detector - true when water is present at the sensor"
+
+deviceResources:
+  - name: "Level"
+    isHidden: false
+    description: "Discrete water-level detector - true when water is present at the sensor"
+    properties:
+      valueType: "Bool"
+      readWrite: "RW"
+      defaultValue: "false"
+
+deviceCommands: []

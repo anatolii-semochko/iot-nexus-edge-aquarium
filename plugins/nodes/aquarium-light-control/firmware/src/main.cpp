@@ -1,108 +1,130 @@
-// "aquarium-light-control" firmware entry point (Node Aquarium Light.txt,
-// AGENTS_TO_DO.md 2026-08-23).
+// The aquarium-light-control node: 8 main channels (PT4115 drivers, each
+// measured by an INA219 in its LED- wire) and 4 external ones (plain PWM).
 //
-// Pure I/O node, same division of responsibility as every other node
-// this platform has built so far: firmware owns physical timing (the
-// main-channel ramp, PWM duty), NexusEdge/the process owns policy (which
-// target to command, tolerance/grace-period fault detection, per-channel
-// max-power ENFORCEMENT - see FIRMWARE_MAX_CHANNEL_POWER_W's own comment
-// below for why firmware only needs a generic safe ceiling, not the
-// real per-channel configured limit).
-//
-// UNTESTED against real hardware as of writing - see config.h's own
-// header note and ../README.md before flashing.
-
+// The node itself holds each main channel's max power (flash; NexusEdge
+// reads and writes it over CAN) and enforces it, whatever is commanded:
+// the duty is steered by the measured power, held under the max, and a
+// channel is switched off on a fault (over the limit, its sensor silent,
+// an open string). A watchdog restarts a hung node; the PW lines' pull-downs
+// keep the drivers dark while it restarts.
 #include <Arduino.h>
+#include <IWatchdog.h>
 #include <math.h>
 
 #include "can_bus.h"
+#include "channels.h"
 #include "config.h"
-#include "pca9685_driver.h"
-#include "power_sensors.h"
+#include "leds.h"
+#include "pwm_out.h"
+#include "sensors.h"
+#include "settings.h"
 
-// Generic safe upper bound for the Watts-to-PWM-duty scale, NOT the
-// real per-channel max power (that lives in the process's own config,
-// enforced there - the process should never command a target above it
-// in the first place). This is just what "100% PWM duty" corresponds
-// to in Watts for this scale, until real LED hardware is chosen and
-// this gets calibrated against actual INA226 readings.
-static const float FIRMWARE_MAX_CHANNEL_POWER_W = 20.0f;
+static Settings settings;
+static bool settingsFromFlash = false;
+static bool startedByWatchdog = false;
+static float vin = NAN, supplyA = NAN;
 
 static uint32_t heartbeatCounter = 0;
-static unsigned long lastHeartbeatSentAt = 0;
-static unsigned long lastRampStepAt = 0;
+static unsigned long lastHeartbeatAt = 0, lastRampAt = 0, lastSensorAt = 0, lastVinAt = 0, lastSampleAt = 0,
+                     lastStatusAt = 0, lastActualAt = 0;
 
-static float mainTargetW[MAIN_CHANNEL_COUNT] = {0};
-static float mainCurrentW[MAIN_CHANNEL_COUNT] = {0};
-static float externalLevel[EXTERNAL_CHANNEL_COUNT] = {0};
-
-static void applyMainChannel(uint8_t i) {
-  float scaled = mainCurrentW[i] / FIRMWARE_MAX_CHANNEL_POWER_W;
-  if (scaled < 0.0f) scaled = 0.0f;
-  if (scaled > 1.0f) scaled = 1.0f;
-  pca9685SetDuty(PCA9685_MAIN_CHANNEL_BASE + i, (uint16_t)(scaled * PCA9685_PWM_MAX));
+static void reportConfig(uint8_t channel) {
+  canSendConfigReport(channel, CONFIG_FIELD_MAX_W, channelsMax(channel), settingsFromFlash);
 }
 
-static void applyExternalChannel(uint8_t i) {
-  float scaled = externalLevel[i] / 100.0f;
-  if (scaled < 0.0f) scaled = 0.0f;
-  if (scaled > 1.0f) scaled = 1.0f;
-  pca9685SetDuty(PCA9685_EXTERNAL_CHANNEL_BASE + i, (uint16_t)(scaled * PCA9685_PWM_MAX));
+static void reportAllConfig() {
+  for (uint8_t i = 0; i < MAIN_CHANNEL_COUNT; i++) reportConfig(i);
+}
+
+static void applyConfig(uint8_t channel, uint8_t field, float value) {
+  bool all = channel == CONFIG_ALL_CHANNELS;
+  if (!all && channel >= MAIN_CHANNEL_COUNT) return;
+  uint8_t from = all ? 0 : channel, to = all ? MAIN_CHANNEL_COUNT : channel + 1;
+
+  if (field == CONFIG_FIELD_CLEAR_FAULT) {
+    for (uint8_t i = from; i < to; i++) channelsClearFault(i);
+    return;
+  }
+  if (field != CONFIG_FIELD_MAX_W) return;
+  bool changed = false;
+  for (uint8_t i = from; i < to; i++) {
+    if (channelsSetMax(i, value)) {
+      changed |= settings.maxW[i] != value;
+      settings.maxW[i] = value;
+    }
+  }
+  if (changed) settingsFromFlash = settingsSave(settings);
+  for (uint8_t i = from; i < to; i++) reportConfig(i);  // a refused value comes back as the stored one
 }
 
 void setup() {
-  pca9685Init();
-  powerSensorsInit();
+  startedByWatchdog = IWatchdog.isReset(true);
+  pwmInit();  // every output at 0 before anything else
+  ledsInit();
+  ledsStartupTest();
+  settingsFromFlash = settingsLoad(&settings);
+  channelsInit(settings.maxW);
+  sensorsInit();
   canBusInit();
+  IWatchdog.begin(WATCHDOG_TIMEOUT_US);
+  reportAllConfig();
 }
 
 void loop() {
+  IWatchdog.reload();
   unsigned long now = millis();
 
-  // 1. This node's own heartbeat, once/sec - same convention as
-  // control-node/weather-node.
-  if (now - lastHeartbeatSentAt >= HEARTBEAT_TX_INTERVAL_MS) {
-    lastHeartbeatSentAt = now;
-    heartbeatCounter++;
-    canSendUint32(CAN_ID_HEARTBEAT, heartbeatCounter);
+  CanInbox in;
+  canBusPoll(&in);
+  for (uint8_t i = 0; i < MAIN_CHANNEL_COUNT; i++)
+    if (in.targetUpdated[i]) channelsSetTarget(i, in.targetW[i], in.targetTier[i]);
+  for (uint8_t i = 0; i < EXTERNAL_CHANNEL_COUNT; i++)
+    if (in.externalUpdated[i]) channelsSetExternal(i, in.externalPercent[i]);
+  for (uint8_t k = 0; k < in.configCount; k++) applyConfig(in.config[k].channel, in.config[k].field, in.config[k].value);
+  if (in.configGet == CONFIG_ALL_CHANNELS) reportAllConfig();
+  else if (in.configGet < MAIN_CHANNEL_COUNT) reportConfig(in.configGet);
+
+  if (now - lastHeartbeatAt >= HEARTBEAT_TX_INTERVAL_MS) {
+    lastHeartbeatAt = now;
+    canSendUint32(CAN_ID_HEARTBEAT, ++heartbeatCounter);
   }
 
-  // 2. Drain CAN for fresh targets/levels - only entries that actually
-  // arrived this cycle get `*Updated[i] == true`.
-  bool mainTargetsUpdated[MAIN_CHANNEL_COUNT] = {false};
-  bool externalLevelsUpdated[EXTERNAL_CHANNEL_COUNT] = {false};
-  canBusReceiveTargets(mainTargetW, mainTargetsUpdated, externalLevel, externalLevelsUpdated);
-
-  // 3. External channels apply instantly - no ramp in firmware (spec's
-  // own words: any smoothing for these is the process's job).
-  for (uint8_t i = 0; i < EXTERNAL_CHANNEL_COUNT; i++) {
-    if (externalLevelsUpdated[i]) applyExternalChannel(i);
+  if (now - lastVinAt >= VIN_READ_INTERVAL_MS) {
+    lastVinAt = now;
+    float v, a;
+    bool ok = sensorsReadSupply(&v, &a);
+    vin = ok ? v : NAN;
+    supplyA = ok ? a : NAN;
   }
 
-  // 4. Main channels ramp toward their target, stepped on their own
-  // interval - a fixed-size step per tick (not "steps to arrival in N
-  // ticks"), so re-targeting mid-ramp just smoothly redirects rather
-  // than needing to recompute a step count.
-  if (now - lastRampStepAt >= RAMP_STEP_MS) {
-    lastRampStepAt = now;
-    const float step = FIRMWARE_MAX_CHANNEL_POWER_W / RAMP_STEPS;
-    for (uint8_t i = 0; i < MAIN_CHANNEL_COUNT; i++) {
-      float delta = mainTargetW[i] - mainCurrentW[i];
-      if (fabsf(delta) <= step) {
-        mainCurrentW[i] = mainTargetW[i];
-      } else {
-        mainCurrentW[i] += (delta > 0 ? step : -step);
-      }
-      applyMainChannel(i);
-    }
+  if (now - lastRampAt >= RAMP_STEP_MS) {
+    lastRampAt = now;
+    channelsRampStep();
   }
 
-  // 5. INA226 power sensors - only actually reads/sends on their own
-  // interval (powerSensorsUpdate returns false most iterations).
-  float actualW[MAIN_CHANNEL_COUNT];
-  if (powerSensorsUpdate(now, actualW)) {
-    for (uint8_t i = 0; i < MAIN_CHANNEL_COUNT; i++) {
-      canSendFloat(CAN_ID_MAIN_ACTUAL_BASE + i, actualW[i]);
-    }
+  if (now - lastSensorAt >= SENSOR_READ_INTERVAL_MS) {
+    lastSensorAt = now;
+    channelsControl(now, vin);
   }
+
+  if (now - lastSampleAt >= VSTRING_SAMPLE_INTERVAL_MS / MAIN_CHANNEL_COUNT) {
+    lastSampleAt = now;
+    channelsSampleString(vin);
+  }
+
+  if (now - lastActualAt >= ACTUAL_TX_INTERVAL_MS) {
+    lastActualAt = now;
+    for (uint8_t i = 0; i < MAIN_CHANNEL_COUNT; i++) canSendFloat(CAN_ID_MAIN_ACTUAL_BASE + i, channelsPowerW(i));
+  }
+
+  if (now - lastStatusAt >= STATUS_INTERVAL_MS) {
+    lastStatusAt = now;
+    for (uint8_t i = 0; i < MAIN_CHANNEL_COUNT; i++)
+      canSendChannelStatus(i, channelsState(i), channelsDuty(i), channelsCurrentA(i), channelsStringV(i));
+    uint8_t flags = (sensorsVinFitted() ? 1 : 0) | (settingsFromFlash ? 2 : 0) | (startedByWatchdog ? 4 : 0);
+    canSendNodeStatus(vin, channelsFaultMask(), channelsWarningMask(), flags);
+    canSendSupply(supplyA, vin * supplyA);
+  }
+
+  ledsUpdate(now, in.pulse, channelsFaultMask() != 0, channelsWarningMask() != 0);
 }

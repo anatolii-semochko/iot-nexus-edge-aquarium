@@ -1,0 +1,39 @@
+# Aquarium light node - one main channel's power limit, kept in the node's
+# flash: set (frame 0x335) and the value the node stores (its report,
+# 0x336). Both frames carry channel @0 and field @1 (0 - the limit) - each
+# device selects its channel with its transport `prefix` ("<channel> 0").
+# Firmware: plugins/nodes/aquarium-light-control/firmware/src/config.h,
+# CAN_ID_CONFIG_SET / CAN_ID_CONFIG_REPORT.
+# readWrite RW everywhere - core-command (simulate, physical writes) needs it;
+# the Devices API keeps the readings read-only by capabilities.readOnly.
+name: "NexusEdge-LightChannelMax"
+manufacturer: "NexusEdge"
+model: "light-channel-max"
+labels:
+  - "aquarium-light"
+description: "Aquarium light node - a main channel's power limit: the one set and the one stored"
+
+deviceResources:
+  - name: "MaxPower"
+    isHidden: false
+    description: "The limit to set, W (the node refuses one over its ceiling and reports the stored one)"
+    properties:
+      valueType: "Float32"
+      readWrite: "RW"
+      units: "W"
+      minimum: 0
+    attributes:
+      canId: "0x335"
+      byteOffset: 2
+  - name: "MaxPowerStored"
+    isHidden: false
+    description: "The limit the node keeps, W (0 - not configured: the channel stays dark)"
+    properties:
+      valueType: "Float32"
+      readWrite: "RW"
+      units: "W"
+    attributes:
+      canId: "0x336"
+      byteOffset: 2
+
+deviceCommands: []

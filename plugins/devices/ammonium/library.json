@@ -1,0 +1,5 @@
+{
+  "id": "device-ammonium",
+  "name": "Ammonium",
+  "description": "Ammonium/ammonia (NH4/NH3) concentration, mg/L - read-only sensor."
+}

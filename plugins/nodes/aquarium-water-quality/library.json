@@ -1,0 +1,5 @@
+{
+  "id": "node-aquarium-water-quality",
+  "name": "Water Quality",
+  "description": "Optional module - water chemistry probes: dissolved oxygen, conductivity, nitrate, ammonium."
+}

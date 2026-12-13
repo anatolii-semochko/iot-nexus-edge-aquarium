@@ -1,50 +1,47 @@
 # aquarium-light-control firmware
 
-STM32F103C8T6 ("Blue Pill") firmware for the aquarium lighting node
-(`Node Aquarium Light.txt`, AGENTS_TO_DO.md 2026-08-23) - see
-`../docs/wiring.md` for the full pin/schematic reference.
+STM32F103C8T6 ("Blue Pill") firmware for the aquarium lighting node - the
+perfboard prototype of 2026-12-02. Pins, power and the CAN frames:
+`../docs/wiring.md`.
 
 ## Status
 
-**Not yet built or flashed** - components not yet ordered as of writing.
-Written by analogy with `../../control-node/firmware/` and
-`../../weather-node/firmware/` (same STM32duino + PlatformIO toolchain,
-same STM32_CAN library, same "UNTESTED" caveat those projects' own
-READMEs carried before their first real build).
+Builds (`pio run`: flash ~59 %, RAM ~17 %); not yet flashed on the board.
 
-**Known, deliberately unresolved gap**: `FIRMWARE_MAX_CHANNEL_POWER_W`
-(`src/main.cpp`) is a generic placeholder for the Watts-to-PWM-duty
-scale, not calibrated against real LED hardware (not chosen yet) or real
-INA226 readings. Retune once hardware is in hand - the real per-channel
-power LIMIT (as opposed to this scale) is enforced by the process, not
-firmware, so this doesn't need to be exact, just a reasonable ceiling.
+## What it does
+
+- 8 main channels: PT4115 drivers dimmed by the Blue Pill's own timers
+  (1 kHz, 16-bit), each measured by an INA219 in its LED- wire; 4 external
+  channels - plain PWM.
+- The max power of each main channel is kept in flash (NexusEdge reads and
+  writes it over CAN) and enforced by the node: the duty is steered by the
+  measured power (current x the string's voltage), never above the max.
+- Faults switch a channel off (latched): over the max, its INA219 silent,
+  an open string; current with the duty at 0 is reported. A warning: full
+  duty and still under the target.
+- IWDG restarts a hung node; the PW lines' pull-downs keep the drivers
+  dark meanwhile.
 
 ## Layout
 
-- `src/config.h` - every tunable constant (pins, CAN IDs, channel
-  counts, I2C addresses, ramp timing). Change values here, not inline
-  elsewhere.
-- `src/main.cpp` - `setup()`/`loop()`, wires every module together -
-  the main-channel ramp state machine and Watts<->PWM-duty scaling live
-  here.
-- `src/can_bus.{h,cpp}` - thin wrapper around the STM32_CAN library,
-  both directions (unlike weather-node's TX-only shape): receives main
-  channel targets + external channel levels, transmits heartbeat + main
-  channel actuals.
-- `src/pca9685_driver.{h,cpp}` - thin wrapper around
-  Adafruit_PWMServoDriver, 12 of the chip's 16 channels used.
-- `src/power_sensors.{h,cpp}` - 8x INA226 (Adafruit_INA226), one per
-  main channel, all sharing I2C1 at their own addresses.
+- `src/config.h` - every constant: pins, timers, I2C addresses, CAN IDs,
+  limits, timings.
+- `src/main.cpp` - the loop: CAN in, settings, the ramp, the control round,
+  the string sampling, the reports (the supply's voltage, current, power).
+- `src/channels.{h,cpp}` - the ramp, the control loop, the limits and faults.
+- `src/pwm_out.{h,cpp}` - the 12 PWM outputs (HardwareTimer).
+- `src/sensors.{h,cpp}` - INA219 x8 on I2C1 / I2C2, the cathode sampled in
+  the "on" phase, INA226 (the supply's voltage and current) on the
+  software bus.
+- `src/soft_i2c.{h,cpp}` - the bit-banged bus of the INA226.
+- `src/settings.{h,cpp}` - the max powers in flash (one page, written only
+  on change).
+- `src/can_bus.{h,cpp}` - the frames (STM32_CAN).
+- `src/leds.{h,cpp}` - green: NexusEdge's pulse; red: faults and warnings.
 
 ## Building
 
 ```
-pio run                 # build
-pio run --target upload # flash via ST-Link (see platformio.ini)
-pio device monitor       # serial monitor, if anything is ever added to it
+pio run                  # build
+pio run --target upload  # flash over ST-Link
 ```
-
-## Why Arduino framework, not raw HAL
-
-Same reasoning as `../../control-node/firmware/README.md`'s own section -
-reused verbatim here rather than re-litigated.

@@ -13,12 +13,15 @@ import {
   CTableRow,
 } from '@coreui/react'
 import NumericStepper from 'src/views/devices/NumericStepper'
+import { packageT } from 'src/i18n'
+// the package's words (its own locales/, then the core's)
+const t = packageT('aquarium-light-control')
 
 const MAIN_CHANNEL_COUNT = 8
 const EXTERNAL_CHANNEL_COUNT = 4
 
 const defaultMainChannel = (i) => ({
-  name: `Channel ${i + 1}`,
+  name: t('Channel {{v0}}', { v0: i + 1 }),
   color: '#adb5bd',
   isPlant: false,
   maxPowerWatts: 20,
@@ -26,7 +29,7 @@ const defaultMainChannel = (i) => ({
 })
 
 const defaultExternalChannel = (i) => ({
-  name: `External ${i + 1}`,
+  name: t('External {{v0}}', { v0: i + 1 }),
   color: '#adb5bd',
   warningReact: false,
   errorReact: false,
@@ -36,12 +39,18 @@ const defaultExternalChannel = (i) => ({
 /**
  * "Config процесу" (Node Aquarium Light.txt, items 1-5) for the
  * "aquarium-light-control" process kind - message-group reaction (item
- * 2), 8-channel main lighting form (item 3), Siesta toggle (item 4,
- * visible only when at least one main channel has `isPlant` set - the
- * spec's own "видимий, якщо є канали Plant"), 4-channel external
- * lighting form (item 5), and the power-check tuning group (tolerance/
+ * 2), 8-channel Main Light form (item 3), 4-channel External Light
+ * form (item 5), and the power-check tuning group (tolerance/
  * grace/interval - AGENTS_TO_DO.md's own Q&A, all three confirmed
- * configurable with computed defaults).
+ * configurable with computed defaults). The Siesta toggle (former item 4)
+ * was removed 2026-08-31 at the user's own request - it manipulated each
+ * channel's own spectrum ratio, which turned out to be the wrong
+ * approach; a future Siesta will instead be a whole-spectrum power dip
+ * scenario inside the (not yet built) Time-Level template editor. The
+ * per-channel `isPlant` flag (Main Channels table's own "Plant" toggle)
+ * was NOT part of that removal - it stays, and is used to track how much
+ * power is going to the planted substrate specifically (see
+ * `plantPowerW`/`nonPlantPowerW` in process.ts's own setMetrics call).
  *
  * Staged locally exactly like nexus-edge core's own WeatherZonesSection/
  * AnnunciatorSlotsSection (both registered into processTypeRegistry.js's
@@ -70,7 +79,6 @@ const AquariumLightControlSettingsSection = ({ process, groups, extraConfigRef, 
     messageGroupIds:
       process.config.messageGroupIds ??
       (process.config.messageGroupId != null ? [process.config.messageGroupId] : []),
-    siestaEnabled: process.config.siestaEnabled ?? false,
     powerTolerancePercent: process.config.powerTolerancePercent ?? 5,
     powerErrorGraceSeconds: process.config.powerErrorGraceSeconds ?? 5,
     powerCheckIntervalSeconds: process.config.powerCheckIntervalSeconds ?? 5,
@@ -106,17 +114,15 @@ const AquariumLightControlSettingsSection = ({ process, groups, extraConfigRef, 
     update({ externalChannels: next })
   }
 
-  const hasPlantChannel = state.mainChannels.some((c) => c.isPlant)
-
   return (
     <div className="mb-3">
       {activeSettingsTab === 'configuration' && (
         <>
           <div className="mb-3">
-            <div className="text-body-secondary small mb-1">Power check tuning</div>
+            <div className="text-body-secondary small mb-1">{t('Power check tuning')}</div>
             <CRow className="g-3">
               <CCol xs="auto">
-                <div className="text-body-secondary small">Tolerance %</div>
+                <div className="text-body-secondary small">{t('Tolerance %')}</div>
                 <NumericStepper
                   value={state.powerTolerancePercent}
                   step={1}
@@ -127,7 +133,7 @@ const AquariumLightControlSettingsSection = ({ process, groups, extraConfigRef, 
                 />
               </CCol>
               <CCol xs="auto">
-                <div className="text-body-secondary small">Error grace (s)</div>
+                <div className="text-body-secondary small">{t('Error grace (s)')}</div>
                 <NumericStepper
                   value={state.powerErrorGraceSeconds}
                   step={1}
@@ -137,7 +143,7 @@ const AquariumLightControlSettingsSection = ({ process, groups, extraConfigRef, 
                 />
               </CCol>
               <CCol xs="auto">
-                <div className="text-body-secondary small">Check interval (s)</div>
+                <div className="text-body-secondary small">{t('Check interval (s)')}</div>
                 <NumericStepper
                   value={state.powerCheckIntervalSeconds}
                   step={1}
@@ -147,7 +153,7 @@ const AquariumLightControlSettingsSection = ({ process, groups, extraConfigRef, 
                 />
               </CCol>
               <CCol xs="auto">
-                <div className="text-body-secondary small">Button idle timeout (min)</div>
+                <div className="text-body-secondary small">{t('Button idle timeout (min)')}</div>
                 <NumericStepper
                   value={state.buttonIdleTimeoutMinutes}
                   step={1}
@@ -158,25 +164,16 @@ const AquariumLightControlSettingsSection = ({ process, groups, extraConfigRef, 
               </CCol>
             </CRow>
           </div>
-
-          {hasPlantChannel && (
-            <CFormCheck
-              className="mb-3"
-              label="Siesta"
-              checked={state.siestaEnabled}
-              onChange={(e) => update({ siestaEnabled: e.target.checked })}
-            />
-          )}
         </>
       )}
 
       {activeSettingsTab === 'messages' && (
         <div className="mb-3">
           <div className="text-body-secondary small mb-2">
-            React to message group (Warnings/Errors)
+            {t('React to message group (Warnings/Errors)')}
           </div>
           {groups.length === 0 ? (
-            <div className="text-body-secondary">Nothing here yet - add some in Settings.</div>
+            <div className="text-body-secondary">{t('Nothing here yet - add some in Settings.')}</div>
           ) : (
             groups.map((group) => (
               <CFormCheck
@@ -196,10 +193,10 @@ const AquariumLightControlSettingsSection = ({ process, groups, extraConfigRef, 
           <CTableHead>
             <CTableRow>
               <CTableHeaderCell></CTableHeaderCell>
-              <CTableHeaderCell>Name</CTableHeaderCell>
-              <CTableHeaderCell>Color</CTableHeaderCell>
+              <CTableHeaderCell>{t('Name')}</CTableHeaderCell>
+              <CTableHeaderCell>{t('Color')}</CTableHeaderCell>
               <CTableHeaderCell></CTableHeaderCell>
-              <CTableHeaderCell>Max power</CTableHeaderCell>
+              <CTableHeaderCell>{t('Max power')}</CTableHeaderCell>
             </CTableRow>
           </CTableHead>
           <CTableBody>
@@ -207,7 +204,7 @@ const AquariumLightControlSettingsSection = ({ process, groups, extraConfigRef, 
               <CTableRow key={i}>
                 <CTableDataCell>
                   <CFormCheck
-                    aria-label="Enabled"
+                    aria-label={t('Enabled')}
                     checked={channel.enabled}
                     onChange={(e) => updateMainChannel(i, { enabled: e.target.checked })}
                   />
@@ -238,7 +235,7 @@ const AquariumLightControlSettingsSection = ({ process, groups, extraConfigRef, 
                     disabled={!channel.enabled}
                     onClick={() => updateMainChannel(i, { isPlant: !channel.isPlant })}
                   >
-                    Plant
+                    {t('Plant')}
                   </CButton>
                 </CTableDataCell>
                 <CTableDataCell>
@@ -263,7 +260,7 @@ const AquariumLightControlSettingsSection = ({ process, groups, extraConfigRef, 
             <CRow key={i} className="align-items-center g-2 mb-2">
               <CCol xs="auto">
                 <CFormCheck
-                  aria-label="Enabled"
+                  aria-label={t('Enabled')}
                   checked={channel.enabled}
                   onChange={(e) => updateExternalChannel(i, { enabled: e.target.checked })}
                 />
@@ -288,7 +285,7 @@ const AquariumLightControlSettingsSection = ({ process, groups, extraConfigRef, 
               </CCol>
               <CCol xs="auto">
                 <CFormCheck
-                  label="Warning React"
+                  label={t('Warning React')}
                   checked={channel.warningReact}
                   disabled={!channel.enabled}
                   onChange={(e) => updateExternalChannel(i, { warningReact: e.target.checked })}
@@ -296,7 +293,7 @@ const AquariumLightControlSettingsSection = ({ process, groups, extraConfigRef, 
               </CCol>
               <CCol xs="auto">
                 <CFormCheck
-                  label="Error React"
+                  label={t('Error React')}
                   checked={channel.errorReact}
                   disabled={!channel.enabled}
                   onChange={(e) => updateExternalChannel(i, { errorReact: e.target.checked })}
@@ -314,10 +311,10 @@ const AquariumLightControlSettingsSection = ({ process, groups, extraConfigRef, 
 // its own doc comment) to split its popup into System/Configuration/
 // Messages/Main Channels/External Channels instead of one flat scroll.
 AquariumLightControlSettingsSection.settingsTabs = [
-  'Configuration',
-  'Messages',
-  'Main Channels',
-  'External Channels',
+  t('Configuration'),
+  t('Messages'),
+  t('Main Channels'),
+  t('External Channels'),
 ]
 
 export default AquariumLightControlSettingsSection

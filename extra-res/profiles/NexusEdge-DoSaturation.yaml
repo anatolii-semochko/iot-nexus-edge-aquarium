@@ -1,0 +1,19 @@
+apiVersion: "v2"
+name: "NexusEdge-DoSaturation"
+manufacturer: "NexusEdge"
+model: "do-saturation"
+labels:
+  - "sensor"
+description: "Dissolved oxygen as % of air saturation - read-only sensor"
+
+deviceResources:
+  - name: "Saturation"
+    isHidden: false
+    description: "Dissolved oxygen as % of air saturation - read-only sensor"
+    properties:
+      valueType: "Float32"
+      readWrite: "RW"
+      units: "%"
+      defaultValue: "0"
+
+deviceCommands: []

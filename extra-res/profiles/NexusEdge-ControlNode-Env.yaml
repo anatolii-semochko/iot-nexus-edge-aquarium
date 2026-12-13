@@ -1,0 +1,37 @@
+# Raspberry Control Node (Raspberry Control Board) - the enclosure climate (AHT20, frame 0x302). Node-specific:
+# canId / byteOffset live on the profile (apps/device-service CAN mapping),
+# so the shared one-value profiles (NexusEdge-Temperature, NexusEdge-Led...)
+# can't carry them. Frame layouts: nexus-edge
+# devices/nodes/control-node/docs/README.md ("CAN IDs").
+# readWrite RW everywhere - core-command (simulate, physical writes) needs it;
+# the Devices API keeps the readings read-only by capabilities.readOnly.
+name: "NexusEdge-ControlNode-Env"
+manufacturer: "NexusEdge"
+model: "control-node-env"
+labels:
+  - "control-node"
+description: "Control Node - enclosure temperature and humidity (AHT20), NaN without the sensor"
+
+deviceResources:
+  - name: "Temperature"
+    isHidden: false
+    description: "Enclosure temperature"
+    properties:
+      valueType: "Float32"
+      readWrite: "RW"
+      units: "C"
+    attributes:
+      canId: "0x302"
+      byteOffset: 0
+  - name: "Humidity"
+    isHidden: false
+    description: "Enclosure relative humidity"
+    properties:
+      valueType: "Float32"
+      readWrite: "RW"
+      units: "%RH"
+    attributes:
+      canId: "0x302"
+      byteOffset: 4
+
+deviceCommands: []

@@ -1,0 +1,5 @@
+{
+  "id": "device-gauge-pressure",
+  "name": "Gauge pressure",
+  "description": "Gauge pressure of a liquid or gas line, bar - read-only sensor."
+}

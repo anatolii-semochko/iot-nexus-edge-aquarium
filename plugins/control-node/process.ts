@@ -1,167 +1,262 @@
+import fs from "node:fs";
+import { wem } from "../aquarium/wem.ts";
 /**
- * "control-node" process kind - the software-side half of the "НОДА
- * КОНТРОЛЮ" watchdog board (AGENTS_TO_DO.md, 2026-08-09). Device/node
- * *types* (led, active-buzzer, button, temperature, humidity, pulse,
- * heartbeat, the `control-node` node type) stay in nexus-edge's own
- * public Library (devices/) - this file is the project-specific
- * "recipe" (which real node, which real devices, which thresholds), the
- * same extension-point pattern `../temperature-control` already
- * established (nexus-edge-smart-house's own copy of this comment
- * explains the mechanism itself in full).
+ * "control-node" process kind - the software half of the Raspberry Control
+ * Node (the "НОДА КОНТРОЛЮ" watchdog board, AGENTS_TO_DO.md 2026-08-09;
+ * Raspberry Control Board, 2026-11-28). Node / device *types* stay in
+ * nexus-edge core's Library (devices/nodes/control-node/); this file is the
+ * project's recipe for the real instance.
  *
- * Two entirely independent heartbeat directions, confirmed with the user
- * (AGENTS_TO_DO.md 2026-08-09: "Не плутаємо! NexusEdge контролює
- * серцебиття ноди. А нода контролює серцебиття NexusEdge. Незалежно один
- * від другого."):
- *  - Pulse (NexusEdge -> node): written `true` every tick. The node's
- *    own firmware watches for this arriving; losing it drives that
- *    board's 100% autonomous LED/buzzer/reset escalation - none of that
- *    logic lives here, on purpose, since the whole point is it must keep
- *    working even after this very process has stopped running.
- *  - Heartbeat (node -> NexusEdge): a free-running counter the node's
- *    firmware increments once/sec. Read every tick and compared against
- *    the last tick's value (in-memory, per process id) - only a *change*
- *    proves freshness, since EdgeX's CAN transport caches "latest frame"
- *    with no expiry (a value that never changes would misread as "still
- *    alive" forever). On a change, calls the new
- *    `POST /nodes/heartbeat` (nexus-edge's own heartbeatControl.ts) -
- *    this is what finally makes the platform's Heartbeating Control
- *    (nexus-edge AGENTS.md section 28) track node liveness at all; it
- *    was process-only until this device/process pair existed.
+ * Two independent heartbeat directions ("NexusEdge контролює серцебиття
+ * ноди. А нода контролює серцебиття NexusEdge"):
+ *  - Pulse (NexusEdge -> node): written every tick; losing it drives the
+ *    firmware's own autonomous LED / buzzer / reset escalation and its fan
+ *    failsafe - none of that lives here, it must work with this process dead.
+ *  - Heartbeat (node -> NexusEdge): a counter the firmware increments every
+ *    second; only a *change* proves freshness (EdgeX keeps the latest CAN
+ *    frame with no expiry), then `POST /nodes/heartbeat`.
  *
- * Temperature/humidity: plain two-sided range monitoring (both a min and
- * a max matter for an enclosure - too cold is as much a signal as too
- * hot), same WEM error/warning pattern `resourceMonitor.ts` (nexus-edge
- * CORE) already uses for its own thresholds, just two-sided instead of
- * ceiling-only. `humidityDeviceId` is optional/nullable - an early
- * bring-up instance wired to a DS18B20 (temperature-only, 1-Wire) rather
- * than the target AHT10/AHT20 (I2C) has no humidity reading at all, and
- * this loop tolerates that (skips humidity checks entirely) rather than
- * treating a missing sensor as an error condition.
+ * Readings: enclosure temperature / humidity (AHT20), the Pi's 5 V supply
+ * (INA226: voltage, current, power) - two-sided warning / error ranges, the
+ * same WEM pattern as before. Every device is optional (a board without some
+ * module): a missing device id, a NaN (the firmware sends NaN for a missing
+ * module), or a reading older than `readingStaleS` counts as "no reading" -
+ * no metric, no message, the panel shows the module as absent.
+ *
+ * Fan - double control: this process commands the speed from a curve
+ * "temperature -> %" (the Pi's SoC, the enclosure or the hotter of the two),
+ * with a hysteresis on the way down, every tick (the command is also the
+ * keepalive: the firmware goes to 100 % by itself after 10 s without one, or
+ * without the pulse). `fanMode`: auto (the curve), manual (`fanManualPercent`),
+ * off (no commands - the node decides, i.e. 100 %).
  */
 
-// eslint-disable-next-line @typescript-eslint/no-explicit-any -- registry/apiClient/logger types live in nexus-edge's own orchestrator package, not importable here (see file header) - keeping this file dependency-free is the point, not a shortcut.
+const THERMAL_ZONES_DIR = "/sys/class/thermal";
+// defaults of the settings a config may lack (an instance seeded before them)
+const DEFAULTS = {
+  readingStaleS: 10,
+  fanMode: "auto",
+  fanSource: "max",
+  fanManualPercent: 50,
+  fanHysteresisC: 3,
+  fanCurve: [
+    { t: 45, p: 0 },
+    { t: 55, p: 40 },
+    { t: 65, p: 70 },
+    { t: 75, p: 100 },
+  ],
+  // ticks the node may report its failsafe while commands go out before it
+  // is a warning (the node's own 10 s command timeout + a margin)
+  fanFailsafeGraceTicks: 15,
+};
+
+// the series the panel's chart draws (process:<id>:<key>)
+const SERIES = [
+  { valueKey: "temperature", name: "Enclosure temperature", unit: "°C" },
+  { valueKey: "humidity", name: "Enclosure humidity", unit: "%" },
+  { valueKey: "socTemp", name: "Pi SoC temperature", unit: "°C" },
+  { valueKey: "voltage", name: "Pi supply voltage", unit: "V" },
+  { valueKey: "current", name: "Pi supply current", unit: "A" },
+  { valueKey: "power", name: "Pi supply power", unit: "W" },
+  { valueKey: "fanDuty", name: "Fan duty", unit: "%" },
+  { valueKey: "fanCommand", name: "Fan command", unit: "%" },
+];
+
+type Entry = { code: string; level: number; text: string; i18n?: unknown };
+type CurvePoint = { t: number; p: number };
+
+// the hottest thermal zone of this host (the Pi's SoC), as Resource Monitor
+function readSocTemp(): number | undefined {
+  let zones: string[];
+  try {
+    zones = fs.readdirSync(THERMAL_ZONES_DIR).filter((n) => n.startsWith("thermal_zone"));
+  } catch {
+    return undefined;
+  }
+  let max: number | undefined;
+  for (const zone of zones) {
+    try {
+      const c = Number.parseInt(fs.readFileSync(`${THERMAL_ZONES_DIR}/${zone}/temp`, "utf8"), 10) / 1000;
+      if (Number.isFinite(c) && (max === undefined || c > max)) max = c;
+    } catch {
+      // one zone failing - keep the rest
+    }
+  }
+  return max;
+}
+
+// linear between the curve's points, flat outside them
+export function curvePercent(curve: CurvePoint[], t: number): number {
+  const pts = [...curve].filter((c) => Number.isFinite(c?.t) && Number.isFinite(c?.p)).sort((a, b) => a.t - b.t);
+  if (pts.length === 0) return 100;
+  if (t <= pts[0].t) return pts[0].p;
+  if (t >= pts[pts.length - 1].t) return pts[pts.length - 1].p;
+  for (let i = 1; i < pts.length; i++) {
+    if (t <= pts[i].t) {
+      const a = pts[i - 1];
+      const b = pts[i];
+      return a.p + ((b.p - a.p) * (t - a.t)) / (b.t - a.t);
+    }
+  }
+  return pts[pts.length - 1].p;
+}
+
+// up at once, down only once the temperature is `hysteresis` below the point
+// that would give the lower value
+export function fanPercent(curve: CurvePoint[], t: number, hysteresis: number, last: number | undefined): number {
+  const rising = Math.round(curvePercent(curve, t));
+  if (last === undefined || rising >= last) return Math.max(0, Math.min(100, rising));
+  const falling = Math.round(curvePercent(curve, t + Math.max(0, hysteresis)));
+  return Math.max(0, Math.min(100, Math.min(last, falling)));
+}
+
 export default function registerControlNode(register: any, { apiClient, logger }: any): void {
-  // Last-seen Heartbeat counter value per process id - in-memory only,
-  // resets cleanly on restart (a fresh `undefined` here just means "skip
-  // the touch this one tick", same defensive stance as CORE's
-  // resourceMonitor.ts first-tick CPU-sample gap - nothing here needs to
-  // survive a restart).
   const lastHeartbeat = new Map<number, number>();
+  const heartbeatChangedAt = new Map<number, number>();
+  const lastFan = new Map<number, number>();
+  const failsafeTicks = new Map<number, number>();
+  const declared = new Set<number>();
 
   register("control-node", async (process: any) => {
-    const {
-      nodeId,
-      pulseDeviceId,
-      heartbeatDeviceId,
-      temperatureDeviceId,
-      humidityDeviceId,
-      envTempMin: tempMin,
-      envTempMax: tempMax,
-      envTempWarnMin: tempWarnMin,
-      envTempWarnMax: tempWarnMax,
-      envHumidityMin: humidityMin,
-      envHumidityMax: humidityMax,
-      envHumidityWarnMin: humidityWarnMin,
-      envHumidityWarnMax: humidityWarnMax,
-    } = process.config;
+    const cfg = { ...DEFAULTS, ...process.config };
+    const { nodeId, pulseDeviceId, heartbeatDeviceId } = cfg;
+    const staleMs = Number(cfg.readingStaleS) * 1000;
 
-    if (nodeId === undefined || pulseDeviceId === undefined || heartbeatDeviceId === undefined || temperatureDeviceId === undefined) {
-      logger.warn(
-        { processId: process.id },
-        "control-node process is missing nodeId/pulseDeviceId/heartbeatDeviceId/temperatureDeviceId",
-      );
-      return;
-    }
+    // a device's number, or undefined (no device, no reading, NaN, stale)
+    const read = async (deviceId: unknown): Promise<number | undefined> => {
+      if (deviceId === undefined || deviceId === null) return undefined;
+      try {
+        const d = await apiClient.getDevice(Number(deviceId));
+        if (d?.value === null || d?.value === undefined) return undefined;
+        const v = typeof d.value === "boolean" ? (d.value ? 1 : 0) : Number(d.value);
+        if (!Number.isFinite(v)) return undefined;
+        if (typeof d.readingOrigin === "number" && Date.now() - d.readingOrigin > staleMs) return undefined;
+        return v;
+      } catch {
+        return undefined;
+      }
+    };
 
-    // Pulse: written unconditionally, every tick, regardless of anything
-    // else below - the node's own watchdog escalation depends on this
-    // arriving on schedule, not on whether e.g. a sensor read happens to
-    // fail this same tick.
-    await apiClient.setDeviceAuto(pulseDeviceId, true);
-
-    // Heartbeat: touch the node's own liveness only on an actual change,
-    // not every tick - see file header for why a same-value read must
-    // not count as "fresh".
-    const heartbeatDevice = await apiClient.getDevice(heartbeatDeviceId);
-    const heartbeat = Number(heartbeatDevice.value);
-    if (Number.isFinite(heartbeat)) {
-      const previous = lastHeartbeat.get(process.id);
-      lastHeartbeat.set(process.id, heartbeat);
-      if (previous !== undefined && previous !== heartbeat) {
-        await apiClient.touchNodeHeartbeats([nodeId]);
+    if (pulseDeviceId !== undefined && pulseDeviceId !== null) {
+      try {
+        await apiClient.setDeviceAuto(pulseDeviceId, true, { always: true });
+      } catch (err) {
+        // the readings and the messages go on (the node raises its own alarm)
+        logger.warn({ processId: process.id, err }, "control-node: pulse write failed");
       }
     }
 
-    const temperatureDevice = await apiClient.getDevice(temperatureDeviceId);
-    const temperature = Number(temperatureDevice.value);
+    if (heartbeatDeviceId !== undefined && heartbeatDeviceId !== null && nodeId !== undefined) {
+      const heartbeat = await read(heartbeatDeviceId);
+      if (heartbeat !== undefined) {
+        const previous = lastHeartbeat.get(process.id);
+        lastHeartbeat.set(process.id, heartbeat);
+        if (previous !== undefined && previous !== heartbeat) {
+          heartbeatChangedAt.set(process.id, Date.now());
+          await apiClient.touchNodeHeartbeats([nodeId]);
+        }
+      }
+    }
 
-    const humidity = humidityDeviceId
-      ? Number((await apiClient.getDevice(humidityDeviceId)).value)
-      : undefined;
+    const [temperature, humidity, voltage, current, power, fanDuty, fanFailsafe] = await Promise.all([
+      read(cfg.temperatureDeviceId),
+      read(cfg.humidityDeviceId),
+      read(cfg.voltageDeviceId),
+      read(cfg.currentDeviceId),
+      read(cfg.powerDeviceId),
+      read(cfg.fanDutyDeviceId),
+      read(cfg.fanFailsafeDeviceId),
+    ]);
+    const socTemp = readSocTemp();
 
-    // Live readings for ControlNodePanel.jsx (CORE UI, KIND_PANELS) - same
-    // setMetrics/live-feed mechanism resourceMonitor.ts uses, just a
-    // differently-shaped payload (processRegistry.ts's ProcessMetrics is
-    // now generic for exactly this reason). `humidity` omitted (not sent
-    // as e.g. 0) when this instance has no humidity device at all.
-    const metrics: Record<string, number> = {};
-    if (Number.isFinite(temperature)) metrics.temperature = temperature;
-    if (humidity !== undefined && Number.isFinite(humidity)) metrics.humidity = humidity;
-    await apiClient.setMetrics(process.id, metrics);
-
-    const belowMin = (value: number, min: number | undefined) => min !== undefined && value < min;
-    const aboveMax = (value: number, max: number | undefined) => max !== undefined && value > max;
-
-    const errorEntries: { code: string; level: number; text: string }[] = [];
-    const warningEntries: { code: string; level: number; text: string }[] = [];
-
-    if (Number.isFinite(temperature)) {
-      const tempError = belowMin(temperature, tempMin) || aboveMax(temperature, tempMax);
-      const tempWarning = !tempError && (belowMin(temperature, tempWarnMin) || aboveMax(temperature, tempWarnMax));
-      if (tempError) {
-        errorEntries.push({
-          code: "temperature_error",
-          level: 1,
-          text: `Enclosure temperature ${temperature.toFixed(1)}C is outside [${tempMin ?? "-inf"}, ${tempMax ?? "+inf"}]`,
-        });
-      } else if (tempWarning) {
-        warningEntries.push({
-          code: "temperature_warning",
-          level: 1,
-          text: `Enclosure temperature ${temperature.toFixed(1)}C is outside [${tempWarnMin ?? "-inf"}, ${tempWarnMax ?? "+inf"}]`,
-        });
+    // the fan command
+    let fanCommand: number | undefined;
+    if (cfg.fanDeviceId !== undefined && cfg.fanDeviceId !== null && cfg.fanMode !== "off") {
+      if (cfg.fanMode === "manual") {
+        fanCommand = Math.max(0, Math.min(100, Math.round(Number(cfg.fanManualPercent))));
+      } else {
+        const source =
+          cfg.fanSource === "soc" ? socTemp
+          : cfg.fanSource === "enclosure" ? temperature
+          : [socTemp, temperature].filter((v): v is number => v !== undefined).reduce<number | undefined>((m, v) => (m === undefined || v > m ? v : m), undefined);
+        // no temperature to go by - full speed, as the node itself would
+        fanCommand = source === undefined ? 100 : fanPercent(cfg.fanCurve, source, Number(cfg.fanHysteresisC), lastFan.get(process.id));
+      }
+      lastFan.set(process.id, fanCommand);
+      try {
+        await apiClient.setDeviceAuto(cfg.fanDeviceId, fanCommand, { always: true });
+      } catch (err) {
+        logger.warn({ processId: process.id, err }, "control-node: fan command failed");
       }
     } else {
-      logger.warn({ processId: process.id }, "control-node: no valid Temperature reading");
+      lastFan.delete(process.id);
     }
 
-    if (humidity !== undefined) {
-      if (Number.isFinite(humidity)) {
-        const humidityError = belowMin(humidity, humidityMin) || aboveMax(humidity, humidityMax);
-        const humidityWarning =
-          !humidityError && (belowMin(humidity, humidityWarnMin) || aboveMax(humidity, humidityWarnMax));
-        if (humidityError) {
-          errorEntries.push({
-            code: "humidity_error",
-            level: 1,
-            text: `Enclosure humidity ${humidity.toFixed(1)}%RH is outside [${humidityMin ?? "-inf"}, ${humidityMax ?? "+inf"}]`,
-          });
-        } else if (humidityWarning) {
-          warningEntries.push({
-            code: "humidity_warning",
-            level: 1,
-            text: `Enclosure humidity ${humidity.toFixed(1)}%RH is outside [${humidityWarnMin ?? "-inf"}, ${humidityWarnMax ?? "+inf"}]`,
-          });
-        }
-      } else {
-        logger.warn({ processId: process.id }, "control-node: no valid Humidity reading");
+    const metrics: Record<string, number> = {};
+    const put = (k: string, v: number | undefined) => {
+      if (v !== undefined && Number.isFinite(v)) metrics[k] = Math.round(v * 1000) / 1000;
+    };
+    put("temperature", temperature);
+    put("humidity", humidity);
+    put("socTemp", socTemp);
+    put("voltage", voltage);
+    put("current", current);
+    put("power", power);
+    put("fanDuty", fanDuty);
+    put("fanFailsafe", fanFailsafe);
+    put("fanCommand", fanCommand);
+    // seconds since the node's heartbeat last moved (the panel's "node alive")
+    const changedAt = heartbeatChangedAt.get(process.id);
+    if (changedAt !== undefined) put("heartbeatAgeS", Math.round((Date.now() - changedAt) / 1000));
+    await apiClient.setMetrics(process.id, metrics);
+
+    if (!declared.has(process.id)) {
+      try {
+        await apiClient.declareSeries(process.id, SERIES);
+        declared.add(process.id);
+      } catch (err) {
+        logger.warn({ processId: process.id, err }, "control-node: failed to declare the series");
       }
     }
 
-    await apiClient.setCritical(process.id, errorEntries.length > 0);
-    await apiClient.setWarning(process.id, errorEntries.length === 0 && warningEntries.length > 0);
-    await apiClient.syncMessages(process.id, "error", errorEntries);
-    await apiClient.syncMessages(process.id, "warning", warningEntries);
+    // messages: two-sided ranges
+    const errors: Entry[] = [];
+    const warnings: Entry[] = [];
+    const range = (
+      value: number | undefined,
+      code: string,
+      template: string,
+      key: string,
+      [min, max, warnMin, warnMax]: (number | undefined)[],
+      decimals: number,
+    ) => {
+      if (value === undefined) return;
+      const below = (lim: number | undefined) => lim !== undefined && lim !== null && value < lim;
+      const above = (lim: number | undefined) => lim !== undefined && lim !== null && value > lim;
+      const shown = value.toFixed(decimals);
+      if (below(min) || above(max)) {
+        errors.push({ code: `${code}_error`, level: 1, ...wem(template, { [key]: shown, v: min ?? "-inf", v2: max ?? "+inf" }) });
+      } else if (below(warnMin) || above(warnMax)) {
+        warnings.push({ code: `${code}_warning`, level: 1, ...wem(template, { [key]: shown, v: warnMin ?? "-inf", v2: warnMax ?? "+inf" }) });
+      }
+    };
+    range(temperature, "temperature", "Enclosure temperature {{temperature}}C is outside [{{v}}, {{v2}}]", "temperature",
+      [cfg.envTempMin, cfg.envTempMax, cfg.envTempWarnMin, cfg.envTempWarnMax], 1);
+    range(humidity, "humidity", "Enclosure humidity {{humidity}}%RH is outside [{{v}}, {{v2}}]", "humidity",
+      [cfg.envHumidityMin, cfg.envHumidityMax, cfg.envHumidityWarnMin, cfg.envHumidityWarnMax], 1);
+    range(voltage, "supply_voltage", "The Pi's supply {{voltage}} V is outside [{{v}}, {{v2}}]", "voltage",
+      [cfg.supplyVoltMin, cfg.supplyVoltMax, cfg.supplyVoltWarnMin, cfg.supplyVoltWarnMax], 2);
+
+    // the node overrides our commands for long - they don't reach it
+    const ticks = fanCommand !== undefined && fanFailsafe === 1 ? (failsafeTicks.get(process.id) ?? 0) + 1 : 0;
+    failsafeTicks.set(process.id, ticks);
+    if (ticks > Number(cfg.fanFailsafeGraceTicks)) {
+      warnings.push({ code: "fan_failsafe", level: 1, ...wem("The fan runs at 100 % on the node's own failsafe - the speed commands don't reach it") });
+    }
+
+    await apiClient.setCritical(process.id, errors.length > 0);
+    await apiClient.setWarning(process.id, errors.length === 0 && warnings.length > 0);
+    await apiClient.syncMessages(process.id, "error", errors);
+    await apiClient.syncMessages(process.id, "warning", warnings);
   });
 }

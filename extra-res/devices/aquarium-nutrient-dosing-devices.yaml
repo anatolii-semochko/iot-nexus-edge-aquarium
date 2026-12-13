@@ -1,0 +1,163 @@
+# Planted Tank Dosing (aquarium-nutrient-dosing, seed key aquarium-nutrient-dosing-01) - EdgeX device-list entries for
+# migrations/022_seed_virtual_aquarium.sql (generated together - keep in
+# sync). All `backend: virtual` - no hardware yet.
+deviceList:
+  - name: "aquarium-nutrient-dosing-01-heartbeat"
+    profileName: "NexusEdge-Heartbeat"
+    description: "Node liveness counter"
+    labels: [ "sensor" ]
+    protocols:
+      backend: { mode: "virtual" }
+      virtual: { "initial.Heartbeat": 0 }
+
+  - name: "aquarium-nutrient-dosing-01-bottle-1-level"
+    profileName: "NexusEdge-BottleLevel"
+    description: "Channel 1 bottle level, raw (calibrated to ml by the process)"
+    labels: [ "sensor" ]
+    protocols:
+      backend: { mode: "virtual" }
+      virtual: { "initial.Raw": 3600 }
+
+  - name: "aquarium-nutrient-dosing-01-bottle-2-level"
+    profileName: "NexusEdge-BottleLevel"
+    description: "Channel 2 bottle level, raw (calibrated to ml by the process)"
+    labels: [ "sensor" ]
+    protocols:
+      backend: { mode: "virtual" }
+      virtual: { "initial.Raw": 3600 }
+
+  - name: "aquarium-nutrient-dosing-01-bottle-3-level"
+    profileName: "NexusEdge-BottleLevel"
+    description: "Channel 3 bottle level, raw (calibrated to ml by the process)"
+    labels: [ "sensor" ]
+    protocols:
+      backend: { mode: "virtual" }
+      virtual: { "initial.Raw": 3600 }
+
+  - name: "aquarium-nutrient-dosing-01-bottle-4-level"
+    profileName: "NexusEdge-BottleLevel"
+    description: "Channel 4 bottle level, raw (calibrated to ml by the process)"
+    labels: [ "sensor" ]
+    protocols:
+      backend: { mode: "virtual" }
+      virtual: { "initial.Raw": 3600 }
+
+  - name: "aquarium-nutrient-dosing-01-bottle-5-level"
+    profileName: "NexusEdge-BottleLevel"
+    description: "Channel 5 bottle level, raw (calibrated to ml by the process)"
+    labels: [ "sensor" ]
+    protocols:
+      backend: { mode: "virtual" }
+      virtual: { "initial.Raw": 3600 }
+
+  - name: "aquarium-nutrient-dosing-01-pump-1"
+    profileName: "NexusEdge-TimedOutput"
+    description: "Channel 1 peristaltic pump - one dose = one window in ms"
+    labels: [ "actuator" ]
+    protocols:
+      backend: { mode: "virtual" }
+      virtual: { "initial.WindowMs": 0 }
+
+  - name: "aquarium-nutrient-dosing-01-pump-2"
+    profileName: "NexusEdge-TimedOutput"
+    description: "Channel 2 peristaltic pump - one dose = one window in ms"
+    labels: [ "actuator" ]
+    protocols:
+      backend: { mode: "virtual" }
+      virtual: { "initial.WindowMs": 0 }
+
+  - name: "aquarium-nutrient-dosing-01-pump-3"
+    profileName: "NexusEdge-TimedOutput"
+    description: "Channel 3 peristaltic pump - one dose = one window in ms"
+    labels: [ "actuator" ]
+    protocols:
+      backend: { mode: "virtual" }
+      virtual: { "initial.WindowMs": 0 }
+
+  - name: "aquarium-nutrient-dosing-01-pump-4"
+    profileName: "NexusEdge-TimedOutput"
+    description: "Channel 4 peristaltic pump - one dose = one window in ms"
+    labels: [ "actuator" ]
+    protocols:
+      backend: { mode: "virtual" }
+      virtual: { "initial.WindowMs": 0 }
+
+  - name: "aquarium-nutrient-dosing-01-pump-5"
+    profileName: "NexusEdge-TimedOutput"
+    description: "Channel 5 peristaltic pump - one dose = one window in ms"
+    labels: [ "actuator" ]
+    protocols:
+      backend: { mode: "virtual" }
+      virtual: { "initial.WindowMs": 0 }
+
+  - name: "aquarium-nutrient-dosing-01-pump-1-current"
+    profileName: "NexusEdge-PumpCurrent"
+    description: "Channel 1 pump current, mA"
+    labels: [ "sensor" ]
+    protocols:
+      backend: { mode: "virtual" }
+      virtual: { "initial.Current": 0.0 }
+
+  - name: "aquarium-nutrient-dosing-01-pump-2-current"
+    profileName: "NexusEdge-PumpCurrent"
+    description: "Channel 2 pump current, mA"
+    labels: [ "sensor" ]
+    protocols:
+      backend: { mode: "virtual" }
+      virtual: { "initial.Current": 0.0 }
+
+  - name: "aquarium-nutrient-dosing-01-pump-3-current"
+    profileName: "NexusEdge-PumpCurrent"
+    description: "Channel 3 pump current, mA"
+    labels: [ "sensor" ]
+    protocols:
+      backend: { mode: "virtual" }
+      virtual: { "initial.Current": 0.0 }
+
+  - name: "aquarium-nutrient-dosing-01-pump-4-current"
+    profileName: "NexusEdge-PumpCurrent"
+    description: "Channel 4 pump current, mA"
+    labels: [ "sensor" ]
+    protocols:
+      backend: { mode: "virtual" }
+      virtual: { "initial.Current": 0.0 }
+
+  - name: "aquarium-nutrient-dosing-01-pump-5-current"
+    profileName: "NexusEdge-PumpCurrent"
+    description: "Channel 5 pump current, mA"
+    labels: [ "sensor" ]
+    protocols:
+      backend: { mode: "virtual" }
+      virtual: { "initial.Current": 0.0 }
+
+  - name: "aquarium-nutrient-dosing-01-led-ok"
+    profileName: "NexusEdge-Led"
+    description: "LED OK (green)"
+    labels: [ "actuator" ]
+    protocols:
+      backend: { mode: "virtual" }
+      virtual: { "initial.Led": false }
+
+  - name: "aquarium-nutrient-dosing-01-led-warning"
+    profileName: "NexusEdge-Led"
+    description: "LED Warning (yellow)"
+    labels: [ "actuator" ]
+    protocols:
+      backend: { mode: "virtual" }
+      virtual: { "initial.Led": false }
+
+  - name: "aquarium-nutrient-dosing-01-led-alarm"
+    profileName: "NexusEdge-Led"
+    description: "LED Alarm (red)"
+    labels: [ "actuator" ]
+    protocols:
+      backend: { mode: "virtual" }
+      virtual: { "initial.Led": false }
+
+  - name: "aquarium-nutrient-dosing-01-buzzer"
+    profileName: "NexusEdge-ActiveBuzzer"
+    description: "Alarm buzzer"
+    labels: [ "actuator" ]
+    protocols:
+      backend: { mode: "virtual" }
+      virtual: { "initial.Buzzer": false }

@@ -1,0 +1,10 @@
+{
+  "Actual (simulated)": "Tatsächlich (simuliert)",
+  "Channel": "Kanal",
+  "No light channel devices on this node.": "Keine Lichtkanalgeräte an diesem Knoten.",
+  "Ramp rate (W/s)": "Rampenrate (W/s)",
+  "Ramp rate:": "Rampenrate:",
+  "converged": "erreicht",
+  "ramping": "Rampe",
+  "No light channel devices (roles light-target-k / light-actual-k) on its node": "Keine Lichtkanal-Geräte (Rollen light-target-k / light-actual-k) an seinem Knoten"
+}

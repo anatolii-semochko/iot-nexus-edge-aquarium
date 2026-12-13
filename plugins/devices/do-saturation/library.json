@@ -1,0 +1,5 @@
+{
+  "id": "device-do-saturation",
+  "name": "Dissolved oxygen, %",
+  "description": "Dissolved oxygen as % of air saturation - read-only sensor."
+}

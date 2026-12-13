@@ -1,0 +1,59 @@
+nodeType: aquarium-control
+description: >
+  Aquarium Control (AGENTS_TO_DO.md 2026-10-09) - Base module of an aquarium - heating, circulation pump with flow loop, aeration, daily water change, UV, water level, room temperature.
+  STM32F103 + CAN on the aquarium bus. Virtual for now (simulated by the
+  aquarium-simulation process); firmware is written when hardware is built.
+bus:
+  type: can
+supports:
+  - active-buzzer
+  - gauge-pressure
+  - heartbeat
+  - level-switch
+  - pump-power
+  - relay
+  - temperature
+  - timed-output
+  - volume-counter
+  - water-flow
+# Device roles - a process finds each device of its node by
+# `capabilities.role`, never by name (nexus-edge AGENTS.md section 87).
+devices:
+  - role: heartbeat
+    type: heartbeat
+  - role: water-temperature
+    type: temperature
+  - role: room-temperature
+    type: temperature
+  - role: circulation-flow
+    type: water-flow
+  - role: circulation-pump
+    type: pump-power
+  - role: heater
+    type: relay
+  - role: aeration
+    type: relay
+  - role: uv
+    type: relay
+  - role: level-high
+    type: level-switch
+  - role: level-low
+    type: level-switch
+  - role: fresh-water-counter
+    type: volume-counter
+  - role: fresh-water-pressure
+    type: gauge-pressure
+  - role: fresh-water-valve
+    type: timed-output
+  - role: buzzer
+    type: active-buzzer
+  # internal filters (Service -> Profile -> Filters, "Internal with pump") -
+  # the k-th internal filter row is switched by `internal-filter-<k>`
+  - role: internal-filter-1
+    type: relay
+  - role: internal-filter-2
+    type: relay
+  - role: internal-filter-3
+    type: relay
+  - role: internal-filter-4
+    type: relay

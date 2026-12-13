@@ -1,5 +1,6 @@
 {
   "id": "device-display",
   "name": "Display",
-  "description": "Writable text display (String, lines joined by \\n) - firmware renders verbatim, no formatting logic of its own."
+  "description": "Writable text display (String, lines joined by \\n) - firmware renders verbatim, no formatting logic of its own.",
+  "auditAuto": "never"
 }

@@ -1,0 +1,125 @@
+.PHONY: help up down pull deploy restart logs ps sh branch check-ports attach-can-bus install-can-autostart
+
+# Production/Pi deploy Makefile (AGENTS_TO_DO.md, 2026-08-27) - the
+# committed counterpart to the local dev Makefile (gitignored, each
+# dev's own working copy). This one never builds locally - every
+# service `docker-compose.deploy.yml` overrides is a pre-built image
+# pulled from GHCR (nexus-edge's own .github/workflows/build-push.yml
+# for api/orchestrator/device-service/messaging-gateway, this repo's
+# own for ui) - see that file's own header comment for the
+# CORE_DEPLOY_TAG/UI_DEPLOY_TAG split and why it's two tags, not one.
+#
+# On the actual Pi, copy this file to `Makefile` (or symlink it) - Make
+# only ever looks for a file literally named `Makefile`/`makefile`, and
+# doing that avoids fighting with a shell whose copy-paste is unreliable
+# (the whole reason this file exists instead of a page of raw docker
+# compose commands - AGENTS_TO_DO.md 2026-08-27, "Твій термінал хтось
+# так класно запиляв, що копіпаст не працює під жодним соусом"):
+#   cp Makefile.dist Makefile
+
+COMPOSE_DEPLOY := docker compose -f docker-compose.yml -f docker-compose.edgex.yml -f docker-compose.deploy.yml
+DEPLOYED       := api orchestrator ui messaging-gateway device-service
+
+## Show this help
+help:
+	@awk '/^## /{desc=desc substr($$0,4)" "} /^[a-zA-Z_-]+:/{if(desc!=""){split($$0,a,":"); printf "  %-16s %s\n", a[1], desc}; desc=""}' Makefile.dist
+
+## First run on a fresh Pi, or after `make down` - brings up EVERYTHING
+## (postgres/redis/rabbitmq/EdgeX + the 5 deployed images). Never
+## builds - pulls whatever CORE_DEPLOY_TAG/UI_DEPLOY_TAG currently point
+## at in .env (see `make branch`) before starting.
+up: check-ports pull
+	$(COMPOSE_DEPLOY) up -d
+
+## Stop everything (keeps volumes/data - postgres etc. survive).
+down:
+	$(COMPOSE_DEPLOY) down
+
+## Pull the 5 CI-built images at whatever tags .env currently has -
+## doesn't restart anything by itself, `make deploy` does both.
+pull:
+	$(COMPOSE_DEPLOY) pull $(DEPLOYED)
+
+## Roll out new code: pull + recreate the 5 CI-built services only.
+## Does NOT touch postgres/redis/rabbitmq/EdgeX - safe to run
+## repeatedly without disturbing running data. This is the one you run
+## after a GitHub Actions build finishes.
+deploy: pull
+	$(COMPOSE_DEPLOY) up -d $(DEPLOYED)
+
+## Restart the 5 deployed services in place (no new pull) - useful
+## after an .env change that doesn't need a new image.
+restart:
+	$(COMPOSE_DEPLOY) restart $(DEPLOYED)
+
+## Follow logs for the 5 deployed services. Usage: make logs [SERVICE=api]
+logs:
+	$(COMPOSE_DEPLOY) logs -f $(SERVICE) $(if $(SERVICE),,$(DEPLOYED))
+
+## Show container status for the whole stack.
+ps:
+	$(COMPOSE_DEPLOY) ps
+
+## Shell into one running service. Usage: make sh SERVICE=orchestrator
+sh:
+	$(COMPOSE_DEPLOY) exec $(SERVICE) sh
+
+## Switch which pushed image tag `make deploy` pulls next - only edits
+## .env, does NOT redeploy by itself (run `make deploy` after).
+## nexus-edge's and this repo's own branch NAMES don't have to match,
+## so there are two ways to call this:
+##   make branch NAME=main                                    (same branch name both repos)
+##   make branch CORE=feature-development-2 UI=feat-development-2   (names differ, set independently)
+##   make branch CORE=<branch>-<sha>                           (exact rollback, one side only)
+# .env is dotenv format (unquoted, space-permitting values), not safe
+# to `source` directly (same reasoning as the dev Makefile's own
+# check-version target) - grep/sed instead. Defined as a shell function
+# (not a separate make target) so `branch` doesn't depend on a
+# recursive $(MAKE) call correctly re-passing "-f Makefile.dist" -
+# it won't, `$(MAKE)` re-invokes plain `make`, which only finds this
+# file automatically once it's actually named `Makefile` (see the
+# header comment's own `cp Makefile.dist Makefile` step).
+branch:
+	@set_env() { \
+	  if grep -q "^$$1=" .env; then \
+	    sed -i "s|^$$1=.*|$$1=$$2|" .env; \
+	  else \
+	    echo "$$1=$$2" >> .env; \
+	  fi; \
+	}; \
+	if [ -n "$(NAME)" ]; then \
+	  TAG=$$(echo "$(NAME)" | tr '/' '-'); \
+	  set_env CORE_DEPLOY_TAG "$$TAG"; \
+	  set_env UI_DEPLOY_TAG "$$TAG"; \
+	elif [ -n "$(CORE)" ] || [ -n "$(UI)" ]; then \
+	  [ -n "$(CORE)" ] && set_env CORE_DEPLOY_TAG "$$(echo "$(CORE)" | tr '/' '-')"; \
+	  [ -n "$(UI)" ] && set_env UI_DEPLOY_TAG "$$(echo "$(UI)" | tr '/' '-')"; \
+	else \
+	  echo "Usage: make branch NAME=<branch>   OR   make branch CORE=<tag> UI=<tag>"; \
+	  exit 1; \
+	fi; \
+	echo "Now: CORE_DEPLOY_TAG=$$(grep '^CORE_DEPLOY_TAG=' .env | cut -d= -f2-)  UI_DEPLOY_TAG=$$(grep '^UI_DEPLOY_TAG=' .env | cut -d= -f2-)"; \
+	echo "Run 'make deploy' to actually pull and switch to it."
+
+# Host-port collision check (same script the dev Makefile uses) - warns,
+# does not block.
+check-ports:
+	@./scripts/check-ports.sh --check
+
+## Move the host's real CAN interface into device-service's own network
+## namespace (see scripts/attach-can-bus.sh) - needs sudo, run
+## interactively. Usage: make attach-can-bus [IFACE=can0] [BITRATE=500000]
+attach-can-bus:
+	@./scripts/attach-can-bus.sh $(IFACE) $(BITRATE)
+
+## One-time setup: install+enable the systemd unit that runs
+## attach-can-bus automatically on every boot (AGENTS_TO_DO.md,
+## 2026-08-28 - was manual-only via `make attach-can-bus` until now).
+## Needs sudo, run interactively. Re-run after editing
+## systemd/nexus-edge-can-attach.service to pick up changes.
+install-can-autostart:
+	@sudo cp systemd/nexus-edge-can-attach.service /etc/systemd/system/nexus-edge-can-attach.service
+	@sudo systemctl daemon-reload
+	@sudo systemctl enable nexus-edge-can-attach.service
+	@echo "Installed. Test now without rebooting: sudo systemctl start nexus-edge-can-attach.service"
+	@echo "Check it:                              systemctl status nexus-edge-can-attach.service"

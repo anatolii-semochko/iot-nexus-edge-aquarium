@@ -73,3 +73,28 @@ deviceList:
         mode: "virtual"
       virtual:
         "initial.Light": 2048
+
+  # Added 2026-10-19 (the Energy Field / Heating packages need wind and rain;
+  # nexus-edge devices/standalone/sensor/{wind-speed,rain}) - virtual like the
+  # rest; a simulated node follows the forecast (weather-control).
+  - name: "weather-node-wind-speed"
+    profileName: "NexusEdge-WindSpeed"
+    description: "Weather Node wind speed - target hardware cup anemometer (pulse input), m/s"
+    labels:
+      - "sensor"
+    protocols:
+      backend:
+        mode: "virtual"
+      virtual:
+        "initial.WindSpeed": 0
+
+  - name: "weather-node-rain"
+    profileName: "NexusEdge-Rain"
+    description: "Weather Node rain - target hardware resistive rain plate (ADC), surface wetness 0-100 %"
+    labels:
+      - "sensor"
+    protocols:
+      backend:
+        mode: "virtual"
+      virtual:
+        "initial.Rain": 0

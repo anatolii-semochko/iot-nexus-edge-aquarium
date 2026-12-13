@@ -1,0 +1,5 @@
+{
+  "id": "device-volume-counter",
+  "name": "Volume counter",
+  "description": "Cumulative liquid volume, liters - a free-running meter reading."
+}

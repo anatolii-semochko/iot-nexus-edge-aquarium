@@ -1,0 +1,5 @@
+{
+  "id": "node-aquarium-control",
+  "name": "Aquarium Control",
+  "description": "Base module of an aquarium - heating, circulation pump with flow loop, aeration, daily water change, UV, water level, room temperature."
+}

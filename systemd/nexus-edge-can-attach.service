@@ -1,0 +1,21 @@
+[Unit]
+# Auto-attach the host's real CAN interface into device-service's own
+# network namespace on every boot (AGENTS_TO_DO.md, 2026-08-28 - was
+# manual-only via `make attach-can-bus` until now, see that script's
+# own header for why this can't just be a compose-level bind mount).
+Description=Keep the CAN bus interface inside nexus-edge-aquarium's device-service container
+After=docker.service
+Wants=docker.service
+
+[Service]
+Type=simple
+Restart=always
+RestartSec=5
+# Adjust this path if the project ever moves - not templated/parameterized,
+# this unit is installed per-Pi (see README.md's own "CAN autostart" note
+# for the one-time `systemctl enable` step, not run from CI/deploy).
+WorkingDirectory=/home/anatolii/nexus-edge-aquarium
+ExecStart=/home/anatolii/nexus-edge-aquarium/scripts/wait-and-attach-can-bus.sh
+
+[Install]
+WantedBy=multi-user.target

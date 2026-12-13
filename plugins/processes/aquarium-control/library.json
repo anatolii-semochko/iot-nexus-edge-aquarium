@@ -1,0 +1,5 @@
+{
+  "id": "process-aquarium-control",
+  "name": "Aquarium Control",
+  "description": "Control loop of an aquarium's base module - heater thermostat with interlocks, circulation pump flow loop with calibration and clogging, aeration by schedule or O2, daily water change in doses with fresh-water protections, UV with treatment mode, water level, cartridge. Holds the aquarium's Equipment and Biology."
+}

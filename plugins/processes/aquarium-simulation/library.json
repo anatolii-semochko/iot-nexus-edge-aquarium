@@ -1,0 +1,5 @@
+{
+  "id": "process-aquarium-simulation",
+  "name": "Aquarium Simulation",
+  "description": "Simulation process for one aquarium - a physics model (temperature, O2, CO2/pH, EC, nitrate, ammonium, water level, flow and clogging, CO2 storage, fertilizer bottles) driven by the aquarium's actuators, writing the sensors of its virtual nodes. Fault injection and physical maintenance acts for demos."
+}

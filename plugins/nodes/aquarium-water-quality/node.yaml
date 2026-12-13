@@ -1,0 +1,41 @@
+nodeType: aquarium-water-quality
+description: >
+  Water Quality (AGENTS_TO_DO.md 2026-10-09) - Optional module - water chemistry probes: dissolved oxygen, conductivity, nitrate, ammonium.
+  STM32F103 + CAN on the aquarium bus. Virtual for now (simulated by the
+  aquarium-simulation process); firmware is written when hardware is built.
+bus:
+  type: can
+parents:
+  - aquarium-control
+supports:
+  - active-buzzer
+  - ammonium
+  - conductivity
+  - do-concentration
+  - do-saturation
+  - heartbeat
+  - led
+  - nitrate
+# Device roles - a process finds each device of its node by
+# `capabilities.role`, never by name (nexus-edge AGENTS.md section 87).
+devices:
+  - role: heartbeat
+    type: heartbeat
+  - role: do-saturation
+    type: do-saturation
+  - role: do-concentration
+    type: do-concentration
+  - role: conductivity
+    type: conductivity
+  - role: nitrate
+    type: nitrate
+  - role: ammonium
+    type: ammonium
+  - role: led-ok
+    type: led
+  - role: led-warning
+    type: led
+  - role: led-alarm
+    type: led
+  - role: buzzer
+    type: active-buzzer

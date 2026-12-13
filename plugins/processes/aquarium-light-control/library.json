@@ -1,0 +1,5 @@
+{
+  "id": "process-aquarium-light-control",
+  "name": "Aquarium Light Control",
+  "description": "Software-side control loop for the aquarium's light node (16 Main Light channel Devices + 4 External Light channel Devices) and its control panel node (display, buzzer, button counters) - one shared process across both physical nodes."
+}
