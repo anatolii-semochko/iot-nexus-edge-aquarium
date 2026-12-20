@@ -151,9 +151,10 @@ export default function registerControlNode(register: any, { apiClient, logger }
       if (heartbeat !== undefined) {
         const previous = lastHeartbeat.get(process.id);
         lastHeartbeat.set(process.id, heartbeat);
+        // the node's liveness is the device-service's now (its heartbeat consumer - nexus-edge, iot
+        // PLAN_LIVENESS.md); here only the panel's "node alive" age
         if (previous !== undefined && previous !== heartbeat) {
           heartbeatChangedAt.set(process.id, Date.now());
-          await apiClient.touchNodeHeartbeats([nodeId]);
         }
       }
     }

@@ -53,8 +53,6 @@ export default function registerAquariumLightControl(
   // restart, same defensive stance as every other process kind's own
   // in-memory maps this session (weather-control's lastLightLevel,
   // control-node's lastHeartbeat).
-  const lastLightHeartbeat = new Map<number, number>();
-  const lastPanelHeartbeat = new Map<number, number>();
   const lastButton1Count = new Map<number, number>();
   const lastButton2ShortCount = new Map<number, number>();
   const lastButton2LongCount = new Map<number, number>();
@@ -391,8 +389,6 @@ export default function registerAquariumLightControl(
     const {
       lightNodeId,
       panelNodeId,
-      lightHeartbeatDeviceId,
-      panelHeartbeatDeviceId,
       mainChannels,
       externalChannels,
       messageGroupIds,
@@ -443,7 +439,7 @@ export default function registerAquariumLightControl(
     // The tick's single reads - the two heartbeats and the button counters
     // - in ONE batch request (were five GET /devices/:id a tick;
     // AGENTS_TO_DO.md 2026-10-16, the Raspberry budget).
-    const singleIds = [lightHeartbeatDeviceId, panelHeartbeatDeviceId, button1CounterDeviceId, button2ShortCounterDeviceId, button2LongCounterDeviceId].filter(
+    const singleIds = [button1CounterDeviceId, button2ShortCounterDeviceId, button2LongCounterDeviceId].filter(
       (id): id is number => typeof id === "number",
     );
     const singles = new Map<number, unknown>();
@@ -457,23 +453,8 @@ export default function registerAquariumLightControl(
       }
     }
 
-    // --- 1. Heartbeats for both physical nodes -------------------------
-    const touchHeartbeat = async (
-      nodeId: number,
-      deviceId: number | undefined,
-      lastSeen: Map<number, number>,
-    ): Promise<void> => {
-      if (deviceId === undefined) return;
-      const value = Number(singles.get(deviceId));
-      if (!Number.isFinite(value)) return;
-      const previous = lastSeen.get(process.id);
-      lastSeen.set(process.id, value);
-      if (previous !== undefined && previous !== value) {
-        await apiClient.touchNodeHeartbeats([nodeId]);
-      }
-    };
-    await touchHeartbeat(lightNodeId, lightHeartbeatDeviceId, lastLightHeartbeat);
-    await touchHeartbeat(panelNodeId, panelHeartbeatDeviceId, lastPanelHeartbeat);
+    // --- 1. The two physical nodes' liveness is the device-service's (its heartbeat consumer on 0x320 /
+    // 0x340 - node.yaml bus.heartbeat; nexus-edge, iot PLAN_LIVENESS.md), not this process's -------
 
     // --- 2. This process's own reactive WE condition (Config's own
     // message-group selection - "Блок вибору груп повідомленнь для

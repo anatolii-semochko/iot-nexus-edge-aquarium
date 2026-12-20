@@ -13,6 +13,12 @@ description: >
   node type's own docs.
 bus:
   type: can
+  # its heartbeat frame (firmware CAN_ID_HEARTBEAT, every 1 s) - as CiA 301's
+  # heartbeat consumer sees it: silent longer than timeoutMs - the node's
+  # devices DOWN in EdgeX (nexus-edge, iot PLAN_LIVENESS.md); 3 periods
+  heartbeat:
+    canId: "0x320"
+    timeoutMs: 3000
 # Optional attachment (nexus-edge AGENTS.md section 87) - the light can
 # also run on its own, unattached.
 parents:
