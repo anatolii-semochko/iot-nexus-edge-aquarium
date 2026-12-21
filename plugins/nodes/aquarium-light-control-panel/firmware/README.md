@@ -10,28 +10,33 @@ reference.
 **Not yet built or flashed** - components not yet ordered as of writing.
 Written by analogy with every other node's own firmware in this repo.
 
-**Known, deliberately unresolved gap**: the `display` Device's own
-String value has no CAN transport scheme designed yet (see
-`../../aquarium-light-control/docs/wiring.md`'s own note) -
-`src/oled_display.cpp` exists and works standalone, but `main.cpp`
-never calls it. Not a blocker - this node stays `backend: virtual`
-until real hardware exists anyway.
+**Firmware 2.0 (2026-12-21)** - a CANopen node (CiA 301; iot
+PLAN_SIMULATION.md) on the core's compact node library (nexus-edge
+`devices/firmware-lib/canopen-node`, `lib_extra_dirs` from the sibling
+checkout): builds (flash 57 %), its dictionary `src/od.cpp` = `../node.yaml`
+`canopen` (`test/host/run.sh`). The display's text is the VISIBLE_STRING
+0x2011 over segmented SDO - the gap of 1.x (no CAN scheme for a string) is
+closed; `main.cpp` renders each text written. The node stays `backend:
+virtual` on the Pi until the board exists.
 
 ## Layout
 
-- `src/config.h` - every tunable constant (pins, CAN IDs, debounce/
-  long-press timing).
+- `src/config.h` - every tunable constant (pins, the CANopen node-ID /
+  heartbeat / identity, the display text's size, debounce / long-press
+  timing).
+- `src/od.{h,cpp}` - the CANopen object dictionary (node.yaml `canopen`).
 - `src/main.cpp` - `setup()`/`loop()`, wires every module together.
-- `src/can_bus.{h,cpp}` - thin wrapper around the STM32_CAN library:
-  receives buzzer on/off, transmits heartbeat + 3 button counters.
+- `src/can_bus.{h,cpp}` - raw frames for the CANopen node (a thin
+  wrapper around the STM32_CAN library).
 - `src/buttons.{h,cpp}` - debounce + short/long-press classification
   for both buttons, the one genuinely new piece of logic this firmware
   has that no other node's own firmware needed (see the module's own
   header comment for why this lives in firmware, not the process).
 - `src/buzzer.{h,cpp}` - plain process-driven on/off, no escalation
   stages (unlike control-node's own buzzer.cpp).
-- `src/oled_display.{h,cpp}` - SSD1306 128x32 renderer, not yet wired
-  to anything (see Status above).
+- `src/oled_display.{h,cpp}` - SSD1306 128x32 renderer of the text
+  written to 0x2011.
+- `test/host/run.sh` - the host check: the dictionary against node.yaml.
 
 ## Building
 

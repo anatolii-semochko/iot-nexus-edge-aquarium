@@ -1,39 +1,31 @@
-// Same STM32_CAN library and pattern as every other node's own
-// can_bus.cpp - see control-node's own header comment. UNTESTED against
-// real hardware (config.h's own header note).
-
+// The board's CAN controller - see can_bus.h; the bit rate in config.h.
+// UNTESTED against real hardware (config.h's own header note).
 #include "can_bus.h"
 #include "config.h"
+
+#include <string.h>
 
 #include <STM32_CAN.h>
 
 static STM32_CAN can1(CAN1, DEF);
 
 void canBusInit() {
+  // bxCAN's automatic bus-off recovery - without it a burst of bus errors stops
+  // the node until a power cycle (the control node's lesson, 2026-08-27)
+  can1.setAutoBusOffRecovery(true);
   can1.begin();
   can1.setBaudRate(CAN_BITRATE);
 }
 
-bool canBusReceiveBuzzer(bool *outBuzzerOn) {
+void canBusPoll(void (*handler)(uint32_t id, const uint8_t *data, uint8_t len)) {
   CAN_message_t msg;
-  bool found = false;
-  while (can1.read(msg)) {
-    if (msg.id == CAN_ID_BUZZER && msg.len >= 1) {
-      *outBuzzerOn = msg.buf[0] != 0;
-      found = true;
-    }
-    // Anything else (display text, once that exists) is ignored for now.
-  }
-  return found;
+  while (can1.read(msg)) handler(msg.id, msg.buf, msg.len);
 }
 
-void canSendUint32(uint32_t id, uint32_t value) {
+void canBusSend(uint32_t id, const uint8_t *data, uint8_t len) {
   CAN_message_t msg;
   msg.id = id;
-  msg.len = 4;
-  msg.buf[0] = (uint8_t)(value);
-  msg.buf[1] = (uint8_t)(value >> 8);
-  msg.buf[2] = (uint8_t)(value >> 16);
-  msg.buf[3] = (uint8_t)(value >> 24);
+  msg.len = len;
+  memcpy(msg.buf, data, len);
   can1.write(msg);
 }

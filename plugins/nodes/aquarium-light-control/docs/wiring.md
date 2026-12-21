@@ -210,21 +210,26 @@ driver's full current (`R100` - 1 A).
 WCMCU-230: see Module by module (CTX -> PA12, CRX -> PA11). Its
 120 Ohm terminator stays only when the node is at one end of the bus.
 
-500 kbit/s, IDs `0x320`-`0x33F` (`config.h`):
+500 kbit/s, CANopen (CiA 301) since firmware 2.0 (2026-12-21, iot
+PLAN_SIMULATION.md) - the node-ID `CANOPEN_NODE_ID` (`config.h`, 10 by
+default; one per node on the bus, `-D CANOPEN_NODE_ID=..` per board); its
+object dictionary - `../node.yaml` `canopen` (the firmware's `src/od.cpp`,
+checked against it by `firmware/test/host/run.sh`):
 
-| ID | Direction | Payload |
+| COB-ID | Direction | What |
 |---|---|---|
-| 0x300 | NE -> node (listened to) | NexusEdge's pulse - the green LED |
-| 0x320 | node -> NE | heartbeat: Uint32 counter, 1 Hz |
-| 0x321-0x328 | NE -> node | main channel N's target: Float32 W @0, ramp tier @4 (0 INSTANT, 1 FAST, 2 SLOW; absent - SLOW) |
-| 0x329-0x330 | node -> NE | main channel N's measured power: Float32 W, 2 Hz |
-| 0x331-0x334 | NE -> node | external channel N's level: Float32 % |
-| 0x335 | NE -> node | a setting: channel @0 (0xFF - all), field @1 (0 - max W, 1 - clear the fault), Float32 @2 |
-| 0x336 | node -> NE | a setting as stored: channel @0, field @1, Float32 @2, flags @6 (bit 0 - in flash); on start, on change, on request |
-| 0x337 | node -> NE | channel state: channel @0, state @1, duty Uint16 @2 (0-10000), current Uint16 mA @4, string Uint16 mV @6; 1 Hz per channel |
-| 0x338 | node -> NE | node: supply Float32 V @0, fault mask @4, warning mask @5, flags @6 (bit 0 - INA226, bit 1 - settings from flash, bit 2 - watchdog restart) |
-| 0x339 | NE -> node | settings request: channel @0 (0xFF - all) |
-| 0x33A | node -> NE | the supply: current Float32 A @0, power Float32 W @4 (NaN - no INA226); 1 Hz |
+| 0x000 | NE -> node | NMT: start (0x01), stop (0x02), pre-operational (0x80), reset (0x81 / 0x82 - the boot-up again) |
+| 0x700 + node-ID | node -> NE | the boot-up (0x00) at start, then the heartbeat: the NMT state (0x7F pre-operational, 0x05 operational, 0x04 stopped) every 0x1017 ms (1000) - the node's liveness |
+| 0x600 / 0x580 + node-ID | NE <-> node | SDO (expedited): the targets (0x2100), the external levels (0x2104), the max powers (0x2105 - kept in flash, 0x2106 - as stored), clear the faults (0x210A), the rest read |
+| 0x180 + node-ID | node -> NE | TPDO1: main channels 0-3's measured power, UNSIGNED16 0.01 W, every 500 ms |
+| 0x280 + node-ID | node -> NE | TPDO2: main channels 4-7's, the same |
+| 0x380 + node-ID | node -> NE | TPDO3: the 8 channels' states (UNSIGNED8), every 1 s |
+| 0x480 + node-ID | node -> NE | TPDO4: the drivers' supply (UNSIGNED16 0.01 V), the latched-fault mask, the warning mask, every 1 s |
+
+PDOs flow in the Operational state only - the bus's NMT master (Nexus Edge's
+device-service) starts the node. The green LED blinks on each CANopen frame
+for the node (Nexus Edge talking to it). The node's own frames of firmware
+1.x (0x320 - 0x33A) are gone.
 
 Channel states: 0 off, 1 on, 2 no max stored (kept off), 3 the target over
 the max (held at the max), 4 warning - full duty and still under the
@@ -237,7 +242,7 @@ switched off - reported, the node can't stop it).
 ## The max power - kept in the node
 
 Each main channel's max power lives in the node's flash - the one source of
-truth. NexusEdge writes it (0x335) and reads it (0x339 -> 0x336); the node
+truth. NexusEdge writes it (0x2105) and reads it (0x2106) over SDO; the node
 holds every channel under it whatever target arrives, steering the duty by
 the measured power. A channel without a stored max stays off.
 
@@ -246,9 +251,9 @@ the measured power. A channel without a stored max stays off.
 1. Power only: the buck at 5 V, the polarity and the fuse checked; every
    driver JST's VCC at the supply voltage; the PW lines at 0 V.
 2. Blue Pill: flash over SWD; both LEDs light for 2 s at start.
-3. CAN: the heartbeat (0x320) seen on the bus.
-4. INA226: the node status (0x338) shows the supply voltage and its flag;
-   0x33A - the current (0 while the shunt's pads are bridged).
+3. CAN: the boot-up and the heartbeat (0x700 + node-ID) seen on the bus.
+4. INA226: TPDO4 / 0x2107 shows the supply voltage, 0x210B bit 0 its flag;
+   0x210C - the current (0 while the shunt's pads are bridged).
 5. INA219s, one bus at a time: no channel in fault 10.
 6. One main channel with its string: set its max, a small target, compare
    the current with a meter in series; then the rest.

@@ -14,9 +14,36 @@ description: >
   (process-driven Warnings/Errors signal, reusing the platform's
   existing alarmPolicy/soundOutput infrastructure).
 bus:
-  type: can
-# Attachment (nexus-edge AGENTS.md section 87) - the panel belongs to
-# its light node.
+  type: canopen
+  # CiA 301's heartbeat (0x700 + node-ID, every 0x1017 ms - 1 s) as the
+  # device-service's heartbeat consumer sees it: silent longer than timeoutMs -
+  # the node's devices DOWN in EdgeX (nexus-edge, iot PLAN_LIVENESS.md); 3 periods
+  heartbeat:
+    timeoutMs: 3000
+# The node's CANopen object dictionary (iot PLAN_SIMULATION.md stage 6,
+# 2026-12-21 - the platform's own nodes on CANopen, CiA 301; firmware 2.0):
+# the communication objects CiA 301's, the panel's in the manufacturer-specific
+# area (0x2000 - 0x5FFF):
+#   0x2000 seconds since the start       UNSIGNED32     ro (a restart shows as a drop)
+#   0x2001 button 1 presses              UNSIGNED32     ro \ TPDO1, 200 ms
+#   0x2002 button 2 short presses        UNSIGNED32     ro /
+#   0x2003 button 2 long presses         UNSIGNED32     ro - TPDO2, 200 ms
+#   0x2010 the buzzer on                 BOOLEAN        rw
+#   0x2011 the display's text            VISIBLE_STRING rw, 32 bytes - two lines of 16 (a "\n" between),
+#                                        segmented SDO; a shorter text padded with zeros
+# The counters only grow (a press between two reads is never lost); the
+# node-ID - the firmware's CANOPEN_NODE_ID (11 by default).
+canopen:
+  objects:
+    heartbeat:      { index: 0x2000, dataType: uint32, behavior: uptime }
+    button1-presses: { index: 0x2001, dataType: uint32 }
+    button2-short:  { index: 0x2002, dataType: uint32 }
+    button2-long:   { index: 0x2003, dataType: uint32 }
+    buzzer:         { index: 0x2010, dataType: bool, writable: true }
+    display:        { index: 0x2011, dataType: string, size: 32, writable: true }
+  tpdo:
+    - { number: 1, eventMs: 200, map: [button1-presses, button2-short] }
+    - { number: 2, eventMs: 200, map: [button2-long] }
 parents:
   - aquarium-light-control
 supports:

@@ -1,0 +1,126 @@
+# The control node on CANopen (firmware 2.0, 2026-12-21, iot PLAN_SIMULATION.md stage 6): the same devices as
+# the board's 1.x frames (control-node-devices.yaml - control-node-pulse / -heartbeat, control-node-can-*), as
+# objects of the node's dictionary (nexus-edge devices/nodes/control-node/node.yaml canopen): the mirrors, the
+# enclosure's air and the Pi's rail from the TPDOs (nothing asked), the pulse (each write one pulse) and the fan
+# command over SDO; heartbeatTimeoutMs - CiA 301's consumer time. The node-ID - 1 (the firmware's
+# CANOPEN_NODE_ID). Migration 052 moves the rows here - together with the board's flash to 2.0.
+deviceList:
+  - name: "control-node-co-pulse"
+    profileName: "NexusEdge-Pulse"
+    description: "Written once/sec by the control-node process - each write one pulse (NexusEdge -> node) (0x2010)"
+    labels: [ "actuator" ]
+    protocols:
+      backend: { mode: "physical" }
+      transport: { type: "canopen", bus: "can0", nodeId: "1", heartbeatTimeoutMs: "3000", index: "0x2010", dataType: "bool" }
+
+  - name: "control-node-co-heartbeat"
+    profileName: "NexusEdge-Heartbeat"
+    description: "Control Node - seconds since its start (0x2000)"
+    labels: [ "sensor" ]
+    protocols:
+      backend: { mode: "physical" }
+      transport: { type: "canopen", bus: "can0", nodeId: "1", heartbeatTimeoutMs: "3000", index: "0x2000", dataType: "uint32" }
+
+  - name: "control-node-co-led-green"
+    profileName: "NexusEdge-ControlNode-Indicators"
+    description: "Control Node - green LED as the firmware drives it (0x2003 sub 1, TPDO2)"
+    labels: [ "indicator" ]
+    protocols:
+      backend: { mode: "physical" }
+      transport: { type: "canopen", bus: "can0", nodeId: "1", heartbeatTimeoutMs: "3000", index: "0x2003", subindex: "1", dataType: "bool", pdo: "2", pdoOffset: "0" }
+
+  - name: "control-node-co-led-yellow"
+    profileName: "NexusEdge-ControlNode-Indicators"
+    description: "Control Node - yellow LED (0x2003 sub 2, TPDO2)"
+    labels: [ "indicator" ]
+    protocols:
+      backend: { mode: "physical" }
+      transport: { type: "canopen", bus: "can0", nodeId: "1", heartbeatTimeoutMs: "3000", index: "0x2003", subindex: "2", dataType: "bool", pdo: "2", pdoOffset: "1" }
+
+  - name: "control-node-co-led-red"
+    profileName: "NexusEdge-ControlNode-Indicators"
+    description: "Control Node - red LED (0x2003 sub 3, TPDO2)"
+    labels: [ "indicator" ]
+    protocols:
+      backend: { mode: "physical" }
+      transport: { type: "canopen", bus: "can0", nodeId: "1", heartbeatTimeoutMs: "3000", index: "0x2003", subindex: "3", dataType: "bool", pdo: "2", pdoOffset: "2" }
+
+  - name: "control-node-co-buzzer"
+    profileName: "NexusEdge-ControlNode-Indicators"
+    description: "Control Node - buzzer sounding (0x2004, TPDO2)"
+    labels: [ "indicator" ]
+    protocols:
+      backend: { mode: "physical" }
+      transport: { type: "canopen", bus: "can0", nodeId: "1", heartbeatTimeoutMs: "3000", index: "0x2004", dataType: "bool", pdo: "2", pdoOffset: "3" }
+
+  - name: "control-node-co-mute-button"
+    profileName: "NexusEdge-ControlNode-Indicators"
+    description: "Control Node - Mute button pressed (0x2005, TPDO2)"
+    labels: [ "indicator" ]
+    protocols:
+      backend: { mode: "physical" }
+      transport: { type: "canopen", bus: "can0", nodeId: "1", heartbeatTimeoutMs: "3000", index: "0x2005", dataType: "bool", pdo: "2", pdoOffset: "4" }
+
+  - name: "control-node-co-temperature"
+    profileName: "NexusEdge-ControlNode-Env"
+    description: "Control Node - enclosure temperature, AHT20 (0x2001, TPDO1)"
+    labels: [ "sensor" ]
+    protocols:
+      backend: { mode: "physical" }
+      transport: { type: "canopen", bus: "can0", nodeId: "1", heartbeatTimeoutMs: "3000", index: "0x2001", dataType: "real32", pdo: "1", pdoOffset: "0" }
+
+  - name: "control-node-co-humidity"
+    profileName: "NexusEdge-ControlNode-Env"
+    description: "Control Node - enclosure humidity, AHT20 (0x2002, TPDO1)"
+    labels: [ "sensor" ]
+    protocols:
+      backend: { mode: "physical" }
+      transport: { type: "canopen", bus: "can0", nodeId: "1", heartbeatTimeoutMs: "3000", index: "0x2002", dataType: "real32", pdo: "1", pdoOffset: "4" }
+
+  - name: "control-node-co-voltage"
+    profileName: "NexusEdge-ControlNode-Power"
+    description: "Control Node - the Pi's 5 V rail voltage, INA226 #1 (0x2007, TPDO3)"
+    labels: [ "sensor" ]
+    protocols:
+      backend: { mode: "physical" }
+      transport: { type: "canopen", bus: "can0", nodeId: "1", heartbeatTimeoutMs: "3000", index: "0x2007", dataType: "real32", pdo: "3", pdoOffset: "0" }
+
+  - name: "control-node-co-current"
+    profileName: "NexusEdge-ControlNode-Power"
+    description: "Control Node - the Pi's 5 V rail current, INA226 #1 (0x2008, TPDO3)"
+    labels: [ "sensor" ]
+    protocols:
+      backend: { mode: "physical" }
+      transport: { type: "canopen", bus: "can0", nodeId: "1", heartbeatTimeoutMs: "3000", index: "0x2008", dataType: "real32", pdo: "3", pdoOffset: "4" }
+
+  - name: "control-node-co-power"
+    profileName: "NexusEdge-ControlNode-Power"
+    description: "Control Node - the Pi's 5 V rail power, INA226 #1 (0x2009, TPDO4)"
+    labels: [ "sensor" ]
+    protocols:
+      backend: { mode: "physical" }
+      transport: { type: "canopen", bus: "can0", nodeId: "1", heartbeatTimeoutMs: "3000", index: "0x2009", dataType: "real32", pdo: "4", pdoOffset: "0" }
+
+  - name: "control-node-co-fan"
+    profileName: "NexusEdge-ControlNode-Fan"
+    description: "Control Node - fan speed command, 0-100 % (0x2011)"
+    labels: [ "actuator" ]
+    protocols:
+      backend: { mode: "physical" }
+      transport: { type: "canopen", bus: "can0", nodeId: "1", heartbeatTimeoutMs: "3000", index: "0x2011", dataType: "uint8" }
+
+  - name: "control-node-co-fan-duty"
+    profileName: "NexusEdge-ControlNode-Fan"
+    description: "Control Node - fan duty the node applies (0x200A, TPDO2)"
+    labels: [ "sensor" ]
+    protocols:
+      backend: { mode: "physical" }
+      transport: { type: "canopen", bus: "can0", nodeId: "1", heartbeatTimeoutMs: "3000", index: "0x200A", dataType: "uint8", pdo: "2", pdoOffset: "5" }
+
+  - name: "control-node-co-fan-failsafe"
+    profileName: "NexusEdge-ControlNode-Fan"
+    description: "Control Node - fan failsafe (node forces 100 %) (0x200B, TPDO2)"
+    labels: [ "indicator" ]
+    protocols:
+      backend: { mode: "physical" }
+      transport: { type: "canopen", bus: "can0", nodeId: "1", heartbeatTimeoutMs: "3000", index: "0x200B", dataType: "bool", pdo: "2", pdoOffset: "6" }

@@ -1,0 +1,454 @@
+# The light node on CANopen (firmware 2.0, 2026-12-21, iot PLAN_SIMULATION.md stage 6): the same devices as the
+# board's 1.x frames above (aquarium-light-control-devices.yaml, -can-), as objects of the node's dictionary
+# (plugins/nodes/aquarium-light-control/node.yaml canopen): the measured powers, the channels' states, the supply
+# and the fault mask from its TPDOs (nothing asked), the rest over SDO; heartbeatTimeoutMs - CiA 301's consumer
+# time. The node-ID - 10 (the firmware's CANOPEN_NODE_ID). Migration 051 moves the rows here - together with
+# the board's flash to 2.0 (the 1.x board doesn't answer these).
+deviceList:
+  - name: "aquarium-light-co-heartbeat"
+    profileName: "NexusEdge-Heartbeat"
+    description: "Seconds since the node's start (0x2000)"
+    labels: [ "sensor" ]
+    protocols:
+      backend: { mode: "physical" }
+      transport: { type: "canopen", bus: "can0", nodeId: "10", heartbeatTimeoutMs: "3000", index: "0x2000", dataType: "uint32" }
+
+  - name: "aquarium-light-co-main-0-target"
+    profileName: "NexusEdge-LightPowerTarget"
+    description: "Main channel 0 (Plant 1) - target power, W (0x2100 sub 1)"
+    labels: [ "actuator" ]
+    protocols:
+      backend: { mode: "physical" }
+      transport: { type: "canopen", bus: "can0", nodeId: "10", heartbeatTimeoutMs: "3000", index: "0x2100", subindex: "1", dataType: "real32" }
+
+  - name: "aquarium-light-co-main-0-actual"
+    profileName: "NexusEdge-LightPowerActual"
+    description: "Main channel 0 (Plant 1) - measured power, W (0x2101 sub 1, TPDO1)"
+    labels: [ "sensor" ]
+    protocols:
+      backend: { mode: "physical" }
+      transport: { type: "canopen", bus: "can0", nodeId: "10", heartbeatTimeoutMs: "3000", index: "0x2101", subindex: "1", dataType: "uint16", scale: "0.01", pdo: "1", pdoOffset: "0" }
+
+  - name: "aquarium-light-co-main-1-target"
+    profileName: "NexusEdge-LightPowerTarget"
+    description: "Main channel 1 (Plant 2) - target power, W (0x2100 sub 2)"
+    labels: [ "actuator" ]
+    protocols:
+      backend: { mode: "physical" }
+      transport: { type: "canopen", bus: "can0", nodeId: "10", heartbeatTimeoutMs: "3000", index: "0x2100", subindex: "2", dataType: "real32" }
+
+  - name: "aquarium-light-co-main-1-actual"
+    profileName: "NexusEdge-LightPowerActual"
+    description: "Main channel 1 (Plant 2) - measured power, W (0x2101 sub 2, TPDO1)"
+    labels: [ "sensor" ]
+    protocols:
+      backend: { mode: "physical" }
+      transport: { type: "canopen", bus: "can0", nodeId: "10", heartbeatTimeoutMs: "3000", index: "0x2101", subindex: "2", dataType: "uint16", scale: "0.01", pdo: "1", pdoOffset: "2" }
+
+  - name: "aquarium-light-co-main-2-target"
+    profileName: "NexusEdge-LightPowerTarget"
+    description: "Main channel 2 (Warm white) - target power, W (0x2100 sub 3)"
+    labels: [ "actuator" ]
+    protocols:
+      backend: { mode: "physical" }
+      transport: { type: "canopen", bus: "can0", nodeId: "10", heartbeatTimeoutMs: "3000", index: "0x2100", subindex: "3", dataType: "real32" }
+
+  - name: "aquarium-light-co-main-2-actual"
+    profileName: "NexusEdge-LightPowerActual"
+    description: "Main channel 2 (Warm white) - measured power, W (0x2101 sub 3, TPDO1)"
+    labels: [ "sensor" ]
+    protocols:
+      backend: { mode: "physical" }
+      transport: { type: "canopen", bus: "can0", nodeId: "10", heartbeatTimeoutMs: "3000", index: "0x2101", subindex: "3", dataType: "uint16", scale: "0.01", pdo: "1", pdoOffset: "4" }
+
+  - name: "aquarium-light-co-main-3-target"
+    profileName: "NexusEdge-LightPowerTarget"
+    description: "Main channel 3 (Cold white) - target power, W (0x2100 sub 4)"
+    labels: [ "actuator" ]
+    protocols:
+      backend: { mode: "physical" }
+      transport: { type: "canopen", bus: "can0", nodeId: "10", heartbeatTimeoutMs: "3000", index: "0x2100", subindex: "4", dataType: "real32" }
+
+  - name: "aquarium-light-co-main-3-actual"
+    profileName: "NexusEdge-LightPowerActual"
+    description: "Main channel 3 (Cold white) - measured power, W (0x2101 sub 4, TPDO1)"
+    labels: [ "sensor" ]
+    protocols:
+      backend: { mode: "physical" }
+      transport: { type: "canopen", bus: "can0", nodeId: "10", heartbeatTimeoutMs: "3000", index: "0x2101", subindex: "4", dataType: "uint16", scale: "0.01", pdo: "1", pdoOffset: "6" }
+
+  - name: "aquarium-light-co-main-4-target"
+    profileName: "NexusEdge-LightPowerTarget"
+    description: "Main channel 4 (Red) - target power, W (0x2100 sub 5)"
+    labels: [ "actuator" ]
+    protocols:
+      backend: { mode: "physical" }
+      transport: { type: "canopen", bus: "can0", nodeId: "10", heartbeatTimeoutMs: "3000", index: "0x2100", subindex: "5", dataType: "real32" }
+
+  - name: "aquarium-light-co-main-4-actual"
+    profileName: "NexusEdge-LightPowerActual"
+    description: "Main channel 4 (Red) - measured power, W (0x2101 sub 5, TPDO2)"
+    labels: [ "sensor" ]
+    protocols:
+      backend: { mode: "physical" }
+      transport: { type: "canopen", bus: "can0", nodeId: "10", heartbeatTimeoutMs: "3000", index: "0x2101", subindex: "5", dataType: "uint16", scale: "0.01", pdo: "2", pdoOffset: "0" }
+
+  - name: "aquarium-light-co-main-5-target"
+    profileName: "NexusEdge-LightPowerTarget"
+    description: "Main channel 5 (Green) - target power, W (0x2100 sub 6)"
+    labels: [ "actuator" ]
+    protocols:
+      backend: { mode: "physical" }
+      transport: { type: "canopen", bus: "can0", nodeId: "10", heartbeatTimeoutMs: "3000", index: "0x2100", subindex: "6", dataType: "real32" }
+
+  - name: "aquarium-light-co-main-5-actual"
+    profileName: "NexusEdge-LightPowerActual"
+    description: "Main channel 5 (Green) - measured power, W (0x2101 sub 6, TPDO2)"
+    labels: [ "sensor" ]
+    protocols:
+      backend: { mode: "physical" }
+      transport: { type: "canopen", bus: "can0", nodeId: "10", heartbeatTimeoutMs: "3000", index: "0x2101", subindex: "6", dataType: "uint16", scale: "0.01", pdo: "2", pdoOffset: "2" }
+
+  - name: "aquarium-light-co-main-6-target"
+    profileName: "NexusEdge-LightPowerTarget"
+    description: "Main channel 6 (Blue) - target power, W (0x2100 sub 7)"
+    labels: [ "actuator" ]
+    protocols:
+      backend: { mode: "physical" }
+      transport: { type: "canopen", bus: "can0", nodeId: "10", heartbeatTimeoutMs: "3000", index: "0x2100", subindex: "7", dataType: "real32" }
+
+  - name: "aquarium-light-co-main-6-actual"
+    profileName: "NexusEdge-LightPowerActual"
+    description: "Main channel 6 (Blue) - measured power, W (0x2101 sub 7, TPDO2)"
+    labels: [ "sensor" ]
+    protocols:
+      backend: { mode: "physical" }
+      transport: { type: "canopen", bus: "can0", nodeId: "10", heartbeatTimeoutMs: "3000", index: "0x2101", subindex: "7", dataType: "uint16", scale: "0.01", pdo: "2", pdoOffset: "4" }
+
+  - name: "aquarium-light-co-main-7-target"
+    profileName: "NexusEdge-LightPowerTarget"
+    description: "Main channel 7 (Reserve) - target power, W (0x2100 sub 8)"
+    labels: [ "actuator" ]
+    protocols:
+      backend: { mode: "physical" }
+      transport: { type: "canopen", bus: "can0", nodeId: "10", heartbeatTimeoutMs: "3000", index: "0x2100", subindex: "8", dataType: "real32" }
+
+  - name: "aquarium-light-co-main-7-actual"
+    profileName: "NexusEdge-LightPowerActual"
+    description: "Main channel 7 (Reserve) - measured power, W (0x2101 sub 8, TPDO2)"
+    labels: [ "sensor" ]
+    protocols:
+      backend: { mode: "physical" }
+      transport: { type: "canopen", bus: "can0", nodeId: "10", heartbeatTimeoutMs: "3000", index: "0x2101", subindex: "8", dataType: "uint16", scale: "0.01", pdo: "2", pdoOffset: "6" }
+
+  - name: "aquarium-light-co-external-0"
+    profileName: "NexusEdge-LightDimmer"
+    description: "External channel 0 (Red) - PWM level, 0-100% (0x2104 sub 1)"
+    labels: [ "actuator" ]
+    protocols:
+      backend: { mode: "physical" }
+      transport: { type: "canopen", bus: "can0", nodeId: "10", heartbeatTimeoutMs: "3000", index: "0x2104", subindex: "1", dataType: "real32" }
+
+  - name: "aquarium-light-co-external-1"
+    profileName: "NexusEdge-LightDimmer"
+    description: "External channel 1 (Green) - PWM level, 0-100% (0x2104 sub 2)"
+    labels: [ "actuator" ]
+    protocols:
+      backend: { mode: "physical" }
+      transport: { type: "canopen", bus: "can0", nodeId: "10", heartbeatTimeoutMs: "3000", index: "0x2104", subindex: "2", dataType: "real32" }
+
+  - name: "aquarium-light-co-external-2"
+    profileName: "NexusEdge-LightDimmer"
+    description: "External channel 2 (Blue) - PWM level, 0-100% (0x2104 sub 3)"
+    labels: [ "actuator" ]
+    protocols:
+      backend: { mode: "physical" }
+      transport: { type: "canopen", bus: "can0", nodeId: "10", heartbeatTimeoutMs: "3000", index: "0x2104", subindex: "3", dataType: "real32" }
+
+  - name: "aquarium-light-co-external-3"
+    profileName: "NexusEdge-LightDimmer"
+    description: "External channel 3 (Spare) - PWM level, 0-100% (0x2104 sub 4)"
+    labels: [ "actuator" ]
+    protocols:
+      backend: { mode: "physical" }
+      transport: { type: "canopen", bus: "can0", nodeId: "10", heartbeatTimeoutMs: "3000", index: "0x2104", subindex: "4", dataType: "real32" }
+
+  - name: "aquarium-light-co-main-0-state"
+    profileName: "NexusEdge-LightChannelStatus"
+    description: "Main channel 0 (Plant 1) - state (0x2102 sub 1, TPDO3)"
+    labels: [ "sensor" ]
+    protocols:
+      backend: { mode: "physical" }
+      transport: { type: "canopen", bus: "can0", nodeId: "10", heartbeatTimeoutMs: "3000", index: "0x2102", subindex: "1", dataType: "uint8", pdo: "3", pdoOffset: "0" }
+
+  - name: "aquarium-light-co-main-0-current"
+    profileName: "NexusEdge-LightChannelStatus"
+    description: "Main channel 0 (Plant 1) - string current, mA (0x2103 sub 1)"
+    labels: [ "sensor" ]
+    protocols:
+      backend: { mode: "physical" }
+      transport: { type: "canopen", bus: "can0", nodeId: "10", heartbeatTimeoutMs: "3000", index: "0x2103", subindex: "1", dataType: "uint16" }
+
+  - name: "aquarium-light-co-main-1-state"
+    profileName: "NexusEdge-LightChannelStatus"
+    description: "Main channel 1 (Plant 2) - state (0x2102 sub 2, TPDO3)"
+    labels: [ "sensor" ]
+    protocols:
+      backend: { mode: "physical" }
+      transport: { type: "canopen", bus: "can0", nodeId: "10", heartbeatTimeoutMs: "3000", index: "0x2102", subindex: "2", dataType: "uint8", pdo: "3", pdoOffset: "1" }
+
+  - name: "aquarium-light-co-main-1-current"
+    profileName: "NexusEdge-LightChannelStatus"
+    description: "Main channel 1 (Plant 2) - string current, mA (0x2103 sub 2)"
+    labels: [ "sensor" ]
+    protocols:
+      backend: { mode: "physical" }
+      transport: { type: "canopen", bus: "can0", nodeId: "10", heartbeatTimeoutMs: "3000", index: "0x2103", subindex: "2", dataType: "uint16" }
+
+  - name: "aquarium-light-co-main-2-state"
+    profileName: "NexusEdge-LightChannelStatus"
+    description: "Main channel 2 (Warm white) - state (0x2102 sub 3, TPDO3)"
+    labels: [ "sensor" ]
+    protocols:
+      backend: { mode: "physical" }
+      transport: { type: "canopen", bus: "can0", nodeId: "10", heartbeatTimeoutMs: "3000", index: "0x2102", subindex: "3", dataType: "uint8", pdo: "3", pdoOffset: "2" }
+
+  - name: "aquarium-light-co-main-2-current"
+    profileName: "NexusEdge-LightChannelStatus"
+    description: "Main channel 2 (Warm white) - string current, mA (0x2103 sub 3)"
+    labels: [ "sensor" ]
+    protocols:
+      backend: { mode: "physical" }
+      transport: { type: "canopen", bus: "can0", nodeId: "10", heartbeatTimeoutMs: "3000", index: "0x2103", subindex: "3", dataType: "uint16" }
+
+  - name: "aquarium-light-co-main-3-state"
+    profileName: "NexusEdge-LightChannelStatus"
+    description: "Main channel 3 (Cold white) - state (0x2102 sub 4, TPDO3)"
+    labels: [ "sensor" ]
+    protocols:
+      backend: { mode: "physical" }
+      transport: { type: "canopen", bus: "can0", nodeId: "10", heartbeatTimeoutMs: "3000", index: "0x2102", subindex: "4", dataType: "uint8", pdo: "3", pdoOffset: "3" }
+
+  - name: "aquarium-light-co-main-3-current"
+    profileName: "NexusEdge-LightChannelStatus"
+    description: "Main channel 3 (Cold white) - string current, mA (0x2103 sub 4)"
+    labels: [ "sensor" ]
+    protocols:
+      backend: { mode: "physical" }
+      transport: { type: "canopen", bus: "can0", nodeId: "10", heartbeatTimeoutMs: "3000", index: "0x2103", subindex: "4", dataType: "uint16" }
+
+  - name: "aquarium-light-co-main-4-state"
+    profileName: "NexusEdge-LightChannelStatus"
+    description: "Main channel 4 (Red) - state (0x2102 sub 5, TPDO3)"
+    labels: [ "sensor" ]
+    protocols:
+      backend: { mode: "physical" }
+      transport: { type: "canopen", bus: "can0", nodeId: "10", heartbeatTimeoutMs: "3000", index: "0x2102", subindex: "5", dataType: "uint8", pdo: "3", pdoOffset: "4" }
+
+  - name: "aquarium-light-co-main-4-current"
+    profileName: "NexusEdge-LightChannelStatus"
+    description: "Main channel 4 (Red) - string current, mA (0x2103 sub 5)"
+    labels: [ "sensor" ]
+    protocols:
+      backend: { mode: "physical" }
+      transport: { type: "canopen", bus: "can0", nodeId: "10", heartbeatTimeoutMs: "3000", index: "0x2103", subindex: "5", dataType: "uint16" }
+
+  - name: "aquarium-light-co-main-5-state"
+    profileName: "NexusEdge-LightChannelStatus"
+    description: "Main channel 5 (Green) - state (0x2102 sub 6, TPDO3)"
+    labels: [ "sensor" ]
+    protocols:
+      backend: { mode: "physical" }
+      transport: { type: "canopen", bus: "can0", nodeId: "10", heartbeatTimeoutMs: "3000", index: "0x2102", subindex: "6", dataType: "uint8", pdo: "3", pdoOffset: "5" }
+
+  - name: "aquarium-light-co-main-5-current"
+    profileName: "NexusEdge-LightChannelStatus"
+    description: "Main channel 5 (Green) - string current, mA (0x2103 sub 6)"
+    labels: [ "sensor" ]
+    protocols:
+      backend: { mode: "physical" }
+      transport: { type: "canopen", bus: "can0", nodeId: "10", heartbeatTimeoutMs: "3000", index: "0x2103", subindex: "6", dataType: "uint16" }
+
+  - name: "aquarium-light-co-main-6-state"
+    profileName: "NexusEdge-LightChannelStatus"
+    description: "Main channel 6 (Blue) - state (0x2102 sub 7, TPDO3)"
+    labels: [ "sensor" ]
+    protocols:
+      backend: { mode: "physical" }
+      transport: { type: "canopen", bus: "can0", nodeId: "10", heartbeatTimeoutMs: "3000", index: "0x2102", subindex: "7", dataType: "uint8", pdo: "3", pdoOffset: "6" }
+
+  - name: "aquarium-light-co-main-6-current"
+    profileName: "NexusEdge-LightChannelStatus"
+    description: "Main channel 6 (Blue) - string current, mA (0x2103 sub 7)"
+    labels: [ "sensor" ]
+    protocols:
+      backend: { mode: "physical" }
+      transport: { type: "canopen", bus: "can0", nodeId: "10", heartbeatTimeoutMs: "3000", index: "0x2103", subindex: "7", dataType: "uint16" }
+
+  - name: "aquarium-light-co-main-7-state"
+    profileName: "NexusEdge-LightChannelStatus"
+    description: "Main channel 7 (Reserve) - state (0x2102 sub 8, TPDO3)"
+    labels: [ "sensor" ]
+    protocols:
+      backend: { mode: "physical" }
+      transport: { type: "canopen", bus: "can0", nodeId: "10", heartbeatTimeoutMs: "3000", index: "0x2102", subindex: "8", dataType: "uint8", pdo: "3", pdoOffset: "7" }
+
+  - name: "aquarium-light-co-main-7-current"
+    profileName: "NexusEdge-LightChannelStatus"
+    description: "Main channel 7 (Reserve) - string current, mA (0x2103 sub 8)"
+    labels: [ "sensor" ]
+    protocols:
+      backend: { mode: "physical" }
+      transport: { type: "canopen", bus: "can0", nodeId: "10", heartbeatTimeoutMs: "3000", index: "0x2103", subindex: "8", dataType: "uint16" }
+
+  - name: "aquarium-light-co-supply-voltage"
+    profileName: "NexusEdge-LightNodeStatus"
+    description: "The light node - the drivers' supply voltage (0x2107, TPDO4)"
+    labels: [ "sensor" ]
+    protocols:
+      backend: { mode: "physical" }
+      transport: { type: "canopen", bus: "can0", nodeId: "10", heartbeatTimeoutMs: "3000", index: "0x2107", dataType: "uint16", scale: "0.01", pdo: "4", pdoOffset: "0" }
+
+  - name: "aquarium-light-co-faults"
+    profileName: "NexusEdge-LightNodeStatus"
+    description: "The light node - channels with a latched fault (bit mask) (0x2108, TPDO4)"
+    labels: [ "sensor" ]
+    protocols:
+      backend: { mode: "physical" }
+      transport: { type: "canopen", bus: "can0", nodeId: "10", heartbeatTimeoutMs: "3000", index: "0x2108", dataType: "uint8", pdo: "4", pdoOffset: "2" }
+
+  - name: "aquarium-light-co-main-0-max"
+    profileName: "NexusEdge-LightChannelMax"
+    description: "Main channel 0 (Plant 1) - power limit to set, W (0x2105 sub 1)"
+    labels: [ "actuator" ]
+    protocols:
+      backend: { mode: "physical" }
+      transport: { type: "canopen", bus: "can0", nodeId: "10", heartbeatTimeoutMs: "3000", index: "0x2105", subindex: "1", dataType: "real32" }
+
+  - name: "aquarium-light-co-main-0-max-stored"
+    profileName: "NexusEdge-LightChannelMax"
+    description: "Main channel 0 (Plant 1) - power limit stored, W (0x2106 sub 1)"
+    labels: [ "sensor" ]
+    protocols:
+      backend: { mode: "physical" }
+      transport: { type: "canopen", bus: "can0", nodeId: "10", heartbeatTimeoutMs: "3000", index: "0x2106", subindex: "1", dataType: "real32" }
+
+  - name: "aquarium-light-co-main-1-max"
+    profileName: "NexusEdge-LightChannelMax"
+    description: "Main channel 1 (Plant 2) - power limit to set, W (0x2105 sub 2)"
+    labels: [ "actuator" ]
+    protocols:
+      backend: { mode: "physical" }
+      transport: { type: "canopen", bus: "can0", nodeId: "10", heartbeatTimeoutMs: "3000", index: "0x2105", subindex: "2", dataType: "real32" }
+
+  - name: "aquarium-light-co-main-1-max-stored"
+    profileName: "NexusEdge-LightChannelMax"
+    description: "Main channel 1 (Plant 2) - power limit stored, W (0x2106 sub 2)"
+    labels: [ "sensor" ]
+    protocols:
+      backend: { mode: "physical" }
+      transport: { type: "canopen", bus: "can0", nodeId: "10", heartbeatTimeoutMs: "3000", index: "0x2106", subindex: "2", dataType: "real32" }
+
+  - name: "aquarium-light-co-main-2-max"
+    profileName: "NexusEdge-LightChannelMax"
+    description: "Main channel 2 (Warm white) - power limit to set, W (0x2105 sub 3)"
+    labels: [ "actuator" ]
+    protocols:
+      backend: { mode: "physical" }
+      transport: { type: "canopen", bus: "can0", nodeId: "10", heartbeatTimeoutMs: "3000", index: "0x2105", subindex: "3", dataType: "real32" }
+
+  - name: "aquarium-light-co-main-2-max-stored"
+    profileName: "NexusEdge-LightChannelMax"
+    description: "Main channel 2 (Warm white) - power limit stored, W (0x2106 sub 3)"
+    labels: [ "sensor" ]
+    protocols:
+      backend: { mode: "physical" }
+      transport: { type: "canopen", bus: "can0", nodeId: "10", heartbeatTimeoutMs: "3000", index: "0x2106", subindex: "3", dataType: "real32" }
+
+  - name: "aquarium-light-co-main-3-max"
+    profileName: "NexusEdge-LightChannelMax"
+    description: "Main channel 3 (Cold white) - power limit to set, W (0x2105 sub 4)"
+    labels: [ "actuator" ]
+    protocols:
+      backend: { mode: "physical" }
+      transport: { type: "canopen", bus: "can0", nodeId: "10", heartbeatTimeoutMs: "3000", index: "0x2105", subindex: "4", dataType: "real32" }
+
+  - name: "aquarium-light-co-main-3-max-stored"
+    profileName: "NexusEdge-LightChannelMax"
+    description: "Main channel 3 (Cold white) - power limit stored, W (0x2106 sub 4)"
+    labels: [ "sensor" ]
+    protocols:
+      backend: { mode: "physical" }
+      transport: { type: "canopen", bus: "can0", nodeId: "10", heartbeatTimeoutMs: "3000", index: "0x2106", subindex: "4", dataType: "real32" }
+
+  - name: "aquarium-light-co-main-4-max"
+    profileName: "NexusEdge-LightChannelMax"
+    description: "Main channel 4 (Red) - power limit to set, W (0x2105 sub 5)"
+    labels: [ "actuator" ]
+    protocols:
+      backend: { mode: "physical" }
+      transport: { type: "canopen", bus: "can0", nodeId: "10", heartbeatTimeoutMs: "3000", index: "0x2105", subindex: "5", dataType: "real32" }
+
+  - name: "aquarium-light-co-main-4-max-stored"
+    profileName: "NexusEdge-LightChannelMax"
+    description: "Main channel 4 (Red) - power limit stored, W (0x2106 sub 5)"
+    labels: [ "sensor" ]
+    protocols:
+      backend: { mode: "physical" }
+      transport: { type: "canopen", bus: "can0", nodeId: "10", heartbeatTimeoutMs: "3000", index: "0x2106", subindex: "5", dataType: "real32" }
+
+  - name: "aquarium-light-co-main-5-max"
+    profileName: "NexusEdge-LightChannelMax"
+    description: "Main channel 5 (Green) - power limit to set, W (0x2105 sub 6)"
+    labels: [ "actuator" ]
+    protocols:
+      backend: { mode: "physical" }
+      transport: { type: "canopen", bus: "can0", nodeId: "10", heartbeatTimeoutMs: "3000", index: "0x2105", subindex: "6", dataType: "real32" }
+
+  - name: "aquarium-light-co-main-5-max-stored"
+    profileName: "NexusEdge-LightChannelMax"
+    description: "Main channel 5 (Green) - power limit stored, W (0x2106 sub 6)"
+    labels: [ "sensor" ]
+    protocols:
+      backend: { mode: "physical" }
+      transport: { type: "canopen", bus: "can0", nodeId: "10", heartbeatTimeoutMs: "3000", index: "0x2106", subindex: "6", dataType: "real32" }
+
+  - name: "aquarium-light-co-main-6-max"
+    profileName: "NexusEdge-LightChannelMax"
+    description: "Main channel 6 (Blue) - power limit to set, W (0x2105 sub 7)"
+    labels: [ "actuator" ]
+    protocols:
+      backend: { mode: "physical" }
+      transport: { type: "canopen", bus: "can0", nodeId: "10", heartbeatTimeoutMs: "3000", index: "0x2105", subindex: "7", dataType: "real32" }
+
+  - name: "aquarium-light-co-main-6-max-stored"
+    profileName: "NexusEdge-LightChannelMax"
+    description: "Main channel 6 (Blue) - power limit stored, W (0x2106 sub 7)"
+    labels: [ "sensor" ]
+    protocols:
+      backend: { mode: "physical" }
+      transport: { type: "canopen", bus: "can0", nodeId: "10", heartbeatTimeoutMs: "3000", index: "0x2106", subindex: "7", dataType: "real32" }
+
+  - name: "aquarium-light-co-main-7-max"
+    profileName: "NexusEdge-LightChannelMax"
+    description: "Main channel 7 (Reserve) - power limit to set, W (0x2105 sub 8)"
+    labels: [ "actuator" ]
+    protocols:
+      backend: { mode: "physical" }
+      transport: { type: "canopen", bus: "can0", nodeId: "10", heartbeatTimeoutMs: "3000", index: "0x2105", subindex: "8", dataType: "real32" }
+
+  - name: "aquarium-light-co-main-7-max-stored"
+    profileName: "NexusEdge-LightChannelMax"
+    description: "Main channel 7 (Reserve) - power limit stored, W (0x2106 sub 8)"
+    labels: [ "sensor" ]
+    protocols:
+      backend: { mode: "physical" }
+      transport: { type: "canopen", bus: "can0", nodeId: "10", heartbeatTimeoutMs: "3000", index: "0x2106", subindex: "8", dataType: "real32" }
+
+  - name: "aquarium-light-co-clear-faults"
+    profileName: "NexusEdge-LightNodeCommand"
+    description: "The light node - clear every channel's latched fault (0x210A)"
+    labels: [ "actuator" ]
+    protocols:
+      backend: { mode: "physical" }
+      transport: { type: "canopen", bus: "can0", nodeId: "10", heartbeatTimeoutMs: "3000", index: "0x210A", dataType: "bool" }

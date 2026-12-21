@@ -8092,3 +8092,56 @@ network namespace). Hardware, pins, frames and measurements -
   flicker; the DC channel's floor is 16 % of the driver's current. The
   next board: a synchronous buck per channel as a current source (analog
   loop, PWM-filtered set point, EN as the dark state).
+
+## The light node on CANopen - firmware 2.0 (2026-12-21, iot PLAN_SIMULATION.md stage 6)
+
+The platform's own nodes move to CANopen (CiA 301) - the light first; the
+board's 1.x frames above are gone with firmware 2.0. Not flashed yet: the
+first flash and the bus check are the user's session (the Pi's stack moves
+with it - migration 051).
+
+- **The dictionary** - `plugins/nodes/aquarium-light-control/node.yaml`
+  `canopen` (the one source: the board's `firmware/src/od.cpp`, the device
+  emulator's node, the devices' registrations): 0x2000 seconds since the
+  start, 0x2100 the targets (REAL32 W), 0x2101 the measured powers
+  (UNSIGNED16 0.01 W), 0x2102 the states, 0x2103 the currents (mA), 0x2104
+  the external levels, 0x2105 / 0x2106 the max powers to set / stored,
+  0x2107 - 0x2109 the supply (0.01 V) and the fault / warning masks, 0x210A
+  clear the faults, 0x210B the node's flags, 0x210C the supply current;
+  TPDO1 / 2 the measured powers (500 ms), TPDO3 the states, TPDO4 the supply
+  and the masks (1 s). node.yaml's bus - canopen, heartbeat 3 s (CiA 301's,
+  0x700 + node-ID).
+- **The firmware 2.0** (`firmware/src/canopen.{h,cpp}`, `od.{h,cpp}`): a
+  compact CANopen node of its own - the C port of the device emulator's Go
+  node (nexus-edge `internal/transport/canopen/server.go`, `pdo.go`; the
+  CANopenNode stack doesn't fit the F103's 64 KB beside the firmware and its
+  settings page): NMT with the boot-up, the heartbeat (0x1017), an expedited
+  SDO server with CiA 301's aborts, the TPDOs in Operational. The node-ID -
+  `CANOPEN_NODE_ID` (config.h, 10; `-D` per board). Flash 64 %, RAM 24 %.
+  Host checks `firmware/test/host/run.sh`: the CANopen layer's behaviour,
+  the dictionary against node.yaml.
+- **The devices** - `extra-res/devices/aquarium-light-control-canopen-devices.yaml`
+  (`aquarium-light-co-*`, can0, node-ID 10): the measured powers, the states,
+  the supply and the fault mask from the TPDOs (`pdo`, `pdoOffset`), the rest
+  over SDO. **Migration 051** moves the rows there and makes the node canopen
+  - apply it TOGETHER with the flash: a 1.x board answers none of it.
+- **The demo** runs the light as node 10 of the device emulator on can-hub
+  (nexus-edge-tech migration 102), built from the same node.yaml.
+- The simulated twins are not read any more (nexus-edge, 2026-12-21): the
+  Pi's control node and camera twins are ignored; a node is simulated
+  through emulated lines (nexus-edge AGENTS.md "Device emulator").
+- **The control node** (2.0 - nexus-edge's firmware; its dictionary in the
+  core's node.yaml): `extra-res/devices/control-node-canopen-devices.yaml`
+  (`control-node-co-*`, node-ID 1) - the mirrors, the air and the Pi's rail
+  from the TPDOs; the pulse device an SDO write of 0x2010 (the control-node
+  process unchanged), the fan 0x2011. **Migration 052** - with the flash.
+- The weather node's firmware 2.0 is a CANopen node too (node-ID 20; its
+  devices here stay virtual - no board yet).
+- The compact node itself - the core's firmware library
+  (nexus-edge `devices/firmware-lib/canopen-node`, `lib_extra_dirs` from the
+  sibling checkout).
+- **The light panel** (2.0): node.yaml `canopen` - 0x2001 - 0x2003 the
+  button counters (TPDO1 / TPDO2, 200 ms), 0x2010 the buzzer, 0x2011 the
+  display's text - a 32-byte VISIBLE_STRING over segmented SDO (the 1.x gap
+  "no CAN scheme for a string" closed); node-ID 11. Builds (flash 57 %),
+  the host check passes; its devices stay virtual on the Pi (no board yet).

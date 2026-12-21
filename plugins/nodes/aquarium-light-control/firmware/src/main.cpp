@@ -1,6 +1,12 @@
 // The aquarium-light-control node: 8 main channels (PT4115 drivers, each
 // measured by an INA219 in its LED- wire) and 4 external ones (plain PWM).
 //
+// A CANopen node (CiA 301 - canopen.h, its objects od.h; firmware 2.0, iot
+// PLAN_SIMULATION.md): Nexus Edge sets the targets, the external levels and
+// the max powers over SDO, reads the rest over SDO and the measured powers,
+// the channels' states and the supply from the node's TPDOs; the node's
+// heartbeat (0x700 + node-ID) is its liveness.
+//
 // The node itself holds each main channel's max power (flash; NexusEdge
 // reads and writes it over CAN) and enforces it, whatever is commanded:
 // the duty is steered by the measured power, held under the max, and a
@@ -12,9 +18,11 @@
 #include <math.h>
 
 #include "can_bus.h"
+#include "canopen.h"
 #include "channels.h"
 #include "config.h"
 #include "leds.h"
+#include "od.h"
 #include "pwm_out.h"
 #include "sensors.h"
 #include "settings.h"
@@ -24,37 +32,12 @@ static bool settingsFromFlash = false;
 static bool startedByWatchdog = false;
 static float vin = NAN, supplyA = NAN;
 
-static uint32_t heartbeatCounter = 0;
-static unsigned long lastHeartbeatAt = 0, lastRampAt = 0, lastSensorAt = 0, lastVinAt = 0, lastSampleAt = 0,
-                     lastStatusAt = 0, lastActualAt = 0;
+static unsigned long lastRampAt = 0, lastSensorAt = 0, lastVinAt = 0, lastSampleAt = 0;
+// a CANopen frame for this node arrived this loop - Nexus Edge talks to it (the green LED blinks)
+static bool neFrame = false;
 
-static void reportConfig(uint8_t channel) {
-  canSendConfigReport(channel, CONFIG_FIELD_MAX_W, channelsMax(channel), settingsFromFlash);
-}
-
-static void reportAllConfig() {
-  for (uint8_t i = 0; i < MAIN_CHANNEL_COUNT; i++) reportConfig(i);
-}
-
-static void applyConfig(uint8_t channel, uint8_t field, float value) {
-  bool all = channel == CONFIG_ALL_CHANNELS;
-  if (!all && channel >= MAIN_CHANNEL_COUNT) return;
-  uint8_t from = all ? 0 : channel, to = all ? MAIN_CHANNEL_COUNT : channel + 1;
-
-  if (field == CONFIG_FIELD_CLEAR_FAULT) {
-    for (uint8_t i = from; i < to; i++) channelsClearFault(i);
-    return;
-  }
-  if (field != CONFIG_FIELD_MAX_W) return;
-  bool changed = false;
-  for (uint8_t i = from; i < to; i++) {
-    if (channelsSetMax(i, value)) {
-      changed |= settings.maxW[i] != value;
-      settings.maxW[i] = value;
-    }
-  }
-  if (changed) settingsFromFlash = settingsSave(settings);
-  for (uint8_t i = from; i < to; i++) reportConfig(i);  // a refused value comes back as the stored one
+static void onFrame(uint32_t id, const uint8_t *data, uint8_t len) {
+  if (coReceive(id, data, len)) neFrame = true;
 }
 
 void setup() {
@@ -67,27 +50,14 @@ void setup() {
   sensorsInit();
   canBusInit();
   IWatchdog.begin(WATCHDOG_TIMEOUT_US);
-  reportAllConfig();
+  odInit(CANOPEN_NODE_ID, &settings, &settingsFromFlash);  // the boot-up message
 }
 
 void loop() {
   IWatchdog.reload();
   unsigned long now = millis();
 
-  CanInbox in;
-  canBusPoll(&in);
-  for (uint8_t i = 0; i < MAIN_CHANNEL_COUNT; i++)
-    if (in.targetUpdated[i]) channelsSetTarget(i, in.targetW[i], in.targetTier[i]);
-  for (uint8_t i = 0; i < EXTERNAL_CHANNEL_COUNT; i++)
-    if (in.externalUpdated[i]) channelsSetExternal(i, in.externalPercent[i]);
-  for (uint8_t k = 0; k < in.configCount; k++) applyConfig(in.config[k].channel, in.config[k].field, in.config[k].value);
-  if (in.configGet == CONFIG_ALL_CHANNELS) reportAllConfig();
-  else if (in.configGet < MAIN_CHANNEL_COUNT) reportConfig(in.configGet);
-
-  if (now - lastHeartbeatAt >= HEARTBEAT_TX_INTERVAL_MS) {
-    lastHeartbeatAt = now;
-    canSendUint32(CAN_ID_HEARTBEAT, ++heartbeatCounter);
-  }
+  canBusPoll(onFrame);
 
   if (now - lastVinAt >= VIN_READ_INTERVAL_MS) {
     lastVinAt = now;
@@ -112,19 +82,11 @@ void loop() {
     channelsSampleString(vin);
   }
 
-  if (now - lastActualAt >= ACTUAL_TX_INTERVAL_MS) {
-    lastActualAt = now;
-    for (uint8_t i = 0; i < MAIN_CHANNEL_COUNT; i++) canSendFloat(CAN_ID_MAIN_ACTUAL_BASE + i, channelsPowerW(i));
-  }
+  // the objects' live values, then the heartbeat and the TPDOs due
+  uint8_t flags = (sensorsVinFitted() ? 1 : 0) | (settingsFromFlash ? 2 : 0) | (startedByWatchdog ? 4 : 0);
+  odRefresh(vin, supplyA, flags, now);
+  coProcess(now);
 
-  if (now - lastStatusAt >= STATUS_INTERVAL_MS) {
-    lastStatusAt = now;
-    for (uint8_t i = 0; i < MAIN_CHANNEL_COUNT; i++)
-      canSendChannelStatus(i, channelsState(i), channelsDuty(i), channelsCurrentA(i), channelsStringV(i));
-    uint8_t flags = (sensorsVinFitted() ? 1 : 0) | (settingsFromFlash ? 2 : 0) | (startedByWatchdog ? 4 : 0);
-    canSendNodeStatus(vin, channelsFaultMask(), channelsWarningMask(), flags);
-    canSendSupply(supplyA, vin * supplyA);
-  }
-
-  ledsUpdate(now, in.pulse, channelsFaultMask() != 0, channelsWarningMask() != 0);
+  ledsUpdate(now, neFrame, channelsFaultMask() != 0, channelsWarningMask() != 0);
+  neFrame = false;
 }
