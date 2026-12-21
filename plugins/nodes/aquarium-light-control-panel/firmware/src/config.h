@@ -31,20 +31,28 @@
 // for the "own segment vs. shared bus" note.
 #define CAN_BITRATE 500000
 
-// 0x340-0x34F reserved for this node type (../../docs/wiring.md).
-#define CAN_ID_HEARTBEAT 0x340           // node -> Raspberry (TX). Uint32.
-#define CAN_ID_BUTTON1_PRESSES 0x341     // node -> Raspberry (TX). Uint32.
-#define CAN_ID_BUTTON2_SHORT_PRESSES 0x342  // node -> Raspberry (TX). Uint32.
-#define CAN_ID_BUTTON2_LONG_PRESSES 0x343   // node -> Raspberry (TX). Uint32.
-#define CAN_ID_BUZZER 0x344               // Raspberry -> node (RX). Bool.
-// Display text (String) has no CAN ID assigned yet - see
-// ../../docs/wiring.md's own "NOT YET DESIGNED" note. 0x345 reserved.
+// CANopen (CiA 301; iot PLAN_SIMULATION.md stage 6) - the node's objects and
+// TPDOs: od.cpp, as node.yaml `canopen` names them. The node-ID (1..127) - one
+// per node on the bus, the installation's (-D CANOPEN_NODE_ID=.. per board).
+#ifndef CANOPEN_NODE_ID
+#define CANOPEN_NODE_ID 11
+#endif
+// The heartbeat producer time (0x1017), ms - Nexus Edge's consumer time is 3x it.
+#define CANOPEN_HEARTBEAT_MS 1000
+// The identity (0x1018): no CiA vendor-ID assigned; the product code - the node
+// type's ("LCP1"); the revision - the firmware's.
+#define CANOPEN_VENDOR_ID 0x00000000UL
+#define CANOPEN_PRODUCT_CODE 0x4C435031UL
+#define FIRMWARE_REVISION 0x00020000UL  // 2.0 - CANopen (1.x - the node's own frames 0x340 - 0x344)
+// The display's text object (0x2011): two lines of 16 characters with a '\n' between - 32 bytes.
+#define DISPLAY_TEXT_BYTES 32
+// How often the button counters go out (TPDO1 / TPDO2), ms.
+#define BUTTON_TPDO_MS 200
 
 // ---------------------------------------------------------------------
 // Timing.
 // ---------------------------------------------------------------------
 
-#define HEARTBEAT_TX_INTERVAL_MS 1000
 
 // Button debounce - short, same reasoning as control-node's own Mute
 // Beeper button (simple momentary switch, not a noisy sensor).

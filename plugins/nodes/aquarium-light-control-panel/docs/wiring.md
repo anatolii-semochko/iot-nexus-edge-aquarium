@@ -35,18 +35,22 @@ Wiring to the transceiver module is identical to every other node's own
 segment vs. shared bus is a per-installation decision, same open
 question `weather-node`/`aquarium-light-control` already flag.
 
-CAN bit rate and arbitration IDs: see `../firmware/src/config.h`'s own
-`CAN_BITRATE`/`CAN_ID_*` block - reproduced here for reference. Uses
-the `0x340`-`0x34F` block:
+CANopen (CiA 301) since firmware 2.0 (2026-12-21, iot PLAN_SIMULATION.md) -
+the node-ID `CANOPEN_NODE_ID` (`../firmware/src/config.h`, 11 by default);
+its object dictionary - `../node.yaml` `canopen` (the firmware's
+`src/od.cpp`, checked against it by `firmware/test/host/run.sh`):
 
-| CAN ID | Direction              | Payload |
-|--------|--------------------------|---------|
-| 0x340  | node -> Raspberry (TX)  | Uint32, 4 bytes - free-running heartbeat counter |
-| 0x341  | node -> Raspberry (TX)  | Uint32, 4 bytes - Button 1 press counter (increments once per classified press) |
-| 0x342  | node -> Raspberry (TX)  | Uint32, 4 bytes - Button 2 SHORT-press counter |
-| 0x343  | node -> Raspberry (TX)  | Uint32, 4 bytes - Button 2 LONG-press counter |
-| 0x344  | Raspberry -> node (RX)  | Bool, 1 byte - buzzer on/off, process-driven |
-| 0x345+ | Raspberry -> node (RX)  | String, display text - **NOT YET DESIGNED**, see `aquarium-light-control`'s own wiring doc note. Reserved but unused until a multi-frame CAN scheme exists. |
+| COB-ID | Direction | What |
+|---|---|---|
+| 0x000 | Raspberry -> node | NMT: start, stop, pre-operational, reset (the boot-up again) |
+| 0x700 + node-ID | node -> Raspberry | the boot-up at start, then the heartbeat (the NMT state) every 0x1017 ms (1000) |
+| 0x600 / 0x580 + node-ID | Raspberry <-> node | SDO: 0x2010 the buzzer on / off; **0x2011 the display's text** - a 32-byte VISIBLE_STRING (two lines of 16, a "\n" between) over segmented SDO, a shorter text padded with zeros; every object read |
+| 0x180 + node-ID | node -> Raspberry | TPDO1: button 1 presses, button 2 short presses (UNSIGNED32 counters), every 200 ms |
+| 0x280 + node-ID | node -> Raspberry | TPDO2: button 2 long presses, every 200 ms |
+
+The display's text - the old gap "no CAN scheme for a string" - is CANopen's
+own: a VISIBLE_STRING object written in 7-byte segments (the core's firmware
+library serves segmented SDO). The 1.x frames (0x340 - 0x344) are gone.
 
 ## Buttons
 

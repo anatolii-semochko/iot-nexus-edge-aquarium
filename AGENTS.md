@@ -8130,5 +8130,18 @@ with it - migration 051).
 - The simulated twins are not read any more (nexus-edge, 2026-12-21): the
   Pi's control node and camera twins are ignored; a node is simulated
   through emulated lines (nexus-edge AGENTS.md "Device emulator").
-- Open: the light panel, the control node and the weather node - still the
-  1.x frames; the same path (a dictionary in node.yaml, the compact node).
+- **The control node** (2.0 - nexus-edge's firmware; its dictionary in the
+  core's node.yaml): `extra-res/devices/control-node-canopen-devices.yaml`
+  (`control-node-co-*`, node-ID 1) - the mirrors, the air and the Pi's rail
+  from the TPDOs; the pulse device an SDO write of 0x2010 (the control-node
+  process unchanged), the fan 0x2011. **Migration 052** - with the flash.
+- The weather node's firmware 2.0 is a CANopen node too (node-ID 20; its
+  devices here stay virtual - no board yet).
+- The compact node itself - the core's firmware library
+  (nexus-edge `devices/firmware-lib/canopen-node`, `lib_extra_dirs` from the
+  sibling checkout).
+- **The light panel** (2.0): node.yaml `canopen` - 0x2001 - 0x2003 the
+  button counters (TPDO1 / TPDO2, 200 ms), 0x2010 the buzzer, 0x2011 the
+  display's text - a 32-byte VISIBLE_STRING over segmented SDO (the 1.x gap
+  "no CAN scheme for a string" closed); node-ID 11. Builds (flash 57 %),
+  the host check passes; its devices stay virtual on the Pi (no board yet).

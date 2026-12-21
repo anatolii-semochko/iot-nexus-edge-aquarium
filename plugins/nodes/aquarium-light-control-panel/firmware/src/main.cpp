@@ -2,10 +2,12 @@
 // Light Control Panel.txt, AGENTS_TO_DO.md 2026-08-23).
 //
 // Simpler than aquarium-light-control's own firmware - no ramping, no
-// power sensing, just: classify button presses (buttons.cpp owns the
-// timing-sensitive part), drive the buzzer on/off as commanded, and
-// (once the display's own CAN scheme exists - not yet, see
-// oled_display.h) render whatever text arrives.
+// power sensing: classify button presses (buttons.cpp owns the timing-sensitive
+// part), drive the buzzer on/off as commanded, render the text Nexus Edge
+// writes. A CANopen node since firmware 2.0 (CiA 301; iot PLAN_SIMULATION.md):
+// the button counters in TPDO1 / TPDO2, the buzzer (0x2010) and the display's
+// text (0x2011 - a VISIBLE_STRING over segmented SDO) written by Nexus Edge;
+// its heartbeat (0x700 + node-ID) is its liveness.
 //
 // UNTESTED against real hardware as of writing - see config.h's own
 // header note and ../README.md before flashing.
@@ -15,49 +17,41 @@
 #include "buttons.h"
 #include "buzzer.h"
 #include "can_bus.h"
+#include "canopen.h"
 #include "config.h"
 #include "oled_display.h"
+#include "od.h"
 
-static uint32_t heartbeatCounter = 0;
 static uint32_t button1Presses = 0;
 static uint32_t button2ShortPresses = 0;
 static uint32_t button2LongPresses = 0;
-static unsigned long lastHeartbeatSentAt = 0;
+
+static void onFrame(uint32_t id, const uint8_t *data, uint8_t len) { coReceive(id, data, len); }
 
 void setup() {
   buttonsInit();
   buzzerInit();
   oledDisplayInit();
   canBusInit();
+  odInit(CANOPEN_NODE_ID);  // the boot-up message
 }
 
 void loop() {
   unsigned long now = millis();
+  canBusPoll(onFrame);
 
-  // 1. This node's own heartbeat, once/sec - same convention as every
-  // other node.
-  if (now - lastHeartbeatSentAt >= HEARTBEAT_TX_INTERVAL_MS) {
-    lastHeartbeatSentAt = now;
-    heartbeatCounter++;
-    canSendUint32(CAN_ID_HEARTBEAT, heartbeatCounter);
-  }
-
-  // 2. Buttons - classifies presses, updates the three counters in
-  // place. Transmitted unconditionally every loop() - cheap (a Uint32
-  // frame), and simpler than tracking "did any counter change since
-  // the last send" separately.
+  // the buttons - classified presses, three counters that only grow
   buttonsUpdate(now, &button1Presses, &button2ShortPresses, &button2LongPresses);
-  canSendUint32(CAN_ID_BUTTON1_PRESSES, button1Presses);
-  canSendUint32(CAN_ID_BUTTON2_SHORT_PRESSES, button2ShortPresses);
-  canSendUint32(CAN_ID_BUTTON2_LONG_PRESSES, button2LongPresses);
 
-  // 3. Buzzer - plain process-driven on/off, no escalation of its own.
+  // the buzzer - plain process-driven on/off, no escalation of its own
   bool buzzerOn;
-  if (canBusReceiveBuzzer(&buzzerOn)) {
-    buzzerUpdate(buzzerOn);
-  }
+  if (odTakeBuzzer(&buzzerOn)) buzzerUpdate(buzzerOn);
 
-  // 4. Display - not wired to anything yet (no CAN scheme for a String
-  // value - see oled_display.h's own comment). oledDisplayShowText()
-  // exists and works standalone, ready for once that's designed.
+  // the display - the text as Nexus Edge composed it ("\n" - the second line)
+  const char *text;
+  if (odTakeDisplay(&text)) oledDisplayShowText(text);
+
+  // the counters and the uptime, then the heartbeat and the TPDOs due
+  odRefresh(button1Presses, button2ShortPresses, button2LongPresses, now);
+  coProcess(now);
 }
