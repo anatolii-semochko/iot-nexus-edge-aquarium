@@ -220,44 +220,23 @@ static const uint8_t INA219_ADDRESS[MAIN_CHANNEL_COUNT] = {0x40, 0x41, 0x44, 0x4
 #define RAMP_STEPS_SLOW (RAMP_DURATION_SLOW_MS / RAMP_STEP_MS)
 
 // ---------------------------------------------------------------------
-// CAN - 500 kbit/s, IDs 0x320-0x33F reserved for this node type.
+// CAN - 500 kbit/s; CANopen (CiA 301, iot PLAN_SIMULATION.md stage 6): the node's
+// objects and TPDOs - od.cpp, as the node type's node.yaml `canopen` names them.
 // ---------------------------------------------------------------------
 #define CAN_BITRATE 500000
-// NexusEdge's pulse on the shared bus (the control node's 0x300) - listened
-// to only: the green LED blinks with it.
-#define CAN_ID_NE_PULSE 0x300
-#define CAN_ID_HEARTBEAT 0x320  // node -> NE. Uint32, a free-running counter.
-// Main channel N's target power (NE -> node): Float32 W @0, ramp tier @4.
-#define CAN_ID_MAIN_TARGET_BASE (CAN_ID_HEARTBEAT + 1)
-// Main channel N's measured power (node -> NE): Float32 W @0.
-#define CAN_ID_MAIN_ACTUAL_BASE (CAN_ID_HEARTBEAT + 9)
-// External channel N's level (NE -> node): Float32 % @0.
-#define CAN_ID_EXTERNAL_LEVEL_BASE (CAN_ID_HEARTBEAT + 17)
-// A channel's setting (NE -> node): channel @0 (0xFF - every one), field @1,
-// Float32 @2. Fields: CONFIG_FIELD_MAX_W, CONFIG_FIELD_CLEAR_FAULT.
-#define CAN_ID_CONFIG_SET 0x335
-// A channel's setting as stored (node -> NE): channel @0, field @1, Float32
-// @2, flags @6 (bit 0 - kept in flash). On start, on change, on request.
-#define CAN_ID_CONFIG_REPORT 0x336
-// A channel's state (node -> NE, every STATUS_INTERVAL_MS): channel @0,
-// ChannelState @1, duty Uint16 @2 (0..10000), current Uint16 mA @4, string
-// voltage Uint16 mV @6.
-#define CAN_ID_CHANNEL_STATUS 0x337
-// The node (node -> NE): supply voltage Float32 @0, latched-fault channel
-// mask @4, warning mask @5, flags @6 (bit 0 - INA226 answers, bit 1 -
-// settings from flash, bit 2 - started by the watchdog).
-#define CAN_ID_NODE_STATUS 0x338
-// A request for the settings (NE -> node): channel @0 (0xFF - every one).
-#define CAN_ID_CONFIG_GET 0x339
-// The board's supply (node -> NE, every STATUS_INTERVAL_MS): current
-// Float32 A @0, power Float32 W @4 (NaN - no INA226).
-#define CAN_ID_SUPPLY 0x33A
-
-#define CONFIG_FIELD_MAX_W 0
-#define CONFIG_FIELD_CLEAR_FAULT 1
-#define CONFIG_ALL_CHANNELS 0xFF
-
-#define HEARTBEAT_TX_INTERVAL_MS 1000
+// The node-ID (1..127) - one per node on the bus; the installation's (the
+// node's bus_config.nodeId in Nexus Edge). Set per board at build time
+// (-D CANOPEN_NODE_ID=..) until LSS (CiA 305) sets it on the bus.
+#ifndef CANOPEN_NODE_ID
+#define CANOPEN_NODE_ID 10
+#endif
+// The heartbeat producer time (0x1017), ms - Nexus Edge's consumer time is 3x it.
+#define CANOPEN_HEARTBEAT_MS 1000
+// The identity (0x1018): no CiA vendor-ID assigned (0); the product code - the
+// node type's ("LCN1"); the revision - the firmware's.
+#define CANOPEN_VENDOR_ID 0x00000000UL
+#define CANOPEN_PRODUCT_CODE 0x4C434E31UL
+#define FIRMWARE_REVISION 0x00020000UL  // 2.0 - CANopen (1.x - the node's own frames)
 #define STATUS_INTERVAL_MS 1000
 #define ACTUAL_TX_INTERVAL_MS 500
 

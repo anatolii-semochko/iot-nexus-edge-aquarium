@@ -12,13 +12,102 @@ description: >
   (a separate physical node, its own CAN presence/heartbeat) - see that
   node type's own docs.
 bus:
-  type: can
-  # its heartbeat frame (firmware CAN_ID_HEARTBEAT, every 1 s) - as CiA 301's
-  # heartbeat consumer sees it: silent longer than timeoutMs - the node's
-  # devices DOWN in EdgeX (nexus-edge, iot PLAN_LIVENESS.md); 3 periods
+  type: canopen
+  # CiA 301's heartbeat (0x700 + node-ID, every 0x1017 ms - 1 s) as the
+  # device-service's heartbeat consumer sees it: silent longer than timeoutMs -
+  # the node's devices DOWN in EdgeX (nexus-edge, iot PLAN_LIVENESS.md); 3 periods
   heartbeat:
-    canId: "0x320"
     timeoutMs: 3000
+# The node's CANopen object dictionary (iot PLAN_SIMULATION.md, 2026-12-21 -
+# the platform's own nodes move to CANopen, CiA 301; the firmware follows): the
+# communication objects are CiA 301's (device type 0x1000, error register
+# 0x1001, heartbeat 0x1017 - the node's liveness, identity 0x1018, the TPDOs'
+# 0x1800 / 0x1A00); the light's values are in the manufacturer-specific area
+# (0x2000 - 0x5FFF) - no device profile covers a lighting driver. Arrays:
+# sub-index 1..8 - main channel 0..7, 1..4 - external channel 0..3.
+#   0x2000 seconds since the start     UNSIGNED32 ro (SDO - a restart shows as a drop; `behavior: uptime`
+#                                      - the device emulator counts it itself)
+#   0x2100 main target power, W        REAL32     rw (SDO - the process's set point)
+#   0x2101 main measured power         UNSIGNED16 ro, 0.01 W - TPDO1 (ch 0-3), TPDO2 (ch 4-7), 500 ms
+#   0x2102 main channel state          UNSIGNED8  ro - TPDO3, 1 s (the firmware's ChannelState)
+#   0x2103 main string current, mA     UNSIGNED16 ro (SDO)
+#   0x2104 external level, %           REAL32     rw (SDO)
+#   0x2105 main power limit to set, W  REAL32     rw (SDO)
+#   0x2106 main power limit stored, W  REAL32     ro (SDO - kept in flash)
+#   0x2107 drivers' supply             UNSIGNED16 ro, 0.01 V \
+#   0x2108 latched-fault channel mask  UNSIGNED8  ro          - TPDO4, 1 s
+#   0x2109 warning channel mask        UNSIGNED8  ro          /
+#   0x210A clear the latched faults    BOOLEAN    rw (a command - write 1)
+#   0x210B the node's flags            UNSIGNED8  ro (bit 0 the INA226 answers, bit 1 settings from flash,
+#                                                     bit 2 restarted by the watchdog)
+#   0x210C drivers' supply current, mA UNSIGNED16 ro
+# Scales are the devices' (their transport `scale`); the emulator keeps bytes.
+canopen:
+  objects:
+    heartbeat:           { index: 0x2000, dataType: uint32, behavior: uptime }
+    main-0-target:       { index: 0x2100, subindex: 1, dataType: real32, writable: true }
+    main-1-target:       { index: 0x2100, subindex: 2, dataType: real32, writable: true }
+    main-2-target:       { index: 0x2100, subindex: 3, dataType: real32, writable: true }
+    main-3-target:       { index: 0x2100, subindex: 4, dataType: real32, writable: true }
+    main-4-target:       { index: 0x2100, subindex: 5, dataType: real32, writable: true }
+    main-5-target:       { index: 0x2100, subindex: 6, dataType: real32, writable: true }
+    main-6-target:       { index: 0x2100, subindex: 7, dataType: real32, writable: true }
+    main-7-target:       { index: 0x2100, subindex: 8, dataType: real32, writable: true }
+    main-0-actual:       { index: 0x2101, subindex: 1, dataType: uint16 }
+    main-1-actual:       { index: 0x2101, subindex: 2, dataType: uint16 }
+    main-2-actual:       { index: 0x2101, subindex: 3, dataType: uint16 }
+    main-3-actual:       { index: 0x2101, subindex: 4, dataType: uint16 }
+    main-4-actual:       { index: 0x2101, subindex: 5, dataType: uint16 }
+    main-5-actual:       { index: 0x2101, subindex: 6, dataType: uint16 }
+    main-6-actual:       { index: 0x2101, subindex: 7, dataType: uint16 }
+    main-7-actual:       { index: 0x2101, subindex: 8, dataType: uint16 }
+    main-0-state:        { index: 0x2102, subindex: 1, dataType: uint8 }
+    main-1-state:        { index: 0x2102, subindex: 2, dataType: uint8 }
+    main-2-state:        { index: 0x2102, subindex: 3, dataType: uint8 }
+    main-3-state:        { index: 0x2102, subindex: 4, dataType: uint8 }
+    main-4-state:        { index: 0x2102, subindex: 5, dataType: uint8 }
+    main-5-state:        { index: 0x2102, subindex: 6, dataType: uint8 }
+    main-6-state:        { index: 0x2102, subindex: 7, dataType: uint8 }
+    main-7-state:        { index: 0x2102, subindex: 8, dataType: uint8 }
+    main-0-current:      { index: 0x2103, subindex: 1, dataType: uint16 }
+    main-1-current:      { index: 0x2103, subindex: 2, dataType: uint16 }
+    main-2-current:      { index: 0x2103, subindex: 3, dataType: uint16 }
+    main-3-current:      { index: 0x2103, subindex: 4, dataType: uint16 }
+    main-4-current:      { index: 0x2103, subindex: 5, dataType: uint16 }
+    main-5-current:      { index: 0x2103, subindex: 6, dataType: uint16 }
+    main-6-current:      { index: 0x2103, subindex: 7, dataType: uint16 }
+    main-7-current:      { index: 0x2103, subindex: 8, dataType: uint16 }
+    external-0:          { index: 0x2104, subindex: 1, dataType: real32, writable: true }
+    external-1:          { index: 0x2104, subindex: 2, dataType: real32, writable: true }
+    external-2:          { index: 0x2104, subindex: 3, dataType: real32, writable: true }
+    external-3:          { index: 0x2104, subindex: 4, dataType: real32, writable: true }
+    main-0-max:          { index: 0x2105, subindex: 1, dataType: real32, writable: true }
+    main-1-max:          { index: 0x2105, subindex: 2, dataType: real32, writable: true }
+    main-2-max:          { index: 0x2105, subindex: 3, dataType: real32, writable: true }
+    main-3-max:          { index: 0x2105, subindex: 4, dataType: real32, writable: true }
+    main-4-max:          { index: 0x2105, subindex: 5, dataType: real32, writable: true }
+    main-5-max:          { index: 0x2105, subindex: 6, dataType: real32, writable: true }
+    main-6-max:          { index: 0x2105, subindex: 7, dataType: real32, writable: true }
+    main-7-max:          { index: 0x2105, subindex: 8, dataType: real32, writable: true }
+    main-0-max-stored:   { index: 0x2106, subindex: 1, dataType: real32 }
+    main-1-max-stored:   { index: 0x2106, subindex: 2, dataType: real32 }
+    main-2-max-stored:   { index: 0x2106, subindex: 3, dataType: real32 }
+    main-3-max-stored:   { index: 0x2106, subindex: 4, dataType: real32 }
+    main-4-max-stored:   { index: 0x2106, subindex: 5, dataType: real32 }
+    main-5-max-stored:   { index: 0x2106, subindex: 6, dataType: real32 }
+    main-6-max-stored:   { index: 0x2106, subindex: 7, dataType: real32 }
+    main-7-max-stored:   { index: 0x2106, subindex: 8, dataType: real32 }
+    supply-voltage:      { index: 0x2107, dataType: uint16 }
+    faults:              { index: 0x2108, dataType: uint8 }
+    warnings:            { index: 0x2109, dataType: uint8 }
+    clear-faults:        { index: 0x210A, dataType: bool, writable: true }
+    flags:               { index: 0x210B, dataType: uint8 }
+    supply-current:      { index: 0x210C, dataType: uint16 }
+  tpdo:
+    - { number: 1, eventMs: 500, map: [main-0-actual, main-1-actual, main-2-actual, main-3-actual] }
+    - { number: 2, eventMs: 500, map: [main-4-actual, main-5-actual, main-6-actual, main-7-actual] }
+    - { number: 3, eventMs: 1000, map: [main-0-state, main-1-state, main-2-state, main-3-state, main-4-state, main-5-state, main-6-state, main-7-state] }
+    - { number: 4, eventMs: 1000, map: [supply-voltage, faults, warnings] }
 # Optional attachment (nexus-edge AGENTS.md section 87) - the light can
 # also run on its own, unattached.
 parents:
