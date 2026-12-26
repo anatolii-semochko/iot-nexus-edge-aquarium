@@ -1,6 +1,6 @@
 // All tunable values live here, same convention as every other node
-// this platform has built ("ВСІ часові таймери, затримки, частоти та
-// інше ПРОПИШИ В КОНСТАНТИ!", AGENTS_TO_DO.md 2026-08-09).
+// this platform has built (every timer, delay and frequency is a
+// constant).
 //
 // UNTESTED on real hardware as of writing (components not yet ordered)
 // - written against the STM32duino + PlatformIO toolchain, logic

@@ -7,7 +7,7 @@
 # at once. Uses BuildKit's additional_contexts (docker-compose.yml's
 # "nexus-edge" named context, pointed at NEXUS_EDGE_SOURCE_PATH) rather
 # than a shared parent directory context - works for nexus-edge checked
-# out anywhere on disk, not just as a sibling directory (Фаза В).
+# out anywhere on disk, not just as a sibling directory.
 FROM node:22-alpine AS base
 WORKDIR /workspace
 RUN corepack enable

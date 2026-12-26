@@ -1,106 +1,155 @@
-# Nexus Aquarium - autonomous aquatic systems on Nexus Edge
+# Nexus Aquarium
 
-*A planted tank, a reef, a fish room, an aquaculture line - run by itself for
-months, with the person deciding what matters.*
+*An aquarium that runs by itself for months - with the person deciding what
+matters.*
 
-For an aquarist who is also a technician: the light counted the right way - a
-target of **Wh per day**, the spectrum templates, the day curves and the
-seasons computed back from it; CO2 by pH and KH; dosing from bottles sized for
-months; water quality probes with their calibration; water changes, filters,
-UV, heaters with safe failure; a maintenance list ahead - what is due, when,
-what to buy. Each module is a small STM32 node on a CAN bus; the whole tank is
-simulated first, then switched to the real hardware node by node.
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/guide/_screens/aquarium-dark.webp">
+  <img alt="An aquarium on the Dashboard: the light's day, the tank with its gauges and equipment, the maintenance list" src="docs/guide/_screens/aquarium-light.webp">
+</picture>
 
-- **In the live demo** - three tanks:
-  [demo.nexus-edge.tech](https://demo.nexus-edge.tech) (Dashboard -> Aquariums)
-  and [the aquariums as a system example](https://nexus-edge.tech/docs/examples/aquariums/).
+Nexus Aquarium is the aquarium package of
+[Nexus Edge](https://github.com/anatolii-semochko/iot-nexus-edge), an open
+platform for edge automation. It makes one system of what is usually a shelf of
+separate devices: light, CO2, fertilizers, heating, circulation, water changes,
+filters, UV and the water's measurements - one Dashboard, one set of safety
+rules, one history, one maintenance list, with an AI assistant on top. It works
+on site, with no cloud needed.
+
+- **Live demo** - [demo.nexus-edge.tech](https://demo.nexus-edge.tech)
+  (Dashboard -> Aquariums): three tanks on simulated equipment.
 - **The guide** - [nexus-edge.tech/docs/modules/aquarium](https://nexus-edge.tech/docs/modules/aquarium/)
-  (its pages live here, in `docs/guide/` - merged into the core's guide by the
-  stack).
-- **The platform** - a target project on
-  [Nexus Edge](https://github.com/anatolii-semochko/iot-nexus-edge) (the open
-  core): its own repository and stack (Postgres, Redis, RabbitMQ, EdgeX),
-  depending on the core from the outside, never editing it.
+  (English, Ukrainian, German, Spanish; its pages live here, in `docs/guide/`).
+- **The engineering behind it** - [nexus-edge.tech/solutions/aquarium](https://nexus-edge.tech/solutions/aquarium/):
+  light by dose, CO2, fertilizers, calibration, safety, with calculators.
+- **For equipment makers** - [your equipment in a system that runs the whole tank](https://nexus-edge.tech/solutions/aquarium/for-makers/)
+  ([below](#for-equipment-makers)).
 
-[`AGENTS.md`](AGENTS.md) - the project's vision, the modules, the fleet model
-and every subsystem in detail.
+## Contents
 
-## What is in it
+- [What is different](#what-is-different)
+- [Modules](#modules)
+- [What is real and what is simulated](#what-is-real-and-what-is-simulated)
+- [How it looks](#how-it-looks)
+- [For equipment makers](#for-equipment-makers)
+- [Quick start](#quick-start)
+- [The code](#the-code)
+- [License](#license) - [Author](#author)
 
-- **Modules** (each an STM32 + CAN node with its control process):
-  Aquarium Control (the base: heating, stepless circulation pump on a flow
-  loop, aeration, daily water change, UV, water level), CO2 Control
-  (pH-driven CO2), Water Quality (DO, EC, NO3, NH4), Nutrient Dosing (5
-  channels), Light Control (built physically; the rest are virtual for
-  now). A fleet: several aquariums on one orchestrator, modules attached
-  to their aquarium by id.
-- **Simulation** - a physics model of the aquarium plays every virtual
-  node (sensors + firmware behavior), with fault injection and a
-  person's physical acts; switching a node to physical needs no code
-  change.
-- **Dashboard** - the aquarium drawn whole: the main light's panel on
-  top, the tank scene with live gauges (analog / digital / graph) and
-  its equipment (only what the aquarium has - devices it hasn't got are
-  greyed placeholders, the internal filters not drawn at all), and a
-  wooden cabinet under it with the newest photo and a control panel
-  (nameplate, the maintenance list - what is due, a new aquarium's
-  consumables to set up "Now"). Its icons open full-page popups:
-  History (parameter charts, logs, consumption statistics, manual
-  tests, calibrations, changes) and Service (Control - the services,
-  maintenance periods; Devices; Main Light; Dosing; Calibration;
-  Profile - the tank, its equipment and filters, the CO2 storage gas /
-  liquid; Settings - parameters, supplies, schedules, message levels;
-  System - safety rules, parent services; Backup); the photo opens the
-  gallery (details, AI analysis - a static sample for now, a full-screen
-  viewer with zoom). Records show who made them. The demo aquarium is its
-  own package (`plugins/aquarium-demo`) - the "Aquarium demo" Dashboard
-  component, for videos and the site; the simulation's own panel is on
-  the Simulator page.
-- **Time series** - the logged values in the core's TimescaleDB store,
-  each with its recording policy (Service -> Settings -> Logs); charts
-  over a year read the hourly / daily aggregates.
-- **Test fleet** - 10 simulated aquariums from a bare tank to the full
-  kit (`migrations/038`, generated by `scripts/gen-aquarium-fleet.py`):
-  every optional-equipment configuration runs on the same logic.
-- Node docs with control behavior, procedures and fail-safe:
-  `plugins/nodes/*/docs/README.md`.
+## What is different
+
+- **Light as a daily dose.** The target is **Wh per day**, not "80 % for 9
+  hours". The spectrum, the day's curve and the seasons are kept, the channels'
+  power is computed back from the dose - and measured, not assumed.
+- **CO2 by pH and KH**, tied to the light's day, with the gas left in the
+  cylinder counted.
+- **Supplies in days, not in millilitres.** Every bottle, cartridge and
+  cylinder says when it runs out; the maintenance list shows what is due, when
+  and what to buy.
+- **Calibration is part of the system** - probes, pumps, flow and levels, each
+  with its procedure, its history and its next date.
+- **Safe failure first.** Every service has its limits and its state for a lost
+  sensor, a lost node or a lost computer; the light's limits are kept in the
+  node itself.
+- **Simulated before it is built.** A physics model of the tank plays every node
+  that isn't there yet, with faults to try. Going from virtual to physical is a
+  switch per node, not a change of code.
+
+## Modules
+
+| Module | What it does |
+|---|---|
+| **Aquarium Control** (the base) | heating, circulation with a flow loop, aeration, daily water change, UV, water level |
+| **Light Control** + its panel | 8 measured channels for the tank, 4 for the room; spectra, day curves, week / month / year programs |
+| **CO2 Control** | CO2 by pH, the cylinder's pressure, the bubble counter |
+| **Water Quality** | dissolved oxygen, conductivity, nitrate, ammonium |
+| **Nutrient Dosing** | five channels: peristaltic pumps, the bottles' levels |
+
+A tank takes the modules it needs, and more can be added later: what is missing
+is shown as a grey placeholder, and the logic works without it. One computer
+runs several tanks. `migrations/038` brings ten test tanks, from a bare one to
+the full kit.
+
+## What is real and what is simulated
+
+- **Built:** the light node - an STM32 on a CAN bus, a prototype on perfboard
+  with measured channels; its firmware, wiring and schematics are here. The
+  firmware's CANopen version (2.0) is checked on the host, not on the board yet.
+- **Written, not proven on hardware:** the light's panel (its firmware and
+  wiring).
+- **Simulated for now:** the other modules' nodes. Their control processes, UI,
+  safety rules, history and calibration run against the model; the boards and
+  the firmware are still to be made.
+- Not a certified product: mains voltage, gas under pressure and water in one
+  place need a competent person.
+
+## How it looks
+
+| | |
+|---|---|
+| ![A day of light: the programs, the curves, the dose](docs/guide/_screens/aq-light-day-light.webp) | ![The spectrum templates](docs/guide/_screens/aq-light-spectrum-light.webp) |
+| The light's day | The spectrum |
+| ![The maintenance list](docs/guide/_screens/aq-maintenance-popup-light.webp) | ![The parameters over time](docs/guide/_screens/aq-history-parameters-light.webp) |
+| What is due and when | The history |
+| ![Dosing: the bottles and their days left](docs/guide/_screens/aq-service-dosing-light.webp) | ![The pH probe's calibration](docs/guide/_screens/aq-cal-ph-light.webp) |
+| Fertilizers | Calibration |
+
+## For equipment makers
+
+The package is a working example of what a layer above the equipment can do. Your
+pump, light, doser or probe becomes a package of its own - its node, settings,
+calibration, safe failure and place on the tank's scene - over CAN, Modbus, MQTT
+or your own API, and can be simulated before the hardware is ready. More:
+[for equipment makers](https://nexus-edge.tech/solutions/aquarium/for-makers/);
+to talk about it - [the author](#author).
 
 ## Quick start
 
+Docker with Compose, and the core beside this repository:
+
 ```
-$EDITOR .env    # review credentials - see the file's own header
-                # comment about checking for port collisions with
-                # other projects already running on this machine
-make up-all     # build + start everything, including EdgeX Foundry
+git clone https://github.com/anatolii-semochko/iot-nexus-edge.git nexus-edge
+git clone https://github.com/anatolii-semochko/iot-nexus-edge-aquarium.git nexus-edge-aquarium
+cd nexus-edge-aquarium
+cp .env.example .env      # set the passwords, the ports, TZ and NEXUS_EDGE_SOURCE_PATH
+docker compose -f docker-compose.yml -f docker-compose.edgex.yml up -d --build
 ```
 
-## Adding your own devices/processes/UI/commands
+The first build takes a while. `UI_PORT` in `.env` is the web interface's port.
+`Makefile.dist` is for a Raspberry Pi that takes ready images instead of building
+them.
 
-- `plugins/` - your own device types, process kinds, API command
-  routes, and UI controls (private, not part of nexus-edge).
-- `extra-res/` - the EdgeX device profiles/device-lists your plugins'
-  devices need (`EXTRA_RES_DIR`).
-- `migrations/` - this project's own Postgres migrations (applied by the
-  api after nexus-edge's own - each once, recorded in `extra_migrations`;
-  at every api start - they come with a deployment).
+Only to look around - the [live demo](https://demo.nexus-edge.tech) needs none of
+this.
 
-Full walkthrough, one section per extension point:
-[`docs/CREATING_A_TARGET_PROJECT.md`](https://github.com/anatolii-semochko/iot-nexus-edge/blob/main/docs/CREATING_A_TARGET_PROJECT.md)
-(or, on the machine this project was generated on:
-`../nexus-edge/docs/CREATING_A_TARGET_PROJECT.md`).
+## The code
 
-## Makefile targets
+| Where | What |
+|---|---|
+| `plugins/aquarium/` | the tank's processes: control, CO2, water quality, dosing, the physics model, safety, maintenance |
+| `plugins/aquarium-light-control/` | the light: dose, curves, programs, its process and editors |
+| `plugins/aquarium-dashboard/` | the tank's scene, the History and Service popups |
+| `plugins/nodes/` | the node types: devices, docs; the light node's and the panel's firmware |
+| `plugins/devices/` | the device types: contracts and icons |
+| `migrations/`, `extra-res/` | this package's database and EdgeX profiles |
+| `docs/guide/` | the guide's pages and screenshots |
 
-`up` / `down` (platform only), `up-all` / `down-all` (platform + EdgeX),
-`build`, `logs`, `ps`, `restart`, `sh SERVICE=<name>`. `up`/`up-all`/
-`build` run `check-version` (nexus-edge version drift) and `check-ports`
-(host-port collisions) first - both warn, neither blocks.
+Good places to start: [the physics model](plugins/aquarium/model.ts),
+[the safety rules](plugins/aquarium/safety.ts),
+[the maintenance list](plugins/aquarium/maintenance.ts),
+[the light's dose](plugins/aquarium-light-control/dmctw.ts),
+[the light node's firmware](plugins/nodes/aquarium-light-control/firmware/src/).
+
+The package stays outside the core and never edits it - the same way any project
+is built on Nexus Edge:
+[creating a target project](https://github.com/anatolii-semochko/iot-nexus-edge/blob/main/docs/CREATING_A_TARGET_PROJECT.md).
+[`AGENTS.md`](AGENTS.md) is the detailed technical reference, written as the work
+went on; [`CHANGELOG.md`](CHANGELOG.md) - the releases.
 
 ## License
 
-Proprietary - all rights reserved. A private package built on the open Nexus
-Edge core (Apache License 2.0); not licensed for use, copying or distribution
-without the author's written permission.
+The code - Apache License 2.0 ([`LICENSE`](LICENSE)). The pictures, the
+screenshots and the Nexus Edge name are not covered by it ([`NOTICE`](NOTICE)).
 
 ## Author
 

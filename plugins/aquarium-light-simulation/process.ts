@@ -172,8 +172,8 @@ export default function registerAquariumLightSimulation(register: any, { apiClie
         }
       } catch (err) {
         // A device fetch/write failing (deleted device, EdgeX/API
-        // unreachable, ...) - exactly the "нагрівач і кондиціонер
-        // недоступні" case from the user's own spec.
+        // unreachable, ...) - exactly the "heater and air conditioner
+        // unavailable" case from the user's own spec.
         errorEntries.push({
           code: `channel_${i}_simulation_error`,
           level: 1,

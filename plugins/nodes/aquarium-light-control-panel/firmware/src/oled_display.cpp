@@ -23,7 +23,7 @@ void oledDisplayInit() {
 }
 
 // Splits on '\n' and draws each line on its own row - no wrapping,
-// truncation, or scrolling attempted (the spec's own "бігуча стрічка"
+// truncation, or scrolling attempted (the running line
 // for Warnings/Errors is a process/UI concern to compose the text for,
 // not a firmware rendering feature).
 void oledDisplayShowText(const char *text) {

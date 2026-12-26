@@ -13,10 +13,8 @@
  * commanded by the process, no read-only sensing role at all.
  *
  * Writing this Device changes the channel's output level immediately -
- * "змінює рівень відразу (плавні зміни будуть реалізовуватися виключно
- * на рівні процесу)" (the spec's own words: unlike the main channels,
- * ramping for external channels - if any - is a process-level concern,
- * not firmware's).
+ * unlike the main channels, ramping for external channels - if any - is
+ * a process-level concern, not firmware's.
  */
 export const lightDimmerContract = {
   deviceType: 'light-dimmer',

@@ -1,0 +1,16 @@
+Nexus Aquarium - the aquarium package of Nexus Edge
+Copyright 2026 Anatolii Semochko
+
+The source code in this repository is licensed under the Apache License,
+Version 2.0 (LICENSE): the packages in plugins/ (their processes, UI, firmware
+and node documentation), the migrations, the EdgeX profiles, the scripts and
+the stack's files.
+
+NOT covered by that license: the pictures - photographs, illustrations and
+screenshots (plugins/aquarium-demo/ui/assets/,
+plugins/aquarium-dashboard/ui/*.png, docs/guide/_screens/) - and the Nexus Edge
+name and logo. They are here so that the package and its guide work as shown;
+any other use needs the permission of their owner.
+
+It is built on Nexus Edge
+(https://github.com/anatolii-semochko/iot-nexus-edge), Apache License 2.0.

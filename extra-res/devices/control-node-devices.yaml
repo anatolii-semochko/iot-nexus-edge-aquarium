@@ -1,5 +1,5 @@
 # The "control-node" watchdog board's device instances (AGENTS_TO_DO.md,
-# 2026-08-09 "НОДА КОНТРОЛЮ") - node type is defined in nexus-edge core's
+# 2026-08-09) - node type is defined in nexus-edge core's
 # own Library (devices/nodes/control-node/), this project only owns the
 # real instance below.
 #
@@ -26,8 +26,8 @@ deviceList:
       virtual:
         "initial.Led": false
 
-  # Simulated twin (AGENTS_TO_DO.md, 2026-08-09/10 "часткова фізична
-  # мережа") - opt-in second EdgeX registration `devices.
+  # Simulated twin (AGENTS_TO_DO.md, 2026-08-09/10, a partly
+  # physical network) - opt-in second EdgeX registration `devices.
   # edgex_device_name_simulated` (Postgres, see the migration in this
   # same project) redirects reads/writes to when this node's `simulated`
   # flag is on. Initial value deliberately different from the primary
