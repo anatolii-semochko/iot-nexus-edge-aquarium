@@ -2,13 +2,13 @@ import fs from "node:fs";
 import { wem } from "../aquarium/wem.ts";
 /**
  * "control-node" process kind - the software half of the Raspberry Control
- * Node (the "НОДА КОНТРОЛЮ" watchdog board, AGENTS_TO_DO.md 2026-08-09;
+ * Node (the watchdog board, AGENTS_TO_DO.md 2026-08-09;
  * Raspberry Control Board, 2026-11-28). Node / device *types* stay in
  * nexus-edge core's Library (devices/nodes/control-node/); this file is the
  * project's recipe for the real instance.
  *
- * Two independent heartbeat directions ("NexusEdge контролює серцебиття
- * ноди. А нода контролює серцебиття NexusEdge"):
+ * Two independent heartbeat directions (Nexus Edge watches the
+ * node's heartbeat, the node watches Nexus Edge's):
  *  - Pulse (NexusEdge -> node): written every tick; losing it drives the
  *    firmware's own autonomous LED / buzzer / reset escalation and its fan
  *    failsafe - none of that lives here, it must work with this process dead.

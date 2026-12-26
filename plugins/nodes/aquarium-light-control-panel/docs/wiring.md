@@ -11,9 +11,8 @@ Firmware source: `../firmware/` (PlatformIO, STM32duino) - pin
 changes, update both.
 
 Own physical board, own CAN presence/heartbeat - a separate node from
-`aquarium-light-control`, even though they share one process (see
-AGENTS_TO_DO.md's own Q&A on that split, confirmed with the user: "так,
-як в інших: STM32, CAN, heartbeat").
+`aquarium-light-control`, even though they share one process (as
+every node: an STM32, CAN, a heartbeat).
 
 ## Blue Pill pinout used
 
@@ -87,10 +86,8 @@ counting them separately.
 Blue Pill PA3 ---------- Passive buzzer +  -- buzzer - -- GND
 ```
 
-Passive, not active (matches the spec's own preference, "можемо
-використати Active, якщо є різниця, все одно маємо не задіяні
-генератори" - passive chosen since it's already the established
-pattern for control-node's own buzzer, same reusable
+Passive, not active (the timers are free anyway, and it is already the
+established pattern for control-node's own buzzer, same reusable
 `../../../apps/orchestrator/src/soundOutput.ts` burst-engine). Unlike
 control-node's own buzzer (firmware-autonomous, NexusEdge only mirrors
 it), THIS buzzer is process-DRIVEN: the shared process writes

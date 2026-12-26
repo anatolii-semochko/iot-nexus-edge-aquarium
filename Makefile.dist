@@ -13,8 +13,7 @@
 # only ever looks for a file literally named `Makefile`/`makefile`, and
 # doing that avoids fighting with a shell whose copy-paste is unreliable
 # (the whole reason this file exists instead of a page of raw docker
-# compose commands - AGENTS_TO_DO.md 2026-08-27, "Твій термінал хтось
-# так класно запиляв, що копіпаст не працює під жодним соусом"):
+# compose commands - 2026-08-27):
 #   cp Makefile.dist Makefile
 
 COMPOSE_DEPLOY := docker compose -f docker-compose.yml -f docker-compose.edgex.yml -f docker-compose.deploy.yml

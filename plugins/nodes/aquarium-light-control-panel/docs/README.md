@@ -65,7 +65,7 @@ and the platform's normal alarm/message-level policy.
 ## Known limitations
 
 - No physical board exists yet - stays `backend: virtual` until hardware
-  is assembled and flashed, same as its companion node.
+  is assembled and flashed (the light node has its prototype).
 - The display's multi-frame CAN transport isn't designed yet. The
   process still composes and writes the display text every tick (so it
   is visible in the Devices UI), it just can't reach real hardware until

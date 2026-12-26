@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Moves the host's real CAN interface (default can0) into the
 # device-service container's own network namespace (AGENTS_TO_DO.md,
-# 2026-08-13 "НОДА КОНТРОЛЮ") - the container stays on its normal
+# 2026-08-13) - the container stays on its normal
 # compose bridge network for everything else (postgres/keeper/metadata/
 # core-data/core-command/message bus all keep resolving by DNS name as
 # usual), only this one interface is added to its namespace.

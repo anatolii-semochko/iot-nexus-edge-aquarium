@@ -1,6 +1,5 @@
 #!/usr/bin/env bash
-# Host-port availability for this target project (Пропозиція Е,
-# AGENTS_TO_DO.md 2026-07-29 - originally deferred as "defaults + a
+# Host-port availability for this target project (2026-07-29 - originally deferred as "defaults + a
 # reminder, no auto-scanning"; implemented 2026-07-31 once a second real
 # target project needed it). Bash rather than sh - needs /dev/tcp and
 # indirect variable expansion, both bash-only, and this whole toolchain

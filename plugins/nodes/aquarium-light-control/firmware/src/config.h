@@ -2,8 +2,7 @@
 // convention as the control node: every timer, delay, frequency and limit is
 // a named constant, never inline).
 //
-// Board: the perfboard prototype of 2026-12-02 (iot AGENTS_TO_DO.md,
-// "нода освітлення" - photos IMG_3089 / IMG_3090) - a Blue Pill, an
+// Board: the perfboard prototype of 2026-12-02 - a Blue Pill, an
 // 8-channel and a 4-channel PT4115 driver module, 8 x INA219 (one per main
 // channel, in the channel's LED- wire), 1 x INA226 (WCMCU-226, the supply
 // voltage), a WCMCU-230 CAN transceiver. See ../docs/wiring.md.

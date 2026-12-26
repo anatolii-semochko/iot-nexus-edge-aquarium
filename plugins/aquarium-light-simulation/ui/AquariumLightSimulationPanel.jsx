@@ -60,7 +60,7 @@ const ChannelRow = ({ channel }) => {
 
 /**
  * Simulator page panel for the "aquarium-light-simulation" process kind
- * (AGENTS_TO_DO.md, 2026-08-29 "СИМУЛЯЦІЯ" Phase 1/2) - the "main
+ * (AGENTS_TO_DO.md, 2026-08-29 simulation, phase 1/2) - the "main
  * simulation parameters and controls" the Simulator page spec asks for:
  * ramp rate, and each channel's own live target/actual power so an
  * operator can see the ramp actually happening. No manual per-channel

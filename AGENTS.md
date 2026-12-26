@@ -39,11 +39,8 @@ system, or an AI:
            |- AI
 ```
 
-**Current status (2026-08-05): documentation/planning only.** No AI
-integration work has started, and this update does not change the project's
-development direction — it records the target physical topology and device
-list below so implementation can be scoped against it later. The list will
-be refined as hardware design progresses.
+**Current status** - section 2a. References to `AGENTS_TO_DO.md` are to
+the author's working journal, which is not in the repository.
 
 ## 2. Product, modules and fleet (2026-10-09)
 
@@ -53,19 +50,19 @@ They supersede the earlier two-node "Aquarium node / Service node" target
 
 **Goals.**
 1. The software must be as complete as possible, so the physical build
-   later is fast. Only the light node (+ its panel) is built physically
-   now. Every other node is virtual: simulation processes feed its
+   later is fast. Only the light node is built physically now (a prototype). Every other node is virtual: simulation processes feed its
    sensors, and control processes run continuously with settings, logs
    and history. Going physical later is the per-node simulated/physical
    switch (core section 48), with no code change.
-2. A portfolio piece (Industrial IoT Engineer) for aquarium-equipment
-   makers and IT+IoT companies. The public site, documentation with
+2. A public example of a complete system on Nexus Edge, for aquarists
+   and equipment makers. The public site, documentation with
    images and the demo stand go on nexus-edge.tech (nexus-edge.xyz and
    .fun are reserves). That is a separate, later step.
 
-**Repositories.** nexus-edge is public (open). nexus-edge-aquarium is
-private, a closed product kept as a bargaining asset. Licenses are
-decided together with the site.
+**Repositories.** nexus-edge and nexus-edge-aquarium are public (this
+one since 2026-12-26). The code - Apache-2.0 (`LICENSE`); the pictures,
+the screenshots and the name are not covered (`NOTICE`). "Private"
+below, said of a package, means "of this project, not of the core".
 
 **Modules.** The product is sold and upgraded in modules. Every module
 has a version; later versions may support other device models and sets.
@@ -77,7 +74,7 @@ Compatibility of all blocks and sensors has to be checked everywhere.
 | CO2 Control | optional, needs base | pH (+ its temperature), cylinder pressure, bubble counter, CO2 valve |
 | Water Quality | optional, needs base | DO (%), EC (µS/cm), NO3, NH4 - each an optional device |
 | Nutrient Dosing | optional, needs base | 5 channels: bottle level sensors, peristaltic pumps |
-| Light Control | autonomous, may attach to a base | main light + panel (built physically) |
+| Light Control | autonomous, may attach to a base | main light (a perfboard prototype) + panel (not built yet) |
 | Service Panel | later | not designed yet |
 
 All of them are STM32F103 + CAN on one bus. A sensor on RS-485 (the flow
@@ -5998,7 +5995,7 @@ nexus-edge AGENTS.md section 79) with `-sim` virtual twins
 tab upload feeds. Process "AI Analyzer" (Library kind `ai-analyzer`,
 nexus-edge AGENTS.md section 82) with `imageDeviceId`/`resultDeviceId`
 pointing at them. `OPENAI_API_KEY` lives in this project's local `.env`
-(git-ignored) - the same key as ai-job-analyzer. Flip the node's Simulated
+(git-ignored) . Flip the node's Simulated
 switch off once the camera is on the network.
 
 Note: `plugins/example-threshold-monitor/` is an unrenamed copy of the
