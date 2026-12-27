@@ -66,6 +66,7 @@ interface DosingState {
     channels: number[];
     portionMl: number;
     points: { raw: number; ml: number }[][];
+    steps?: number[]; // the steps taken per channel, recorded or not (0 - the empty bottle still ahead)
     pending?: number[];
     lastRaw?: (number | null)[];
     since?: (number | null)[];
@@ -437,7 +438,7 @@ export function registerAquariumNutrientDosing(register: any, ctx: any): void {
       case "levelCalStart": {
         const portionMl = Number(request.portionMl) || cfg.levelCalibration.portionMl;
         // point 0 (the empty bottles) is a pending step too - recorded once two readings agree
-        st.levelCal = { channels, portionMl, points: channels.map(() => []), pending: channels.map(() => 1), lastRaw: channels.map(() => null), since: channels.map(() => now) };
+        st.levelCal = { channels, portionMl, points: channels.map(() => []), steps: channels.map(() => 0), pending: channels.map(() => 1), lastRaw: channels.map(() => null), since: channels.map(() => now) };
         break;
       }
       case "levelCalStep":
@@ -552,12 +553,14 @@ function levelTableValid(table: { raw: number; ml: number }[] | null | undefined
 // A level calibration's pending steps: a point is recorded once its channel's reading has risen above
 // the last point by more than the sensor's noise and has settled (two readings in a row agree, or the step
 // is LEVEL_STEP_SETTLE_MS old); a step whose level
-// hasn't risen in LEVEL_STEP_TIMEOUT_MS is skipped, with a message (no portion poured, a full bottle -
-// a flat point would break the table). A finish asked is done once nothing is pending.
+// hasn't risen in LEVEL_STEP_TIMEOUT_MS gets no point, with a message (a portion under the sensor's step, a
+// full bottle - a flat point would break the table). Its portion is still in the bottle, so it counts in the
+// next points' volume. A finish asked is done once nothing is pending.
 const LEVEL_STEP_TIMEOUT_MS = 120_000;
 const LEVEL_STEP_SETTLE_MS = 10_000;
 function stepLevelCalibration(st: DosingState, raws: (number | null)[], now: number, channelName: (i: number) => string, messages: Msg[]) {
   const cal = st.levelCal!;
+  cal.steps ??= cal.points.map((p) => p.length); // a calibration begun before the steps were counted
   cal.pending ??= cal.channels.map(() => 0);
   cal.lastRaw ??= cal.channels.map(() => null);
   cal.since ??= cal.channels.map(() => null);
@@ -573,8 +576,9 @@ function stepLevelCalibration(st: DosingState, raws: (number | null)[], now: num
     const settled = (prev !== null && Math.abs(raw - prev) <= STILL_RAW) || now - (cal.since![k] ?? now) >= LEVEL_STEP_SETTLE_MS;
     const late = now - (cal.since![k] ?? now) >= LEVEL_STEP_TIMEOUT_MS;
     if ((risen && settled) || late) {
-      if (risen) cal.points[k].push({ raw, ml: cal.points[k].length * cal.portionMl });
-      else messages.push({ code: `level_step_flat_${c + 1}_${now}`, level: 1, ...wem("{{name}}: the level didn't rise after a portion - the step skipped", { name: channelName(c) }) });
+      if (risen) cal.points[k].push({ raw, ml: cal.steps![k] * cal.portionMl });
+      else messages.push({ code: `level_step_flat_${c + 1}_${now}`, level: 1, ...wem("{{name}}: the level didn't rise after a portion - no point stored, the portion is counted; not poured - start the calibration again", { name: channelName(c) }) });
+      cal.steps![k] += 1;
       cal.pending![k] -= 1;
       cal.since![k] = cal.pending![k] > 0 ? now : null;
     }
