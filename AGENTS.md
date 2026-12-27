@@ -8046,7 +8046,8 @@ items' texts (built whole in `maintenance.ts`) and the water change's summary.
   is kept as `ControlBlockLarge` (unused, the user may ask for it again). The row's text is lowered by
   0.05 em (`padding-top: 0.1em`) - capitals and digits have no descenders and sat above the middle.
 - The demo photo (`aquarium-demo/ui/assets/aquarium-image.jpg`) lost its last 8 px columns - a dark
-  strip at the right edge showed as a line inside the cabinet's frame.
+  strip at the right edge showed as a line inside the cabinet's frame. Since 2026-12-27 it is the
+  author's own photo of a planted tank (1272 x 624).
 
 ## The light node on the real board (2026-12-06)
 
