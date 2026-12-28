@@ -8067,7 +8067,7 @@ network namespace). Hardware, pins, frames and measurements -
   W + ramp tier), actual 0x329+N, state / current from 0x337 (prefix = the
   channel), max / max-stored (0x335 / 0x336, prefix "N 0"); the node's
   supply voltage and fault mask (0x338); clear-faults (0x335, prefix
-  "0xFF 1"). Profiles `NexusEdge-Light{ChannelStatus,NodeStatus,
+  "0xFF 1"; `writeIsAction` - a command, never repeated by the core, 053). Profiles `NexusEdge-Light{ChannelStatus,NodeStatus,
   ChannelMax,NodeCommand}.yaml`.
 - **The process** (`plugins/aquarium-light-control/`): `lightDevices.ts`
   finds them by role (state, current, max, maxStored, supplyVoltage,
