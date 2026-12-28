@@ -1,6 +1,6 @@
 # Changelog
 
-The notable changes of Nexus Aquarium, newest first; the details - `AGENTS.md`.
+The notable changes of Rasbora Aquarium (Nexus Aquarium until 2026-12-28), newest first; the details - `AGENTS.md`.
 
 ## 1.0.0 - the first release (unreleased - dated when tagged)
 
