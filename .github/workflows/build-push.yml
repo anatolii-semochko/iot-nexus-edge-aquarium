@@ -87,7 +87,7 @@ jobs:
           build-contexts: |
             nexus-edge=nexus-edge-src
           build-args: |
-            VITE_PROJECT_NAME=Nexus Aquarium
+            VITE_PROJECT_NAME=Rasbora Aquarium
           platforms: linux/arm64
           push: true
           tags: |

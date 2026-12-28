@@ -7,7 +7,7 @@
 deviceList:
   - name: "control-node-co-pulse"
     profileName: "NexusEdge-Pulse"
-    description: "Written once/sec by the control-node process - each write one pulse (NexusEdge -> node) (0x2010)"
+    description: "Written once/sec by the control-node process - each write one pulse (Rasbora -> node) (0x2010)"
     labels: [ "actuator" ]
     protocols:
       backend: { mode: "physical" }

@@ -1,4 +1,4 @@
-Nexus Aquarium - the aquarium package of Nexus Edge
+Rasbora Aquarium - the aquarium package of Rasbora
 Copyright 2026 Anatolii Semochko
 
 The source code in this repository is licensed under the Apache License,
@@ -8,9 +8,9 @@ the stack's files.
 
 NOT covered by that license: the pictures - photographs, illustrations and
 screenshots (plugins/aquarium-demo/ui/assets/,
-plugins/aquarium-dashboard/ui/*.png, docs/guide/_screens/) - and the Nexus Edge
+plugins/aquarium-dashboard/ui/*.png, docs/guide/_screens/) - and the Rasbora
 name and logo. They are here so that the package and its guide work as shown;
 any other use needs the permission of their owner.
 
-It is built on Nexus Edge
+It is built on Rasbora
 (https://github.com/anatolii-semochko/rasbora), Apache License 2.0.

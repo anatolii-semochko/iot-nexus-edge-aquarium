@@ -2,12 +2,12 @@
 // measured by an INA219 in its LED- wire) and 4 external ones (plain PWM).
 //
 // A CANopen node (CiA 301 - canopen.h, its objects od.h; firmware 2.0, iot
-// PLAN_SIMULATION.md): Nexus Edge sets the targets, the external levels and
+// PLAN_SIMULATION.md): Rasbora sets the targets, the external levels and
 // the max powers over SDO, reads the rest over SDO and the measured powers,
 // the channels' states and the supply from the node's TPDOs; the node's
 // heartbeat (0x700 + node-ID) is its liveness.
 //
-// The node itself holds each main channel's max power (flash; NexusEdge
+// The node itself holds each main channel's max power (flash; Rasbora
 // reads and writes it over CAN) and enforces it, whatever is commanded:
 // the duty is steered by the measured power, held under the max, and a
 // channel is switched off on a fault (over the limit, its sensor silent,
@@ -33,7 +33,7 @@ static bool startedByWatchdog = false;
 static float vin = NAN, supplyA = NAN;
 
 static unsigned long lastRampAt = 0, lastSensorAt = 0, lastVinAt = 0, lastSampleAt = 0;
-// a CANopen frame for this node arrived this loop - Nexus Edge talks to it (the green LED blinks)
+// a CANopen frame for this node arrived this loop - Rasbora talks to it (the green LED blinks)
 static bool neFrame = false;
 
 static void onFrame(uint32_t id, const uint8_t *data, uint8_t len) {

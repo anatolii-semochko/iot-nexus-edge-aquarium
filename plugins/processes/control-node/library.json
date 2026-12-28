@@ -1,5 +1,5 @@
 {
   "id": "process-control-node",
   "name": "Control Node",
-  "description": "Software-side half of the control-node watchdog board - drives the outgoing NexusEdge->node heartbeat pulse and watches the node->NexusEdge heartbeat, independently of each other, plus this project's own LED/buzzer/button thresholds."
+  "description": "Software-side half of the control-node watchdog board - drives the outgoing Rasbora->node heartbeat pulse and watches the node->Rasbora heartbeat, independently of each other, plus this project's own LED/buzzer/button thresholds."
 }

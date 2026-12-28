@@ -143,7 +143,7 @@ deviceList:
   # (LEDs/buzzer/sensor/button) is bench-tested.
   - name: "control-node-pulse"
     profileName: "NexusEdge-Pulse"
-    description: "Written once/sec by the control-node process - NexusEdge -> node heartbeat"
+    description: "Written once/sec by the control-node process - Rasbora -> node heartbeat"
     labels:
       - "actuator"
     protocols:
@@ -155,7 +155,7 @@ deviceList:
 
   - name: "control-node-heartbeat"
     profileName: "NexusEdge-Heartbeat"
-    description: "Firmware's own free-running counter - node -> NexusEdge heartbeat"
+    description: "Firmware's own free-running counter - node -> Rasbora heartbeat"
     labels:
       - "sensor"
     protocols:

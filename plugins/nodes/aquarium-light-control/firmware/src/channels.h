@@ -3,7 +3,7 @@
 #include <stdint.h>
 
 // A main channel's state, as reported in CAN_ID_CHANNEL_STATUS. Codes from
-// FAULT_FIRST up are latched: the channel stays off until NexusEdge clears
+// FAULT_FIRST up are latched: the channel stays off until Rasbora clears
 // it (CONFIG_FIELD_CLEAR_FAULT) or the node restarts.
 enum ChannelState : uint8_t {
   STATE_OFF = 0,             // target 0

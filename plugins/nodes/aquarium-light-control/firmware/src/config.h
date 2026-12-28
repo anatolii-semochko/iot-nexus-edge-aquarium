@@ -224,12 +224,12 @@ static const uint8_t INA219_ADDRESS[MAIN_CHANNEL_COUNT] = {0x40, 0x41, 0x44, 0x4
 // ---------------------------------------------------------------------
 #define CAN_BITRATE 500000
 // The node-ID (1..127) - one per node on the bus; the installation's (the
-// node's bus_config.nodeId in Nexus Edge). Set per board at build time
+// node's bus_config.nodeId in Rasbora). Set per board at build time
 // (-D CANOPEN_NODE_ID=..) until LSS (CiA 305) sets it on the bus.
 #ifndef CANOPEN_NODE_ID
 #define CANOPEN_NODE_ID 10
 #endif
-// The heartbeat producer time (0x1017), ms - Nexus Edge's consumer time is 3x it.
+// The heartbeat producer time (0x1017), ms - Rasbora's consumer time is 3x it.
 #define CANOPEN_HEARTBEAT_MS 1000
 // The identity (0x1018): no CiA vendor-ID assigned (0); the product code - the
 // node type's ("LCN1"); the revision - the firmware's.
@@ -249,7 +249,7 @@ static const uint8_t INA219_ADDRESS[MAIN_CHANNEL_COUNT] = {0x40, 0x41, 0x44, 0x4
 // Watchdog and LEDs
 // ---------------------------------------------------------------------
 #define WATCHDOG_TIMEOUT_US 1000000
-#define PIN_LED_GREEN PB12  // NexusEdge's pulse
+#define PIN_LED_GREEN PB12  // Rasbora's pulse
 #define PIN_LED_RED PB13    // solid - a latched fault; blinking - a warning
 #define LED_GREEN_PULSE_ON_MS 100
 #define LED_RED_BLINK_MS 500
