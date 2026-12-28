@@ -279,5 +279,5 @@
   "Clogging jumped {{from}} -> {{to}} % within minutes - the water's path changed (the optional filter switched)? Not clogging": "Verstopfung sprang in Minuten von {{from}} auf {{to}} % - der Wasserweg hat sich geändert (der optionale Filter umgeschaltet)? Keine Verstopfung",
   "Recording the point...": "Punkt wird erfasst...",
   "{{name}}: its level calibration has steps the sensor didn't follow - calibrate the bottle levels again": "{{name}}: Die Füllstandskalibrierung hat Schritte, denen der Sensor nicht gefolgt ist - kalibrieren Sie die Flaschenfüllstände erneut",
-  "{{name}}: the level didn't rise after a portion - the step skipped": "{{name}}: Der Füllstand ist nach einer Portion nicht gestiegen - der Schritt wurde übersprungen"
+  "{{name}}: the level didn't rise after a portion - no point stored, the portion is counted; not poured - start the calibration again": "{{name}}: Der Füllstand ist nach einer Portion nicht gestiegen - kein Punkt gespeichert, die Portion wird mitgezählt; falls nichts eingefüllt wurde, die Kalibrierung neu starten"
 }

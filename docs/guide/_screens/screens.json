@@ -217,7 +217,7 @@
     "name": "aq-settings-schedules",
     "path": "/dashboard/1",
     "width": 1440,
-    "height": 1500,
+    "height": 760,
     "waitMs": 2500,
     "steps": [
       {
@@ -274,7 +274,7 @@
     "name": "aq-light-control",
     "path": "/dashboard/1",
     "width": 1440,
-    "height": 860,
+    "height": 695,
     "waitMs": 2500,
     "steps": [
       {
@@ -294,7 +294,7 @@
     "name": "aq-light-day",
     "path": "/dashboard/1",
     "width": 1440,
-    "height": 860,
+    "height": 1060,
     "waitMs": 2500,
     "steps": [
       {
@@ -305,6 +305,15 @@
       },
       {
         "click": "Day"
+      },
+      {
+        "wait": 700
+      },
+      {
+        "js": "(()=>{const m=[...document.querySelectorAll('.modal.show')].pop(); const r=[...m.querySelectorAll('tbody tr')].find(t=>[...t.cells].some(c=>c.textContent.trim().endsWith('Summer Day'))); if(!r) return; [...r.querySelectorAll('button')].pop().click();})()"
+      },
+      {
+        "wait": 1200
       }
     ],
     "clip": ".modal-content",
@@ -314,7 +323,7 @@
     "name": "aq-light-curves",
     "path": "/dashboard/1",
     "width": 1440,
-    "height": 860,
+    "height": 1010,
     "waitMs": 2500,
     "steps": [
       {
@@ -325,6 +334,15 @@
       },
       {
         "click": "Day Curves"
+      },
+      {
+        "wait": 700
+      },
+      {
+        "js": "(()=>{const m=[...document.querySelectorAll('.modal.show')].pop(); const r=[...m.querySelectorAll('tbody tr')].find(t=>[...t.cells].some(c=>c.textContent.trim().endsWith('High Light'))); if(!r) return; [...r.querySelectorAll('button')].pop().click();})()"
+      },
+      {
+        "wait": 1200
       }
     ],
     "clip": ".modal-content",
@@ -334,7 +352,7 @@
     "name": "aq-light-spectrum",
     "path": "/dashboard/1",
     "width": 1440,
-    "height": 860,
+    "height": 1010,
     "waitMs": 2500,
     "steps": [
       {
@@ -345,6 +363,15 @@
       },
       {
         "click": "Spectrum Profiles"
+      },
+      {
+        "wait": 700
+      },
+      {
+        "js": "(()=>{const m=[...document.querySelectorAll('.modal.show')].pop(); const r=[...m.querySelectorAll('tbody tr')].find(t=>[...t.cells].some(c=>c.textContent.trim().endsWith('Partly Cloudy'))); if(!r) return; [...r.querySelectorAll('button')].pop().click();})()"
+      },
+      {
+        "wait": 1200
       }
     ],
     "clip": ".modal-content",
@@ -767,7 +794,7 @@
     "name": "aq-history-statistic",
     "path": "/dashboard/1",
     "width": 1440,
-    "height": 1300,
+    "height": 935,
     "waitMs": 2500,
     "steps": [
       {

@@ -6559,8 +6559,9 @@ one per dosing node, attached by `parent_id`, seed 028. Settings are in
     (point 0 too) is pending until its channel's reading has risen above the
     last point by more than 15 raw and settled - two readings agree, or the
     step is 10 s old (the level sensor updates once per analog interval)
-    (`stepLevelCalibration`, each tick); not risen in 2 min - the step is
-    skipped with a message; the finish waits for the pending steps. Metrics `levelCal.pending` - the UI
+    (`stepLevelCalibration`, each tick); not risen in 2 min - no
+    point, with a message, but the portion counts in the next points' volume
+    (`levelCal.steps`; before 2026-12-27 it was lost and the table read low); the finish waits for the pending steps. Metrics `levelCal.pending` - the UI
     holds "next" while a point is recorded. A table whose readings don't
     rise with the volume is dropped at load (`levelTableValid`, a message:
     calibrate again) - 2026-11-13: points taken before the sensor followed
