@@ -9,7 +9,7 @@ matters.*
 </picture>
 
 Nexus Aquarium is the aquarium package of
-[Nexus Edge](https://github.com/anatolii-semochko/iot-nexus-edge), an open
+[Nexus Edge](https://github.com/anatolii-semochko/rasbora), an open
 platform for edge automation. It makes one system of what is usually a shelf of
 separate devices: light, CO2, fertilizers, heating, circulation, water changes,
 filters, UV and the water's measurements - one Dashboard, one set of safety
@@ -108,8 +108,8 @@ to talk about it - [the author](#author).
 Docker with Compose, and the core beside this repository:
 
 ```
-git clone https://github.com/anatolii-semochko/iot-nexus-edge.git nexus-edge
-git clone https://github.com/anatolii-semochko/iot-nexus-edge-aquarium.git nexus-edge-aquarium
+git clone https://github.com/anatolii-semochko/rasbora.git nexus-edge
+git clone https://github.com/anatolii-semochko/rasbora-aquarium.git nexus-edge-aquarium
 cd nexus-edge-aquarium
 cp .env.example .env      # set the passwords, the ports, TZ and NEXUS_EDGE_SOURCE_PATH
 docker compose -f docker-compose.yml -f docker-compose.edgex.yml up -d --build
@@ -142,7 +142,7 @@ Good places to start: [the physics model](plugins/aquarium/model.ts),
 
 The package stays outside the core and never edits it - the same way any project
 is built on Nexus Edge:
-[creating a target project](https://github.com/anatolii-semochko/iot-nexus-edge/blob/main/docs/CREATING_A_TARGET_PROJECT.md).
+[creating a target project](https://github.com/anatolii-semochko/rasbora/blob/main/docs/CREATING_A_TARGET_PROJECT.md).
 [`AGENTS.md`](AGENTS.md) is the detailed technical reference, written as the work
 went on; [`CHANGELOG.md`](CHANGELOG.md) - the releases.
 

@@ -11,7 +11,7 @@ name: Build and push UI image
 # (context: . + additional_contexts.nexus-edge: NEXUS_EDGE_SOURCE_PATH).
 #
 # Requires a repo secret NEXUS_EDGE_ACCESS_PAT - a fine-grained PAT with
-# read-only "Contents" access to the iot-nexus-edge repo (private repo,
+# read-only "Contents" access to the rasbora repo (private repo,
 # this workflow's own default GITHUB_TOKEN can only read the repo it
 # runs in). Create it as a GitHub Settings -> Developer settings ->
 # Personal access tokens -> Fine-grained token, then add it under this
@@ -47,7 +47,7 @@ jobs:
           GH_TOKEN: ${{ secrets.NEXUS_EDGE_ACCESS_PAT }}
         run: |
           set -e
-          repo="${{ github.repository_owner }}/iot-nexus-edge"
+          repo="${{ github.repository_owner }}/rasbora"
           # .core-ref names the core branch this branch builds against when the
           # names differ (feat/development-2 here, feature/development-3 there)
           if [ -s .core-ref ]; then
@@ -62,7 +62,7 @@ jobs:
       - name: Checkout nexus-edge (core)
         uses: actions/checkout@v4
         with:
-          repository: ${{ github.repository_owner }}/iot-nexus-edge
+          repository: ${{ github.repository_owner }}/rasbora
           ref: ${{ steps.core-ref.outputs.ref }}
           token: ${{ secrets.NEXUS_EDGE_ACCESS_PAT }}
           path: nexus-edge-src

@@ -5,7 +5,7 @@ changes; keep it updated whenever an important service, module, node, device,
 or architectural decision is added — this file and `README.md` accordingly.
 
 This project is a target project built on
-[nexus-edge](https://github.com/anatolii-semochko/iot-nexus-edge) (Core+Base)
+[nexus-edge](https://github.com/anatolii-semochko/rasbora) (Core+Base)
 — see that repo's own `AGENTS.md` for the platform's architecture, tech
 stack, and extension points. This file covers only what is specific to this
 project.
