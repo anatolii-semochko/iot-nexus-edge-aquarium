@@ -6,7 +6,7 @@
 # firmware/src/config.h.
 # readWrite RW - core-command (physical writes) needs it.
 name: "NexusEdge-LightNodeCommand"
-manufacturer: "NexusEdge"
+manufacturer: "Rasbora"
 model: "light-node-command"
 labels:
   - "aquarium-light"

@@ -17,7 +17,7 @@
 # real design work (per-instance canId override, not a profile-level
 # constant) deserving its own pass, out of scope for this feature.
 name: "NexusEdge-EventCounter"
-manufacturer: "NexusEdge"
+manufacturer: "Rasbora"
 model: "event-counter"
 labels:
   - "sensor"

@@ -1,6 +1,6 @@
 apiVersion: "v2"
 name: "NexusEdge-PumpCurrent"
-manufacturer: "NexusEdge"
+manufacturer: "Rasbora"
 model: "pump-current"
 labels:
   - "sensor"

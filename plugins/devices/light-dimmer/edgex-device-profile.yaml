@@ -5,7 +5,7 @@
 # section 7), so the two must be kept in sync by hand. Identical content.
 apiVersion: "v2"
 name: "NexusEdge-LightDimmer"
-manufacturer: "NexusEdge"
+manufacturer: "Rasbora"
 model: "light-dimmer"
 labels:
   - "actuator"

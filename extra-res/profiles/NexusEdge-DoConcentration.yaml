@@ -1,6 +1,6 @@
 apiVersion: "v2"
 name: "NexusEdge-DoConcentration"
-manufacturer: "NexusEdge"
+manufacturer: "Rasbora"
 model: "do-concentration"
 labels:
   - "sensor"

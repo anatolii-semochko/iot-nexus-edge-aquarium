@@ -5,7 +5,7 @@
 # readWrite RW everywhere - core-command (simulate, physical writes) needs it;
 # the Devices API keeps the readings read-only by capabilities.readOnly.
 name: "NexusEdge-LightChannelStatus"
-manufacturer: "NexusEdge"
+manufacturer: "Rasbora"
 model: "light-channel-status"
 labels:
   - "aquarium-light"

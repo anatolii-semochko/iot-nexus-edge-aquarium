@@ -6,7 +6,7 @@
 # readWrite RW everywhere - core-command (simulate, physical writes) needs it;
 # the Devices API keeps the readings read-only by capabilities.readOnly.
 name: "NexusEdge-ControlNode-Fan"
-manufacturer: "NexusEdge"
+manufacturer: "Rasbora"
 model: "control-node-fan"
 labels:
   - "control-node"
@@ -15,7 +15,7 @@ description: "Control Node - fan speed command, applied duty, failsafe flag"
 deviceResources:
   - name: "FanSpeed"
     isHidden: false
-    description: "Fan speed command from NexusEdge, 0-100 %"
+    description: "Fan speed command from Rasbora, 0-100 %"
     properties:
       valueType: "Uint32"
       readWrite: "RW"

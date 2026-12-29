@@ -1,6 +1,6 @@
 apiVersion: "v2"
 name: "NexusEdge-LevelSwitch"
-manufacturer: "NexusEdge"
+manufacturer: "Rasbora"
 model: "level-switch"
 labels:
   - "sensor"
