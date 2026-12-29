@@ -22,7 +22,7 @@ Firmware: `../firmware/` (PlatformIO, STM32duino). The pins below are
 | PA6, PA7, PB0, PB1 | 8-ch driver PW5-PW8 (main 5-8) | TIM3 CH1-4 |
 | PA8, PA9, PA10 | 4-ch driver PW1-PW3 (external 1-3) | TIM1 CH1-3 |
 | PB8 | 4-ch driver PW4 (external 4) | TIM4 CH3 |
-| PB12 | green LED via 1 kOhm to GND | NexusEdge's pulse |
+| PB12 | green LED via 1 kOhm to GND | Rasbora's pulse |
 | PB13 | red LED via 1 kOhm to GND | solid - a fault; blinking - a warning |
 | PA13 / PA14, NRST | SWD (ST-Link) | flashing, debugging |
 | 5V, GND | the 5 V buck's output | the Blue Pill's LDO makes 3.3 V |
@@ -226,9 +226,9 @@ checked against it by `firmware/test/host/run.sh`):
 | 0x380 + node-ID | node -> NE | TPDO3: the 8 channels' states (UNSIGNED8), every 1 s |
 | 0x480 + node-ID | node -> NE | TPDO4: the drivers' supply (UNSIGNED16 0.01 V), the latched-fault mask, the warning mask, every 1 s |
 
-PDOs flow in the Operational state only - the bus's NMT master (Nexus Edge's
+PDOs flow in the Operational state only - the bus's NMT master (Rasbora's
 device-service) starts the node. The green LED blinks on each CANopen frame
-for the node (Nexus Edge talking to it). The node's own frames of firmware
+for the node (Rasbora talking to it). The node's own frames of firmware
 1.x (0x320 - 0x33A) are gone.
 
 Channel states: 0 off, 1 on, 2 no max stored (kept off), 3 the target over
@@ -242,7 +242,7 @@ switched off - reported, the node can't stop it).
 ## The max power - kept in the node
 
 Each main channel's max power lives in the node's flash - the one source of
-truth. NexusEdge writes it (0x2105) and reads it (0x2106) over SDO; the node
+truth. Rasbora writes it (0x2105) and reads it (0x2106) over SDO; the node
 holds every channel under it whatever target arrives, steering the duty by
 the measured power. A channel without a stored max stays off.
 

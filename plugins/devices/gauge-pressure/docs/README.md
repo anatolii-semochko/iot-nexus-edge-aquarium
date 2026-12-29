@@ -15,5 +15,5 @@ Ratiometric pressure transducer (0.5-4.5 V) on an ADC input of its node; range c
 Manually wired: a static EdgeX device-list entry (target-project
 `extra-res/devices/`) plus a Postgres seed migration, same pattern as
 every other device type. No `canId` yet - every instance is virtual
-for now (see nexus-edge AGENTS.md section 87, CAN addressing per
+for now (see Rasbora AGENTS.md section 87, CAN addressing per
 instance).

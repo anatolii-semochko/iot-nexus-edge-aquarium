@@ -16,7 +16,7 @@
 deviceList:
   - name: "weather-node-heartbeat"
     profileName: "NexusEdge-Heartbeat"
-    description: "Firmware's own free-running counter - node -> NexusEdge heartbeat"
+    description: "Firmware's own free-running counter - node -> Rasbora heartbeat"
     labels:
       - "sensor"
     protocols:

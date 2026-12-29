@@ -7,7 +7,7 @@
 deviceList:
   - name: "aquarium-light-heartbeat"
     profileName: "NexusEdge-Heartbeat"
-    description: "Firmware's own free-running counter - node -> NexusEdge heartbeat"
+    description: "Firmware's own free-running counter - node -> Rasbora heartbeat"
     labels:
       - "sensor"
     protocols:
@@ -321,7 +321,7 @@ deviceList:
 
   # The board's status frames (0x337 per channel - selected by the
   # transport prefix, the channel in byte 0; 0x338 the node). Real boards
-  # only: migration 048 adds their Nexus Edge devices to a light node that
+  # only: migration 048 adds their Rasbora devices to a light node that
   # isn't simulated (no simulated twins).
   - name: "aquarium-light-can-main-0-state"
     profileName: "NexusEdge-LightChannelStatus"

@@ -1,4 +1,4 @@
-# Nexus Aquarium
+# Rasbora Aquarium
 
 *An aquarium that runs by itself for months - with the person deciding what
 matters.*
@@ -8,21 +8,21 @@ matters.*
   <img alt="An aquarium on the Dashboard: the light's day, the tank with its gauges and equipment, the maintenance list" src="docs/guide/_screens/aquarium-light.webp">
 </picture>
 
-Nexus Aquarium is the aquarium package of
-[Nexus Edge](https://github.com/anatolii-semochko/iot-nexus-edge), an open
+Rasbora Aquarium is the aquarium package of
+[Rasbora](https://github.com/anatolii-semochko/rasbora), an open
 platform for edge automation. It makes one system of what is usually a shelf of
 separate devices: light, CO2, fertilizers, heating, circulation, water changes,
 filters, UV and the water's measurements - one Dashboard, one set of safety
 rules, one history, one maintenance list, with an AI assistant on top. It works
 on site, with no cloud needed.
 
-- **Live demo** - [demo.nexus-edge.tech](https://demo.nexus-edge.tech)
+- **Live demo** - [demo.rasbora.org](https://demo.rasbora.org)
   (Dashboard -> Aquariums): three tanks on simulated equipment.
-- **The guide** - [nexus-edge.tech/docs/modules/aquarium](https://nexus-edge.tech/docs/modules/aquarium/)
+- **The guide** - [rasbora.org/docs/modules/aquarium](https://rasbora.org/docs/modules/aquarium/)
   (English, Ukrainian, German, Spanish; its pages live here, in `docs/guide/`).
-- **The engineering behind it** - [nexus-edge.tech/solutions/aquarium](https://nexus-edge.tech/solutions/aquarium/):
+- **The engineering behind it** - [rasbora.org/solutions/aquarium](https://rasbora.org/solutions/aquarium/):
   light by dose, CO2, fertilizers, calibration, safety, with calculators.
-- **For equipment makers** - [your equipment in a system that runs the whole tank](https://nexus-edge.tech/solutions/aquarium/for-makers/)
+- **For equipment makers** - [your equipment in a system that runs the whole tank](https://rasbora.org/solutions/aquarium/for-makers/)
   ([below](#for-equipment-makers)).
 
 ## Contents
@@ -100,7 +100,7 @@ The package is a working example of what a layer above the equipment can do. You
 pump, light, doser or probe becomes a package of its own - its node, settings,
 calibration, safe failure and place on the tank's scene - over CAN, Modbus, MQTT
 or your own API, and can be simulated before the hardware is ready. More:
-[for equipment makers](https://nexus-edge.tech/solutions/aquarium/for-makers/);
+[for equipment makers](https://rasbora.org/solutions/aquarium/for-makers/);
 to talk about it - [the author](#author).
 
 ## Quick start
@@ -108,8 +108,8 @@ to talk about it - [the author](#author).
 Docker with Compose, and the core beside this repository:
 
 ```
-git clone https://github.com/anatolii-semochko/iot-nexus-edge.git nexus-edge
-git clone https://github.com/anatolii-semochko/iot-nexus-edge-aquarium.git nexus-edge-aquarium
+git clone https://github.com/anatolii-semochko/rasbora.git nexus-edge
+git clone https://github.com/anatolii-semochko/rasbora-aquarium.git nexus-edge-aquarium
 cd nexus-edge-aquarium
 cp .env.example .env      # set the passwords, the ports, TZ and NEXUS_EDGE_SOURCE_PATH
 docker compose -f docker-compose.yml -f docker-compose.edgex.yml up -d --build
@@ -119,7 +119,7 @@ The first build takes a while. `UI_PORT` in `.env` is the web interface's port.
 `Makefile.dist` is for a Raspberry Pi that takes ready images instead of building
 them.
 
-Only to look around - the [live demo](https://demo.nexus-edge.tech) needs none of
+Only to look around - the [live demo](https://demo.rasbora.org) needs none of
 this.
 
 ## The code
@@ -141,19 +141,19 @@ Good places to start: [the physics model](plugins/aquarium/model.ts),
 [the light node's firmware](plugins/nodes/aquarium-light-control/firmware/src/).
 
 The package stays outside the core and never edits it - the same way any project
-is built on Nexus Edge:
-[creating a target project](https://github.com/anatolii-semochko/iot-nexus-edge/blob/main/docs/CREATING_A_TARGET_PROJECT.md).
+is built on Rasbora:
+[creating a target project](https://github.com/anatolii-semochko/rasbora/blob/main/docs/CREATING_A_TARGET_PROJECT.md).
 [`AGENTS.md`](AGENTS.md) is the detailed technical reference, written as the work
 went on; [`CHANGELOG.md`](CHANGELOG.md) - the releases.
 
 ## License
 
 The code - Apache License 2.0 ([`LICENSE`](LICENSE)). The pictures, the
-screenshots and the Nexus Edge name are not covered by it ([`NOTICE`](NOTICE)).
+screenshots and the Rasbora name are not covered by it ([`NOTICE`](NOTICE)).
 
 ## Author
 
 Designed and built by **Anatolii Semochko** -
-[nexus-edge.tech/author](https://nexus-edge.tech/author/),
+[rasbora.org/author](https://rasbora.org/author/),
 [anatoliy.semochko@gmail.com](mailto:anatoliy.semochko@gmail.com),
 [LinkedIn](https://www.linkedin.com/in/anatolii-semochko/).

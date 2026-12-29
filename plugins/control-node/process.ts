@@ -7,12 +7,12 @@ import { wem } from "../aquarium/wem.ts";
  * nexus-edge core's Library (devices/nodes/control-node/); this file is the
  * project's recipe for the real instance.
  *
- * Two independent heartbeat directions (Nexus Edge watches the
- * node's heartbeat, the node watches Nexus Edge's):
- *  - Pulse (NexusEdge -> node): written every tick; losing it drives the
+ * Two independent heartbeat directions (Rasbora watches the
+ * node's heartbeat, the node watches Rasbora's):
+ *  - Pulse (Rasbora -> node): written every tick; losing it drives the
  *    firmware's own autonomous LED / buzzer / reset escalation and its fan
  *    failsafe - none of that lives here, it must work with this process dead.
- *  - Heartbeat (node -> NexusEdge): a counter the firmware increments every
+ *  - Heartbeat (node -> Rasbora): a counter the firmware increments every
  *    second; only a *change* proves freshness (EdgeX keeps the latest CAN
  *    frame with no expiry), then `POST /nodes/heartbeat`.
  *

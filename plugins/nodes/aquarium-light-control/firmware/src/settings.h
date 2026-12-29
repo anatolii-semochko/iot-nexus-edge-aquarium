@@ -3,7 +3,7 @@
 #include <stdint.h>
 
 // The channels' settings kept in flash - the one source of truth for each
-// main channel's max power (NexusEdge reads and writes them over CAN).
+// main channel's max power (Rasbora reads and writes them over CAN).
 struct Settings {
   float maxW[8];
 };

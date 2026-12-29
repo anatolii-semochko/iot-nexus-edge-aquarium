@@ -59,7 +59,7 @@ Blue Pill PA1 ---- Button 2 ---- GND   (same)
 ```
 
 Firmware does ALL debounce and short-vs-long-press classification -
-NexusEdge never sees raw held/not-held state, only a counter that
+Rasbora never sees raw held/not-held state, only a counter that
 increments once per classified press (see `../firmware/src/buttons.cpp`'s
 own state machine). This is deliberate, not just a modeling choice: the
 orchestrator ticks once/sec, and a raw Bool mirror read at that rate
@@ -89,7 +89,7 @@ Blue Pill PA3 ---------- Passive buzzer +  -- buzzer - -- GND
 Passive, not active (the timers are free anyway, and it is already the
 established pattern for control-node's own buzzer, same reusable
 `../../../apps/orchestrator/src/soundOutput.ts` burst-engine). Unlike
-control-node's own buzzer (firmware-autonomous, NexusEdge only mirrors
+control-node's own buzzer (firmware-autonomous, Rasbora only mirrors
 it), THIS buzzer is process-DRIVEN: the shared process writes
 true/false via `PUT /devices/:id/auto`, firmware just drives `tone()`/
 `noTone()` accordingly - no escalation logic of its own.

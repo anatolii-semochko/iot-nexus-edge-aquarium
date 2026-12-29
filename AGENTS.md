@@ -5,7 +5,7 @@ changes; keep it updated whenever an important service, module, node, device,
 or architectural decision is added — this file and `README.md` accordingly.
 
 This project is a target project built on
-[nexus-edge](https://github.com/anatolii-semochko/iot-nexus-edge) (Core+Base)
+[nexus-edge](https://github.com/anatolii-semochko/rasbora) (Core+Base)
 — see that repo's own `AGENTS.md` for the platform's architecture, tech
 stack, and extension points. This file covers only what is specific to this
 project.
@@ -54,9 +54,9 @@ They supersede the earlier two-node "Aquarium node / Service node" target
    sensors, and control processes run continuously with settings, logs
    and history. Going physical later is the per-node simulated/physical
    switch (core section 48), with no code change.
-2. A public example of a complete system on Nexus Edge, for aquarists
+2. A public example of a complete system on Rasbora, for aquarists
    and equipment makers. The public site, documentation with
-   images and the demo stand go on nexus-edge.tech (nexus-edge.xyz and
+   images and the demo stand go on rasbora.org (nexus-edge.xyz and
    .fun are reserves). That is a separate, later step.
 
 **Repositories.** nexus-edge and nexus-edge-aquarium are public (this
@@ -146,7 +146,7 @@ One piece of infrastructure, orthogonal to the aquarium domain itself:
 **Control Node** (2026-08-09, AGENTS_TO_DO.md "НОДА КОНТРОЛЮ") - a
 Raspberry Pi watchdog board (STM32F103C8T6 + MCP2551, on this
 enclosure's own CAN bus), not an aquarium-domain device from the list
-above - it monitors the health of the control system itself (NexusEdge)
+above - it monitors the health of the control system itself (Rasbora)
 and the enclosure's own ambient temperature/humidity, independent of
 whatever the Aquarium/Service nodes eventually do. Node + device
 *types* live in nexus-edge core's own Library
@@ -7502,7 +7502,7 @@ shows its control frame with the fast test only).
 
 **Access rights** (who may change System / Settings / Profile / Backup,
 who only views) - not built: any signed-in user can now. Planned as one
-package with the access rights of the whole Nexus Edge (AGENTS_TO_DO.md,
+package with the access rights of the whole Rasbora (AGENTS_TO_DO.md,
 "Відкладено до окремого пакета").
 
 ## Logic step: services, levels, maintenance, stale readings (2026-10-14)
@@ -8067,7 +8067,7 @@ network namespace). Hardware, pins, frames and measurements -
   W + ramp tier), actual 0x329+N, state / current from 0x337 (prefix = the
   channel), max / max-stored (0x335 / 0x336, prefix "N 0"); the node's
   supply voltage and fault mask (0x338); clear-faults (0x335, prefix
-  "0xFF 1"). Profiles `NexusEdge-Light{ChannelStatus,NodeStatus,
+  "0xFF 1"; `writeIsAction` - a command, never repeated by the core, 053). Profiles `NexusEdge-Light{ChannelStatus,NodeStatus,
   ChannelMax,NodeCommand}.yaml`.
 - **The process** (`plugins/aquarium-light-control/`): `lightDevices.ts`
   finds them by role (state, current, max, maxStored, supplyVoltage,

@@ -21,7 +21,7 @@ import { packageT } from 'src/i18n'
 // the package's words (its own locales/, then the core's)
 const t = packageT('aquarium-dashboard')
 
-// Service -> Backup (AGENTS_TO_DO.md 2026-10-13; like Nexus-Edge ->
+// Service -> Backup (AGENTS_TO_DO.md 2026-10-13; like Rasbora ->
 // Service -> Database, but for one aquarium): snapshots of its
 // configuration - the configs of its processes (control, CO2, dosing,
 // water quality, light) and its profile; calibrations and history are

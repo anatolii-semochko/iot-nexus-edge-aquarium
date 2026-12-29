@@ -3,10 +3,10 @@
 //
 // Simpler than aquarium-light-control's own firmware - no ramping, no
 // power sensing: classify button presses (buttons.cpp owns the timing-sensitive
-// part), drive the buzzer on/off as commanded, render the text Nexus Edge
+// part), drive the buzzer on/off as commanded, render the text Rasbora
 // writes. A CANopen node since firmware 2.0 (CiA 301; iot PLAN_SIMULATION.md):
 // the button counters in TPDO1 / TPDO2, the buzzer (0x2010) and the display's
-// text (0x2011 - a VISIBLE_STRING over segmented SDO) written by Nexus Edge;
+// text (0x2011 - a VISIBLE_STRING over segmented SDO) written by Rasbora;
 // its heartbeat (0x700 + node-ID) is its liveness.
 //
 // UNTESTED against real hardware as of writing - see config.h's own
@@ -47,7 +47,7 @@ void loop() {
   bool buzzerOn;
   if (odTakeBuzzer(&buzzerOn)) buzzerUpdate(buzzerOn);
 
-  // the display - the text as Nexus Edge composed it ("\n" - the second line)
+  // the display - the text as Rasbora composed it ("\n" - the second line)
   const char *text;
   if (odTakeDisplay(&text)) oledDisplayShowText(text);
 

@@ -32,10 +32,10 @@ posts a heartbeat once per second.
 Each main channel's **max power is kept in the node** (flash) and
 enforced there: the node steers the duty by the measured power and never
 goes above the max, whatever target arrives; a fault (over the max, a
-silent sensor, an open string) switches the channel off. NexusEdge writes
+silent sensor, an open string) switches the channel off. Rasbora writes
 and reads the max over CAN (`wiring.md`, 0x335 / 0x336 / 0x339) - the
 process side of that is still to come: until then the max shown in
-NexusEdge is the process's own copy.
+Rasbora is the process's own copy.
 
 ## Channel behavior
 

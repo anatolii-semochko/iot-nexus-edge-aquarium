@@ -20,7 +20,7 @@ bus check with the board are open. 1.x - the node's own frames (0x320 -
 - A CANopen node: NMT, its heartbeat (0x1017), an SDO server, four TPDOs -
   the measured powers, the channels' states, the supply (`../node.yaml`
   `canopen` - the same dictionary the device emulator builds the node from).
-- The max power of each main channel is kept in flash (NexusEdge reads and
+- The max power of each main channel is kept in flash (Rasbora reads and
   writes it over SDO) and enforced by the node: the duty is steered by the
   measured power (current x the string's voltage), never above the max.
 - Faults switch a channel off (latched): over the max, its INA219 silent,
@@ -36,7 +36,7 @@ bus check with the board are open. 1.x - the node's own frames (0x320 -
 - `src/main.cpp` - the loop: CAN in, the ramp, the control round, the string
   sampling, the objects refreshed, the heartbeat and the TPDOs.
 - the compact CANopen node (`canopen.h`) - the core's firmware library
-  (nexus-edge `devices/firmware-lib/canopen-node`, from the sibling checkout).
+  (Rasbora `devices/firmware-lib/canopen-node`, from the sibling checkout).
 - `src/od.{h,cpp}` - the object dictionary: the channels bound to their
   objects, the writes applied (a max saved to flash).
 - `src/channels.{h,cpp}` - the ramp, the control loop, the limits and faults.

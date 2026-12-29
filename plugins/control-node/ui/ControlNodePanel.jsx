@@ -24,7 +24,7 @@ const GAUGE_BOX = GAUGE_R * 2 + 12
 /**
  * The Raspberry Control Node's panel (2026-11-28, the design the user took
  * "as is"): reading only - the settings are in the process's Settings popup
- * (ControlNodeSettingsSection.jsx). Status line (node alive, NexusEdge pulse,
+ * (ControlNodeSettingsSection.jsx). Status line (node alive, Rasbora pulse,
  * fan mode) / four gauges (enclosure temperature and humidity with the
  * process's warning / error zones, the Pi's SoC, the fan's duty) / the Pi's
  * 5 V supply / the LED, buzzer and Mute mirrors / today's chart (SeriesChart -
