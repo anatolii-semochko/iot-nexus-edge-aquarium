@@ -4,7 +4,7 @@
 # readWrite RW everywhere - core-command (simulate, physical writes) needs it;
 # the Devices API keeps the readings read-only by capabilities.readOnly.
 name: "NexusEdge-LightNodeStatus"
-manufacturer: "NexusEdge"
+manufacturer: "Rasbora"
 model: "light-node-status"
 labels:
   - "aquarium-light"

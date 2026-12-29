@@ -1,6 +1,6 @@
 apiVersion: "v2"
 name: "NexusEdge-GaugePressure"
-manufacturer: "NexusEdge"
+manufacturer: "Rasbora"
 model: "gauge-pressure"
 labels:
   - "sensor"

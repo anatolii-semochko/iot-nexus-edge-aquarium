@@ -3,7 +3,7 @@
 # NexusEdge-GaugePressure.yaml - kept in sync by hand (AGENTS.md section 7). Identical content.
 apiVersion: "v2"
 name: "NexusEdge-GaugePressure"
-manufacturer: "NexusEdge"
+manufacturer: "Rasbora"
 model: "gauge-pressure"
 labels:
   - "sensor"

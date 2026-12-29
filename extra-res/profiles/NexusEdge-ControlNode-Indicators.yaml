@@ -6,7 +6,7 @@
 # readWrite RW everywhere - core-command (simulate, physical writes) needs it;
 # the Devices API keeps the readings read-only by capabilities.readOnly.
 name: "NexusEdge-ControlNode-Indicators"
-manufacturer: "NexusEdge"
+manufacturer: "Rasbora"
 model: "control-node-indicators"
 labels:
   - "control-node"

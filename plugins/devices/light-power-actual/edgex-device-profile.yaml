@@ -5,7 +5,7 @@
 # (AGENTS.md section 7), so the two must be kept in sync by hand.
 # Identical content.
 name: "NexusEdge-LightPowerActual"
-manufacturer: "NexusEdge"
+manufacturer: "Rasbora"
 model: "light-power-actual"
 labels:
   - "sensor"

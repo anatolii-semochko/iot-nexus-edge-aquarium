@@ -1,6 +1,6 @@
 apiVersion: "v2"
 name: "NexusEdge-PumpPower"
-manufacturer: "NexusEdge"
+manufacturer: "Rasbora"
 model: "pump-power"
 labels:
   - "actuator"

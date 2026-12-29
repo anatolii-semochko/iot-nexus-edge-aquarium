@@ -1,6 +1,6 @@
 apiVersion: "v2"
 name: "NexusEdge-Ammonium"
-manufacturer: "NexusEdge"
+manufacturer: "Rasbora"
 model: "ammonium"
 labels:
   - "sensor"

@@ -6,7 +6,7 @@
 # Identical content.
 apiVersion: "v2"
 name: "NexusEdge-LightPowerTarget"
-manufacturer: "NexusEdge"
+manufacturer: "Rasbora"
 model: "light-power-target"
 labels:
   - "actuator"

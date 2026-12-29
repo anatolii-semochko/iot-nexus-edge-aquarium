@@ -1,6 +1,6 @@
 apiVersion: "v2"
 name: "NexusEdge-WaterFlow"
-manufacturer: "NexusEdge"
+manufacturer: "Rasbora"
 model: "water-flow"
 labels:
   - "sensor"

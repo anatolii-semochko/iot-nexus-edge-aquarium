@@ -3,7 +3,7 @@
 # NexusEdge-LevelSwitch.yaml - kept in sync by hand (AGENTS.md section 7). Identical content.
 apiVersion: "v2"
 name: "NexusEdge-LevelSwitch"
-manufacturer: "NexusEdge"
+manufacturer: "Rasbora"
 model: "level-switch"
 labels:
   - "sensor"

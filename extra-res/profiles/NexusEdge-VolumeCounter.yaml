@@ -1,6 +1,6 @@
 apiVersion: "v2"
 name: "NexusEdge-VolumeCounter"
-manufacturer: "NexusEdge"
+manufacturer: "Rasbora"
 model: "volume-counter"
 labels:
   - "sensor"

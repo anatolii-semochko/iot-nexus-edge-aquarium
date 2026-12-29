@@ -3,7 +3,7 @@
 # NexusEdge-WaterFlow.yaml - kept in sync by hand (AGENTS.md section 7). Identical content.
 apiVersion: "v2"
 name: "NexusEdge-WaterFlow"
-manufacturer: "NexusEdge"
+manufacturer: "Rasbora"
 model: "water-flow"
 labels:
   - "sensor"
