@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Keeps the host's CAN interface inside device-service's network namespace
-# (run by ../systemd/nexus-edge-can-attach.service, not by hand - `make
+# (run by ../systemd/rasbora-can-attach.service, not by hand - `make
 # attach-can-bus` is the manual one-shot).
 #
 # At boot the containers come up asynchronously, so the first attach is

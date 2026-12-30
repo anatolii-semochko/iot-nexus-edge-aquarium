@@ -15,7 +15,7 @@
 #   docker compose -f docker-compose.yml -f docker-compose.edgex.yml -f docker-compose.deploy.yml \
 #     up -d api orchestrator ui messaging-gateway device-service
 #
-# TWO separate tag vars, not one - Rasbora and nexus-edge-aquarium's
+# TWO separate tag vars, not one - Rasbora and rasbora-aquarium's
 # own branch NAMES don't have to match (confirmed live 2026-08-27:
 # "feature/development-2" vs "feat/development-2"), so their pushed
 # image tags don't either. CORE_DEPLOY_TAG covers the 4 images built by

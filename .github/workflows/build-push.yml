@@ -38,7 +38,7 @@ jobs:
       contents: read
       packages: write
     steps:
-      - name: Checkout nexus-edge-aquarium
+      - name: Checkout rasbora-aquarium
         uses: actions/checkout@v4
 
       - name: Resolve matching Rasbora branch
