@@ -10,7 +10,7 @@
 #   docker compose -f docker-compose.yml -f docker-compose.edgex.yml up
 # or: make up-all
 
-name: nexus-edge-aquarium
+name: rasbora-aquarium
 
 # Container logs (json-file) are capped per service: max-size per file, max-file
 # files kept (.env DOCKER_LOG_MAX_SIZE / DOCKER_LOG_MAX_FILE). Unbounded, the
@@ -24,7 +24,7 @@ x-logging: &logging
 services:
   edgex-postgres:
     logging: *logging
-    container_name: nexus-edge-aquarium-edgex-postgres
+    container_name: rasbora-aquarium-edgex-postgres
     hostname: edgex-postgres
     image: postgres:16.3-alpine
     restart: always
@@ -41,11 +41,11 @@ services:
     volumes:
       - edgex-db-data:/var/lib/postgresql/data
     networks:
-      - nexus-edge-aquarium-network
+      - rasbora-aquarium-network
 
   edgex-mqtt-broker:
     logging: *logging
-    container_name: nexus-edge-aquarium-edgex-mqtt-broker
+    container_name: rasbora-aquarium-edgex-mqtt-broker
     hostname: edgex-mqtt-broker
     image: eclipse-mosquitto:2.0.22
     command:
@@ -58,7 +58,7 @@ services:
       - no-new-privileges:true
     user: "2002:2001"
     networks:
-      - nexus-edge-aquarium-network
+      - rasbora-aquarium-network
 
   # Device broker (AGENTS.md section 79) - MQTT for network nodes, served
   # by device-service's MQTT transport. Separate from edgex-mqtt-broker
@@ -67,7 +67,7 @@ services:
   # authorization task - LAN only.
   device-mqtt-broker:
     logging: *logging
-    container_name: nexus-edge-aquarium-device-mqtt-broker
+    container_name: rasbora-aquarium-device-mqtt-broker
     hostname: device-mqtt-broker
     image: eclipse-mosquitto:2.0.22
     restart: unless-stopped
@@ -82,14 +82,14 @@ services:
     ports:
       - "${DEVICE_MQTT_HOST_PORT}:1883"
     networks:
-      - nexus-edge-aquarium-network
+      - rasbora-aquarium-network
 
   # EdgeX's records under the names of before 2026-12-30 (NexusEdge-* profiles, device-nexus-edge) renamed in its
   # database before its services read them (Rasbora's apps/api/edgex/rasbora-names.sql) - runs once per `up` and ends;
   # nothing to rename - nothing done.
   edgex-names:
     logging: *logging
-    container_name: nexus-edge-aquarium-edgex-names
+    container_name: rasbora-aquarium-edgex-names
     build:
       context: ${RASBORA_SOURCE_PATH:-${NEXUS_EDGE_SOURCE_PATH}}
       dockerfile: apps/api/Dockerfile
@@ -104,11 +104,11 @@ services:
       PGDATABASE: edgex_db
     command: ["sh", "-c", "until pg_isready -q; do sleep 1; done; psql -q -f edgex/rasbora-names.sql"]
     networks:
-      - nexus-edge-aquarium-network
+      - rasbora-aquarium-network
 
   edgex-core-common-config-bootstrapper:
     logging: *logging
-    container_name: nexus-edge-aquarium-edgex-core-common-config-bootstrapper
+    container_name: rasbora-aquarium-edgex-core-common-config-bootstrapper
     hostname: edgex-core-common-config-bootstrapper
     image: edgexfoundry/core-common-config-bootstrapper:4.0.2
     command:
@@ -137,11 +137,11 @@ services:
       DEVICE_SERVICES_CLIENTS_CORE_METADATA_HOST: edgex-core-metadata
       EDGEX_SECURITY_SECRET_STORE: "false"
     networks:
-      - nexus-edge-aquarium-network
+      - rasbora-aquarium-network
 
   edgex-core-keeper:
     logging: *logging
-    container_name: nexus-edge-aquarium-edgex-core-keeper
+    container_name: rasbora-aquarium-edgex-core-keeper
     hostname: edgex-core-keeper
     image: edgexfoundry/core-keeper:4.0.2
     restart: always
@@ -174,11 +174,11 @@ services:
       MESSAGEBUS_TYPE: mqtt
       SERVICE_HOST: edgex-core-keeper
     networks:
-      - nexus-edge-aquarium-network
+      - rasbora-aquarium-network
 
   edgex-core-metadata:
     logging: *logging
-    container_name: nexus-edge-aquarium-edgex-core-metadata
+    container_name: rasbora-aquarium-edgex-core-metadata
     hostname: edgex-core-metadata
     image: edgexfoundry/core-metadata:4.0.2
     command:
@@ -217,11 +217,11 @@ services:
       # value in .env if running several target projects side by side.
       - "127.0.0.1:${EDGEX_METADATA_HOST_PORT}:59881"
     networks:
-      - nexus-edge-aquarium-network
+      - rasbora-aquarium-network
 
   edgex-core-data:
     logging: *logging
-    container_name: nexus-edge-aquarium-edgex-core-data
+    container_name: rasbora-aquarium-edgex-core-data
     hostname: edgex-core-data
     image: edgexfoundry/core-data:4.0.2
     command:
@@ -260,11 +260,11 @@ services:
       # one: keeper key edgex/v4/core-data/Writable/PersistData = false.
       WRITABLE_PERSISTDATA: "false"
     networks:
-      - nexus-edge-aquarium-network
+      - rasbora-aquarium-network
 
   edgex-core-command:
     logging: *logging
-    container_name: nexus-edge-aquarium-edgex-core-command
+    container_name: rasbora-aquarium-edgex-core-command
     hostname: edgex-core-command
     image: edgexfoundry/core-command:4.0.2
     command:
@@ -302,7 +302,7 @@ services:
       EXTERNALMQTT_URL: tcp://edgex-mqtt-broker:1883
       SERVICE_HOST: edgex-core-command
     networks:
-      - nexus-edge-aquarium-network
+      - rasbora-aquarium-network
 
   # Rasbora's own device-service, reused via build context (not an
   # npm dependency - Go binaries aren't consumed that way). EXTRA_RES_DIR
@@ -313,7 +313,7 @@ services:
   # extra-res/ at generation time is fine - a no-op until you add one.
   device-service:
     logging: *logging
-    container_name: nexus-edge-aquarium-device-service
+    container_name: rasbora-aquarium-device-service
     build:
       context: ${RASBORA_SOURCE_PATH:-${NEXUS_EDGE_SOURCE_PATH}}
       dockerfile: apps/device-service/Dockerfile
@@ -352,10 +352,10 @@ services:
     volumes:
       - ./extra-res:/extra-res:ro
     networks:
-      - nexus-edge-aquarium-network
+      - rasbora-aquarium-network
 
 networks:
-  nexus-edge-aquarium-network: {}
+  rasbora-aquarium-network: {}
 
 volumes:
   edgex-db-data:
