@@ -28,7 +28,7 @@
 # before its first CAN read/write), device-service's own cached raw CAN
 # socket goes stale silently (writes start failing with "no such device
 # or address") - restart device-service itself afterward too
-# (`docker restart nexus-edge-aquarium-device-service`) so it opens a
+# (`docker restart rasbora-aquarium-device-service`) so it opens a
 # fresh socket against the now-stable interface.
 #
 # The actual privileged work (ip link/nsenter against another process's

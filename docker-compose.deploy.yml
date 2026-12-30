@@ -31,24 +31,24 @@
 services:
   api:
     build: !reset null
-    image: ghcr.io/${GHCR_OWNER}/nexus-edge-api:${CORE_DEPLOY_TAG}
+    image: ghcr.io/${GHCR_OWNER}/rasbora-api:${CORE_DEPLOY_TAG}
 
   edgex-names:
     build: !reset null
-    image: ghcr.io/${GHCR_OWNER}/nexus-edge-api:${CORE_DEPLOY_TAG}
+    image: ghcr.io/${GHCR_OWNER}/rasbora-api:${CORE_DEPLOY_TAG}
 
   orchestrator:
     build: !reset null
-    image: ghcr.io/${GHCR_OWNER}/nexus-edge-orchestrator:${CORE_DEPLOY_TAG}
+    image: ghcr.io/${GHCR_OWNER}/rasbora-orchestrator:${CORE_DEPLOY_TAG}
 
   messaging-gateway:
     build: !reset null
-    image: ghcr.io/${GHCR_OWNER}/nexus-edge-messaging-gateway:${CORE_DEPLOY_TAG}
+    image: ghcr.io/${GHCR_OWNER}/rasbora-messaging-gateway:${CORE_DEPLOY_TAG}
 
   ui:
     build: !reset null
-    image: ghcr.io/${GHCR_OWNER}/nexus-edge-aquarium-ui:${UI_DEPLOY_TAG}
+    image: ghcr.io/${GHCR_OWNER}/rasbora-aquarium-ui:${UI_DEPLOY_TAG}
 
   device-service:
     build: !reset null
-    image: ghcr.io/${GHCR_OWNER}/nexus-edge-device-service:${CORE_DEPLOY_TAG}
+    image: ghcr.io/${GHCR_OWNER}/rasbora-device-service:${CORE_DEPLOY_TAG}

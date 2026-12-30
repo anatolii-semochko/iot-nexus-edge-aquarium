@@ -1,4 +1,4 @@
-.PHONY: help up down pull deploy restart logs ps sh branch check-ports attach-can-bus install-can-autostart
+.PHONY: rename-stack help up down pull deploy restart logs ps sh branch check-ports attach-can-bus install-can-autostart
 
 # Production/Pi deploy Makefile (AGENTS_TO_DO.md, 2026-08-27) - the
 # committed counterpart to the local dev Makefile (gitignored, each
@@ -27,8 +27,12 @@ help:
 ## (postgres/redis/rabbitmq/EdgeX + the 5 deployed images). Never
 ## builds - pulls whatever CORE_DEPLOY_TAG/UI_DEPLOY_TAG currently point
 ## at in .env (see `make branch`) before starting.
-up: check-ports pull
+up: rename-stack check-ports pull
 	$(COMPOSE_DEPLOY) up -d
+
+## A stack started before 2026-12-30 ran as "nexus-edge-aquarium": its data is moved to the new name once, before the start
+rename-stack:
+	@./scripts/rename-stack.sh nexus-edge-aquarium rasbora-aquarium
 
 ## Stop everything (keeps volumes/data - postgres etc. survive).
 down:
@@ -43,7 +47,7 @@ pull:
 ## Does NOT touch postgres/redis/rabbitmq/EdgeX - safe to run
 ## repeatedly without disturbing running data. This is the one you run
 ## after a GitHub Actions build finishes.
-deploy: pull
+deploy: rename-stack pull
 	$(COMPOSE_DEPLOY) up -d $(DEPLOYED)
 
 ## Restart the 5 deployed services in place (no new pull) - useful

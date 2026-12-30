@@ -15,7 +15,7 @@
 #   docker compose -f docker-compose.yml -f docker-compose.edgex.yml up
 # or: make up-all
 
-name: nexus-edge-aquarium
+name: rasbora-aquarium
 
 # Container logs (json-file) are capped per service: max-size per file, max-file
 # files kept (.env DOCKER_LOG_MAX_SIZE / DOCKER_LOG_MAX_FILE). Unbounded, the
@@ -36,7 +36,7 @@ services:
     # volume works as it is.
     image: timescale/timescaledb:2.17.2-pg16
     command: ["postgres", "-c", "shared_preload_libraries=timescaledb"]
-    container_name: nexus-edge-aquarium-postgres
+    container_name: rasbora-aquarium-postgres
     restart: unless-stopped
     environment:
       POSTGRES_DB: ${POSTGRES_DB}
@@ -47,33 +47,33 @@ services:
     volumes:
       - postgres-data:/var/lib/postgresql/data
     networks:
-      - nexus-edge-aquarium-network
+      - rasbora-aquarium-network
 
   redis:
     logging: *logging
     image: redis:7-alpine
-    container_name: nexus-edge-aquarium-redis
+    container_name: rasbora-aquarium-redis
     restart: unless-stopped
     networks:
-      - nexus-edge-aquarium-network
+      - rasbora-aquarium-network
 
   rabbitmq:
     logging: *logging
     image: rabbitmq:4-management-alpine
-    container_name: nexus-edge-aquarium-rabbitmq
+    container_name: rasbora-aquarium-rabbitmq
     restart: unless-stopped
     environment:
       RABBITMQ_DEFAULT_USER: ${RABBITMQ_DEFAULT_USER}
       RABBITMQ_DEFAULT_PASS: ${RABBITMQ_DEFAULT_PASS}
     networks:
-      - nexus-edge-aquarium-network
+      - rasbora-aquarium-network
 
   orchestrator:
     logging: *logging
     build:
       context: ${RASBORA_SOURCE_PATH:-${NEXUS_EDGE_SOURCE_PATH}}
       dockerfile: apps/orchestrator/Dockerfile
-    container_name: nexus-edge-aquarium-orchestrator
+    container_name: rasbora-aquarium-orchestrator
     restart: unless-stopped
     env_file: .env
     environment:
@@ -99,14 +99,14 @@ services:
     ports:
       - "${ORCHESTRATOR_PORT}:${ORCHESTRATOR_PORT}"
     networks:
-      - nexus-edge-aquarium-network
+      - rasbora-aquarium-network
 
   api:
     logging: *logging
     build:
       context: ${RASBORA_SOURCE_PATH:-${NEXUS_EDGE_SOURCE_PATH}}
       dockerfile: apps/api/Dockerfile
-    container_name: nexus-edge-aquarium-api
+    container_name: rasbora-aquarium-api
     restart: unless-stopped
     # Service->Commands (AGENTS_TO_DO.md, 2026-08-30) - Docker's own
     # default AppArmor profile ("docker-default") blocks a container from
@@ -173,21 +173,21 @@ services:
       # connect-time check reports the commands unavailable).
       - /run/dbus/system_bus_socket:/run/dbus/system_bus_socket
     networks:
-      - nexus-edge-aquarium-network
+      - rasbora-aquarium-network
 
   messaging-gateway:
     logging: *logging
     build:
       context: ${RASBORA_SOURCE_PATH:-${NEXUS_EDGE_SOURCE_PATH}}
       dockerfile: apps/messaging-gateway/Dockerfile
-    container_name: nexus-edge-aquarium-messaging-gateway
+    container_name: rasbora-aquarium-messaging-gateway
     restart: unless-stopped
     env_file: .env
     depends_on:
       - redis
       - rabbitmq
     networks:
-      - nexus-edge-aquarium-network
+      - rasbora-aquarium-network
 
   # Own Dockerfile + build context (extension points design, Rasbora
   # AGENTS_TO_DO.md 2026-07-28/29) - see apps/ui/Dockerfile's header comment
@@ -208,7 +208,7 @@ services:
         VITE_NODE_ENV: ${NODE_ENV:-production}
         VITE_SIMULATION_BADGE: ${SIMULATION_BADGE:-}
         VITE_DEFAULT_THEME: ${DEFAULT_THEME:-auto}
-    container_name: nexus-edge-aquarium-ui
+    container_name: rasbora-aquarium-ui
     restart: unless-stopped
     env_file: .env
     depends_on:
@@ -217,10 +217,10 @@ services:
     ports:
       - "${UI_PORT}:80"
     networks:
-      - nexus-edge-aquarium-network
+      - rasbora-aquarium-network
 
 networks:
-  nexus-edge-aquarium-network: {}
+  rasbora-aquarium-network: {}
 
 volumes:
   postgres-data:
