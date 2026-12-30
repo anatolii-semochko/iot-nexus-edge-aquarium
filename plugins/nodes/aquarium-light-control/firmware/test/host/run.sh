@@ -1,7 +1,7 @@
 #!/bin/sh
 # The host check of the firmware's object dictionary (no board needed): od.cpp
 # against the node type's node.yaml (od_dump.cpp; the library's test/od_check.py); the CANopen
-# layer itself - the core's library (nexus-edge devices/firmware-lib/canopen-node,
+# layer itself - the core's library (Rasbora devices/firmware-lib/canopen-node,
 # its test/run.sh). Run from the firmware directory.
 set -e
 co=../../../../../nexus-edge/devices/firmware-lib/canopen-node/src

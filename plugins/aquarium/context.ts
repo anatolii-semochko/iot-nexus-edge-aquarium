@@ -1,7 +1,7 @@
 /**
  * Aquarium topology for orchestrator-side processes (AGENTS_TO_DO.md
  * 2026-10-09) - everything is found by id and role, never by name
- * (nexus-edge AGENTS.md section 87):
+ * (Rasbora AGENTS.md section 87):
  * - the aquarium = its Aquarium Control node (the process's own node_id);
  * - its modules = nodes whose parent_id is that node;
  * - each device = `capabilities.role` within its node (roles are unique
@@ -43,7 +43,7 @@ export interface Topology {
   fetchedAt: number;
 }
 
-// The caches below are dropped by change events (nexus-edge
+// The caches below are dropped by change events (Rasbora
 // changeEvents.ts - a row of a watched table changed); their TTLs are the
 // last safety net only (AGENTS_TO_DO.md 2026-10-16, item 10).
 const TOPOLOGY_TTL_MS = 5 * 60_000;
@@ -95,7 +95,7 @@ let fleet: { at: number; value: Promise<Fleet> } | null = null;
 const topologies = new Map<number, { at: number; value: Promise<Topology> }>();
 
 /** The fleet's nodes and processes (cached TOPOLOGY_TTL_MS). */
-// eslint-disable-next-line @typescript-eslint/no-explicit-any -- apiClient lives in nexus-edge's orchestrator package
+// eslint-disable-next-line @typescript-eslint/no-explicit-any -- apiClient lives in Rasbora's orchestrator package
 export function cachedFleet(apiClient: any): Promise<Fleet> {
   if (fleet && Date.now() - fleet.at < TOPOLOGY_TTL_MS) return fleet.value;
   const value = Promise.all([apiClient.listNodes(), apiClient.listProcesses()]).then(([nodes, processes]) => ({ nodes, processes }));
@@ -113,7 +113,7 @@ export function invalidateTopologies(): void {
   topologies.clear();
 }
 
-// eslint-disable-next-line @typescript-eslint/no-explicit-any -- apiClient lives in nexus-edge's orchestrator package (see aquarium-light-control/process.ts header)
+// eslint-disable-next-line @typescript-eslint/no-explicit-any -- apiClient lives in Rasbora's orchestrator package (see aquarium-light-control/process.ts header)
 export function createTopologyCache(apiClient: any) {
   async function load(aquariumNodeId: number): Promise<Topology> {
     const { nodes, processes } = await cachedFleet(apiClient);
@@ -341,7 +341,7 @@ export async function driveNodeSignaling(
 const DEFAULT_HOLD_MS = 10_000;
 
 /**
- * A process's pending one-shot commands (nexus-edge process_commands - a
+ * A process's pending one-shot commands (Rasbora process_commands - a
  * calibration start, a replacement done, a test; AGENTS_TO_DO.md
  * 2026-10-16, tech debt 6 - no longer `config.actionRequest`): each is
  * applied as the request `{id, action, ...params}` and reported done
@@ -403,7 +403,7 @@ export function aquariumHoldMs(code: string): number {
 
 /**
  * Current values of several devices in ONE call (core's POST
- * /devices/values, nexus-edge AGENTS.md section 88) - instead of one GET
+ * /devices/values, Rasbora AGENTS.md section 88) - instead of one GET
  * /devices/:id (= one EdgeX round trip) per device per tick. Ids may
  * repeat or be undefined. A device the batch couldn't read maps to
  * undefined, like a failed single read. Falls back to single reads

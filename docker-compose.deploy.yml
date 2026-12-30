@@ -8,18 +8,18 @@
 # Manual deploy, run on the Pi itself over SSH (no automation yet - see
 # AGENTS_TO_DO.md's own note on why):
 #
-#   export CORE_DEPLOY_TAG=feature-development-2   # nexus-edge's own branch tag
+#   export CORE_DEPLOY_TAG=feature-development-2   # Rasbora's own branch tag
 #   export UI_DEPLOY_TAG=feat-development-2        # this repo's own branch tag
 #   docker compose -f docker-compose.yml -f docker-compose.edgex.yml -f docker-compose.deploy.yml \
 #     pull api orchestrator ui messaging-gateway device-service
 #   docker compose -f docker-compose.yml -f docker-compose.edgex.yml -f docker-compose.deploy.yml \
 #     up -d api orchestrator ui messaging-gateway device-service
 #
-# TWO separate tag vars, not one - nexus-edge and nexus-edge-aquarium's
+# TWO separate tag vars, not one - Rasbora and nexus-edge-aquarium's
 # own branch NAMES don't have to match (confirmed live 2026-08-27:
 # "feature/development-2" vs "feat/development-2"), so their pushed
 # image tags don't either. CORE_DEPLOY_TAG covers the 4 images built by
-# nexus-edge's own workflow (api/orchestrator/device-service/
+# Rasbora's own workflow (api/orchestrator/device-service/
 # messaging-gateway - all project-agnostic, same image regardless of
 # which target project deploys them); UI_DEPLOY_TAG covers the one
 # image built by this repo's own workflow. Each is a branch name with

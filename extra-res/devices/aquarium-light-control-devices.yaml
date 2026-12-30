@@ -1,6 +1,6 @@
 # The "aquarium-light-control" node's device instances (Node Aquarium
 # Light.txt, AGENTS_TO_DO.md 2026-08-23) - node type + device types are
-# defined in nexus-edge core's own Library (devices/), this project only
+# defined in Rasbora core's own Library (devices/), this project only
 # owns the real instance below. `backend: virtual` for all 21 devices -
 # same dev-first precedent every other node this session followed
 # (components not yet ordered).
@@ -168,7 +168,7 @@ deviceList:
   # The physical board on the CAN bus (2026-12-06; firmware
   # plugins/nodes/aquarium-light-control/firmware/src/config.h, "CAN"):
   # the same shared one-value profiles, each device's frame in its own
-  # transport canId (nexus-edge device-service, per-device CAN mapping).
+  # transport canId (Rasbora device-service, per-device CAN mapping).
   # The virtual entries above stay - the simulated twins (a simulated node,
   # the demo) - migration 047 points the devices here.
   - name: "aquarium-light-can-heartbeat"

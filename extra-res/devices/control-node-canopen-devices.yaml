@@ -1,6 +1,6 @@
 # The control node on CANopen (firmware 2.0, 2026-12-21, iot PLAN_SIMULATION.md stage 6): the same devices as
 # the board's 1.x frames (control-node-devices.yaml - control-node-pulse / -heartbeat, control-node-can-*), as
-# objects of the node's dictionary (nexus-edge devices/nodes/control-node/node.yaml canopen): the mirrors, the
+# objects of the node's dictionary (Rasbora devices/nodes/control-node/node.yaml canopen): the mirrors, the
 # enclosure's air and the Pi's rail from the TPDOs (nothing asked), the pulse (each write one pulse) and the fan
 # command over SDO; heartbeatTimeoutMs - CiA 301's consumer time. The node-ID - 1 (the firmware's
 # CANOPEN_NODE_ID). Migration 052 moves the rows here - together with the board's flash to 2.0.

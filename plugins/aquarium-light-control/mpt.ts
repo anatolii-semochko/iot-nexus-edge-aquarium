@@ -125,7 +125,7 @@ const EMPTY_MPT: Mpt = {
   plantMaxTotalWh: null,
 };
 
-// `processes` is nexus-edge core's own table, reachable here because
+// `processes` is Rasbora core's own table, reachable here because
 // core's apiPlugins.ts hands this plugin the same shared `pool` it
 // uses itself (api.ts's own header comment) - a plain SELECT against
 // it, no import of core's own route module needed.

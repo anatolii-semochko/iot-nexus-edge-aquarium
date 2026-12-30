@@ -2,7 +2,7 @@
  * "aquarium-light-simulation" process kind - a Simulation process
  * (AGENTS_TO_DO.md, 2026-08-29) for the aquarium-light-control node's own
  * `light-power-actual` devices (readOnly Watts sensor, real EdgeX
- * profile - see nexus-edge core's PUT /devices/:id/simulate-auto's own
+ * profile - see Rasbora core's PUT /devices/:id/simulate-auto's own
  * comment for why this needs that route rather than .../reading). Ramps
  * each channel's simulated actual power toward its own `light-power-
  * target` value over successive ticks, the same soft-start behavior a
@@ -12,7 +12,7 @@
  * grace-period error check permanently false-positive on a fully virtual
  * node - see that file's own step 5).
  *
- * Auto-activated by nexus-edge core's routes/nodes.ts `PATCH
+ * Auto-activated by Rasbora core's routes/nodes.ts `PATCH
  * /nodes/:id/simulated` (Phase 0) - this runner only checks
  * `process.status`, sleeping immediately when it's "off" (the light node
  * isn't currently in simulated mode). One process for all the channels:
@@ -24,7 +24,7 @@
 import { channelPairs, createNodeRoleCache } from "../aquarium-light-control/lightDevices.ts";
 import { wem } from "../aquarium/wem.ts";
 
-// eslint-disable-next-line @typescript-eslint/no-explicit-any -- registry/apiClient/logger types live in nexus-edge's own orchestrator package, not importable here (see aquarium-light-control/process.ts's own file header for the full reasoning - same dependency-free plugin mechanism).
+// eslint-disable-next-line @typescript-eslint/no-explicit-any -- registry/apiClient/logger types live in Rasbora's own orchestrator package, not importable here (see aquarium-light-control/process.ts's own file header for the full reasoning - same dependency-free plugin mechanism).
 export default function registerAquariumLightSimulation(register: any, { apiClient, logger, onEntityChange }: any): void {
   // Per-channel in-memory "last simulated actual" (resets cleanly on
   // orchestrator restart, same defensive stance as aquarium-light-
@@ -102,7 +102,7 @@ export default function registerAquariumLightSimulation(register: any, { apiClie
     const errorEntries: { code: string; level: number; text: string }[] = [];
 
     // Every channel's target and actual in ONE batch read (core POST
-    // /devices/values, nexus-edge AGENTS.md section 88); the targets' static
+    // /devices/values, Rasbora AGENTS.md section 88); the targets' static
     // capabilities (min/max) from a cache refreshed hourly.
     const valid = channels.filter((c: any) => c?.targetDeviceId !== undefined && c?.actualDeviceId !== undefined);
     const batch = await readBatch(valid.flatMap((c: any) => [c.targetDeviceId, c.actualDeviceId]));

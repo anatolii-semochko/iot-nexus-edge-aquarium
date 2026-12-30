@@ -2,15 +2,15 @@ name: Build and push UI image
 
 # Cloud build -> deploy on Pi (AGENTS_TO_DO.md, 2026-08-27). Unlike
 # api/orchestrator/device-service/messaging-gateway (built once, generic,
-# in nexus-edge's own repo - see that repo's own
+# in Rasbora's own repo - see that repo's own
 # .github/workflows/build-push.yml), the `ui` image bakes THIS project's
 # own private plugins/ into the Vite bundle at build time (see
 # apps/ui/Dockerfile's own header comment) - it needs both this repo and
-# nexus-edge core checked out together, the same "additional_contexts"
+# Rasbora core checked out together, the same "additional_contexts"
 # shape docker-compose.yml already uses locally
-# (context: . + additional_contexts.nexus-edge: NEXUS_EDGE_SOURCE_PATH).
+# (context: . + additional_contexts.rasbora: RASBORA_SOURCE_PATH).
 #
-# Requires a repo secret NEXUS_EDGE_ACCESS_PAT - a fine-grained PAT with
+# Requires a repo secret RASBORA_ACCESS_PAT - a fine-grained PAT with
 # read-only "Contents" access to the rasbora repo (private repo,
 # this workflow's own default GITHUB_TOKEN can only read the repo it
 # runs in). Create it as a GitHub Settings -> Developer settings ->
@@ -18,9 +18,9 @@ name: Build and push UI image
 # repo's own Settings -> Secrets and variables -> Actions - a manual,
 # one-time setup step, not something this workflow can do for itself.
 #
-# Which nexus-edge branch to pair with: same branch name if it exists
+# Which Rasbora branch to pair with: same branch name if it exists
 # there too (keeps a feature branch's own UI paired with the matching
-# core changes), else nexus-edge's own default branch - lets "switch
+# core changes), else Rasbora's own default branch - lets "switch
 # branch" stay meaningful even when only one side of a change has a
 # same-named branch.
 
@@ -41,10 +41,10 @@ jobs:
       - name: Checkout nexus-edge-aquarium
         uses: actions/checkout@v4
 
-      - name: Resolve matching nexus-edge branch
+      - name: Resolve matching Rasbora branch
         id: core-ref
         env:
-          GH_TOKEN: ${{ secrets.NEXUS_EDGE_ACCESS_PAT }}
+          GH_TOKEN: ${{ secrets.RASBORA_ACCESS_PAT || secrets.NEXUS_EDGE_ACCESS_PAT }}
         run: |
           set -e
           repo="${{ github.repository_owner }}/rasbora"
@@ -59,13 +59,13 @@ jobs:
             echo "ref=${default_branch}" >> "$GITHUB_OUTPUT"
           fi
 
-      - name: Checkout nexus-edge (core)
+      - name: Checkout Rasbora (core)
         uses: actions/checkout@v4
         with:
           repository: ${{ github.repository_owner }}/rasbora
           ref: ${{ steps.core-ref.outputs.ref }}
-          token: ${{ secrets.NEXUS_EDGE_ACCESS_PAT }}
-          path: nexus-edge-src
+          token: ${{ secrets.RASBORA_ACCESS_PAT || secrets.NEXUS_EDGE_ACCESS_PAT }}
+          path: rasbora-src
 
       - name: Compute branch-based image tag
         id: tag
@@ -85,7 +85,7 @@ jobs:
           context: .
           file: apps/ui/Dockerfile
           build-contexts: |
-            nexus-edge=nexus-edge-src
+            rasbora=rasbora-src
           build-args: |
             VITE_PROJECT_NAME=Rasbora Aquarium
           platforms: linux/arm64

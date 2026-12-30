@@ -105,7 +105,7 @@ sql = [
     "-- Generated together with extra-res/devices/aquarium-NN-devices.yaml (keep",
     "-- in sync): the devices are cloned from the Planted Tank's seed rows",
     "-- (migrations/022, 035) by role, the EdgeX names carry the new seed key",
-    "-- (nexus-edge AGENTS.md section 87). Idempotent: ON CONFLICT on seed_key /",
+    "-- (Rasbora AGENTS.md section 87). Idempotent: ON CONFLICT on seed_key /",
     "-- edgex_device_name, NOT EXISTS per node for the processes.",
     "",
 ]

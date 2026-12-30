@@ -1,36 +1,36 @@
 # Unlike apps/api/apps/orchestrator/device-service (runtime directory
-# scan/env-driven, nexus-edge's own Dockerfile reused unmodified), the
+# scan/env-driven, Rasbora's own Dockerfile reused unmodified), the
 # UI can't load a plugin at runtime - Vite bundles everything into one
 # static JS file at build time. This project's own Dockerfile is
 # required (extension points design, AGENTS_TO_DO.md 2026-07-28/29): the build
-# needs to see BOTH nexus-edge's source AND this project's own plugins/
+# needs to see BOTH Rasbora's source AND this project's own plugins/
 # at once. Uses BuildKit's additional_contexts (docker-compose.yml's
-# "nexus-edge" named context, pointed at NEXUS_EDGE_SOURCE_PATH) rather
-# than a shared parent directory context - works for nexus-edge checked
+# "rasbora" named context, pointed at RASBORA_SOURCE_PATH) rather
+# than a shared parent directory context - works for Rasbora checked
 # out anywhere on disk, not just as a sibling directory.
 FROM node:22-alpine AS base
 WORKDIR /workspace
 RUN corepack enable
 
 FROM base AS deps
-COPY --from=nexus-edge pnpm-workspace.yaml package.json pnpm-lock.yaml* ./
-COPY --from=nexus-edge apps/ui/package.json apps/ui/package.json
-RUN pnpm install --frozen-lockfile --filter @nexus-edge/ui...
+COPY --from=rasbora pnpm-workspace.yaml package.json pnpm-lock.yaml* ./
+COPY --from=rasbora apps/ui/package.json apps/ui/package.json
+RUN pnpm install --frozen-lockfile --filter @rasbora/ui...
 
 FROM deps AS build
-COPY --from=nexus-edge apps/ui apps/ui
-# devices/ - nexus-edge's own Library UI components (AGENTS.md section
-# 7), needed the same way nexus-edge's own Dockerfile needs it.
-COPY --from=nexus-edge devices devices
+COPY --from=rasbora apps/ui apps/ui
+# devices/ - Rasbora's own Library UI components (AGENTS.md section
+# 7), needed the same way Rasbora's own Dockerfile needs it.
+COPY --from=rasbora devices devices
 # the user guide - the Docs page renders it (docs/guide, one source with the site and the AI)
-COPY --from=nexus-edge docs/guide docs/guide
+COPY --from=rasbora docs/guide docs/guide
 # this project's own guide pages (docs/guide here - the aquarium package's), merged into the same tree
 COPY docs/guide docs/guide
 # plugins/ - this project's own DNP UI components, from THIS project's
-# own build context (not the nexus-edge named context).
+# own build context (not the Rasbora named context).
 # apps/ui/vite.config.mjs's 'plugins/' alias + pluginDeviceTypes.js's
 # import.meta.glob pick this up at build time, the same convention
-# nexus-edge's own devices/ uses for built-ins - no nexus-edge code
+# Rasbora's own devices/ uses for built-ins - no Rasbora code
 # change needed per plugin.
 COPY plugins plugins
 ARG VITE_PROJECT_NAME=Rasbora
@@ -47,9 +47,9 @@ ENV VITE_SIMULATION_BADGE=$VITE_SIMULATION_BADGE
 # the theme before the person chose one - auto / light / dark (appEnv.js DEFAULT_THEME; 2026-12-01)
 ARG VITE_DEFAULT_THEME=auto
 ENV VITE_DEFAULT_THEME=$VITE_DEFAULT_THEME
-RUN pnpm --filter @nexus-edge/ui build
+RUN pnpm --filter @rasbora/ui build
 
 FROM nginx:1.27-alpine AS runtime
 COPY --from=build /workspace/apps/ui/build /usr/share/nginx/html
-COPY --from=nexus-edge apps/ui/nginx.conf.template /etc/nginx/templates/default.conf.template
+COPY --from=rasbora apps/ui/nginx.conf.template /etc/nginx/templates/default.conf.template
 EXPOSE 80

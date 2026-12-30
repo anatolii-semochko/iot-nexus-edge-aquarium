@@ -11,7 +11,7 @@ reference.
 Written by analogy with every other node's own firmware in this repo.
 
 **Firmware 2.0 (2026-12-21)** - a CANopen node (CiA 301; iot
-PLAN_SIMULATION.md) on the core's compact node library (nexus-edge
+PLAN_SIMULATION.md) on the core's compact node library (Rasbora
 `devices/firmware-lib/canopen-node`, `lib_extra_dirs` from the sibling
 checkout): builds (flash 57 %), its dictionary `src/od.cpp` = `../node.yaml`
 `canopen` (`test/host/run.sh`). The display's text is the VISIBLE_STRING

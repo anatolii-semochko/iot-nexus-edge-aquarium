@@ -7,7 +7,7 @@ import type { CalcMethod } from "./curveShape.ts";
 // Light templates (Node Aquarium Light.txt, AGENTS_TO_DO.md 2026-08-23,
 // item 3 "Templates") - see migrations/004_create_light_templates.sql's
 // own header comment for the full schema reasoning. CRUD, same shape as
-// nexus-edge core's own device-groups.ts/messageGroups.ts routes - no
+// Rasbora core's own device-groups.ts/messageGroups.ts routes - no
 // requireAuth here either, matching every sibling group-CRUD route
 // there (README.md's own documented gap: per-endpoint API authorization
 // isn't built yet, only UI login is).
@@ -1371,7 +1371,7 @@ export default async function (
     return status === 200 ? result : reply.code(status).send(result);
   });
 
-  // The AI Assistant's view of today's light (nexus-edge ai/tools.ts, a
+  // The AI Assistant's view of today's light (Rasbora ai/tools.ts, a
   // DNP's own read tool): the plan the light actually runs - hour by hour,
   // its peak, its energy, the Day Profile's periods with their spectrum
   // templates - not the raw per-minute table.
