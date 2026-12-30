@@ -59,7 +59,7 @@ They supersede the earlier two-node "Aquarium node / Service node" target
    images and the demo stand go on rasbora.org (nexus-edge.xyz and
    .fun are reserves). That is a separate, later step.
 
-**Repositories.** Rasbora and nexus-edge-aquarium are public (this
+**Repositories.** Rasbora and rasbora-aquarium are public (this
 one since 2026-12-26). The code - Apache-2.0 (`LICENSE`); the pictures,
 the screenshots and the name are not covered (`NOTICE`). "Private"
 below, said of a package, means "of this project, not of the core".
@@ -193,7 +193,7 @@ devices/nodes/control-node/docs/README.md):
 CAN on the Pi (2026-11-28, Raspberry Control Board prototype: MCP2515 on
 SPI0, `dtoverlay=mcp2515-can0,oscillator=8000000,interrupt=25`): the host's
 `can0` lives inside device-service's network namespace. The unit
-`systemd/nexus-edge-can-attach.service` (`make install-can-autostart`) runs
+`systemd/rasbora-can-attach.service` (`make install-can-autostart`) runs
 `scripts/wait-and-attach-can-bus.sh` permanently - it attaches at boot and
 again whenever device-service restarts or is recreated (its namespace dies,
 `can0` falls back to the host - it was a boot-time one-shot before and the
@@ -900,7 +900,7 @@ directly beneath it rather than in a side panel.
   створи просто прев'ю компоненти... заповнимо пізніше, коли
   виправимо program preview") - the real version will reuse
   `ProgramDiagram` once Program preview itself gets revisited.
-- New generic primitives added to **core** (`nexus-edge`, a separate
+- New generic primitives added to **core** (`rasbora`, a separate
   git repo from this project): `useConfirmModal.jsx` (`src/hooks`) -
   this codebase had no confirm-before-destructive-action dialog
   anywhere before this (confirmed by grepping the whole UI source);
@@ -4592,14 +4592,14 @@ The other four were real, smaller UI items:
   (`1: Regular grow, 2: Fast grow, ...`) - now just `m.periods.length`,
   full detail moved to the cell's own `title` tooltip instead of being
   removed outright.
-- A real page-width bug, traced to `nexus-edge` CORE (not this
+- A real page-width bug, traced to `rasbora` CORE (not this
   project): `ProcessesTable.jsx`'s own expanded-row cell had no width
   ceiling on whatever Panel it renders, so this project's own widened
   Month/Year Profiles tables (10 columns after this week's "Max Total"
   work) could inflate the whole Processes page - identical root cause
   to this file's own "Power Curves polish: Editor width/scroll fix"
   (2026-09-04) entry above, just one level further out (CORE's own
-  table, not this project's). Fixed in `nexus-edge`'s own AGENTS.md
+  table, not this project's). Fixed in `rasbora`'s own AGENTS.md
   (section 78) and repo, not here - see that entry for the full
   writeup; only noted here because the SYMPTOM was reported against
   this project's own Month Profiles tab.
@@ -4608,9 +4608,9 @@ Rebuilt `ui` (bundles both repos' source via `additional_contexts`)
 after each of the two rounds of changes above. Live-verified all four
 UI items in the browser (Control tab, Day Curves, Month Profiles, Week
 Profiles) and the CORE fix via a before/after `body.scrollWidth`
-check (see `nexus-edge` AGENTS.md section 78 for the numbers).
+check (see `rasbora` AGENTS.md section 78 for the numbers).
 
-Committed separately in both repositories (this one and `nexus-edge`),
+Committed separately in both repositories (this one and `rasbora`),
 neither pushed.
 
 **"Common vs Plant" split for Max and Max Total (2026-09-19).** User's
@@ -4688,7 +4688,7 @@ through Week Profiles too (confirmed live).
 
 Rebuilt `api` (migration + row-type changes) then `ui` (table +
 Control tab changes) separately, live-verified each. Committed in
-`nexus-edge-aquarium` only this round (no CORE changes needed), not
+`rasbora-aquarium` only this round (no CORE changes needed), not
 pushed.
 
 **Total was an idealized ceiling, not what actually gets delivered -
@@ -4757,7 +4757,7 @@ different aggregation rules; flagged in `mpt.ts`'s own header comment,
 not fixed here since it wasn't what was reported.
 
 Rebuilt `api` then `ui`, live-verified. Committed in
-`nexus-edge-aquarium` only, not pushed.
+`rasbora-aquarium` only, not pushed.
 
 **The flagged gap above got flagged again, immediately, with a concrete
 repro (2026-09-19, fourth "Total <= Max Total" round) - fixed for
@@ -4811,7 +4811,7 @@ dataset are still stale from before ANY of today's rounds (e.g. Month
 next save, same as every prior MPT-column migration.
 
 Rebuilt `api` then `ui`, live-verified end to end across Month/Week/
-Day Profiles. Committed in `nexus-edge-aquarium` only, not pushed.
+Day Profiles. Committed in `rasbora-aquarium` only, not pushed.
 
 **Control tab diagram shape mismatch, real root cause found (2026-09-19,
 fifth round on this feature area) - the user had reported this exact
@@ -4958,7 +4958,7 @@ this and how it could be fixed) rather than picking one unilaterally.
 Rebuilt `api` (no image rebuild needed - `plugins/` is a `:ro` bind
 mount into the api container, `docker restart` alone picks up `.ts`
 changes) then `ui`, live-verified end to end. Committed in
-`nexus-edge-aquarium` only, not pushed.
+`rasbora-aquarium` only, not pushed.
 
 **Round 7 (2026-09-20) - proactive conflict detection, four-part plan
 agreed with the user, step 1 implemented.** Following the item-3
@@ -5024,7 +5024,7 @@ Control-tab ceiling) not yet implemented - next up per the agreed
 sequence (2 depends on 1; 4 is independent; 3 depends on 1-2).
 
 Rebuilt `ui` only (pure frontend change, no `api`/migration involved
-yet), live-verified. Committed in `nexus-edge-aquarium` only, not
+yet), live-verified. Committed in `rasbora-aquarium` only, not
 pushed.
 
 **Round 7 step 2 (2026-09-20) - cascaded conflict propagation +
@@ -5104,7 +5104,7 @@ confirmed live matching the API's own per-table conflict counts exactly
 
 Rebuilt `api` then `ui`, live-verified end to end (including running
 `migrate-extra` explicitly for the new columns). Committed in
-`nexus-edge-aquarium` only, not pushed.
+`rasbora-aquarium` only, not pushed.
 
 **Round 7 step 4 (2026-09-20) - Control tab's dynamic Y-axis ceiling,
 independent of steps 2-3.** `resolveDay` (`dmctw.ts`) now carries
@@ -5246,7 +5246,7 @@ direct `document.querySelectorAll` check of `<line>` counts per small
 preview (Day: 4 for a 5-period row; Week: 6 for every row, fixed;
 Month/Year: 0 for single-period rows, matching counts for multi-period
 ones) rather than eyeballing 1px lines at thumbnail scale. Committed in
-`nexus-edge-aquarium` only, not pushed.
+`rasbora-aquarium` only, not pushed.
 
 **Round 9 (2026-09-20) - six more cosmetic items, again UI-only.**
 
@@ -5365,7 +5365,7 @@ straight into this file's own `!!! ДОДАТКОВО` block right after Round
 Rebuilt `ui` only. Live-verified via a direct
 `document.querySelectorAll('[title="Scroll to pan"]').length === 0` at
 default zoom, plus hover screenshots confirming the amber wash on
-Week/Month/Year period rows. Committed in `nexus-edge-aquarium` only,
+Week/Month/Year period rows. Committed in `rasbora-aquarium` only,
 not pushed.
 
 **Round 9 correction (2026-09-20) - the user rejected the commit above
@@ -5490,7 +5490,7 @@ approximately), a deliberately unequal 1-day/7-day test case for item
 as "still broken"), and native `HTMLSelectElement` setter +
 `dispatchEvent` instead of pixel-coordinate clicks for the dropdown
 interactions that kept missing their target. Committed in
-`nexus-edge-aquarium` only, not pushed.
+`rasbora-aquarium` only, not pushed.
 
 **Round 9 correction 2 (2026-09-20) - two more items from the same
 correction round, found after the commit above: the border accent
@@ -5541,7 +5541,7 @@ Rebuilt `ui` only. Verified item 2 via `getBoundingClientRect` on the
 "Total" table header before/after a scripted zoom-selector change
 (exact px deltas, not a screenshot glance) - `contain: layout`'s own
 failure was caught the same way, before it got committed as a false
-fix. Committed in `nexus-edge-aquarium` only, not pushed.
+fix. Committed in `rasbora-aquarium` only, not pushed.
 
 **Round 9 correction 3 (2026-09-20) - Week Profiles' own periods table
 still didn't match Month/Year after two rounds of hand-tuning (border
@@ -5576,7 +5576,7 @@ Week Profile's Monday-Sunday rows shows the ring hugging the select
 tightly (no bloat), and `getBoundingClientRect().height` on a Week
 period row vs. a Month period row both measured exactly `39` (px) -
 genuinely identical, not just visually close. Committed in
-`nexus-edge-aquarium` only, not pushed.
+`rasbora-aquarium` only, not pushed.
 
 **Round 10 (2026-09-21) - Week/Month/Year Profiles' own big diagram
 and small row Preview were drawing a red/green "curve" that never
@@ -5650,7 +5650,7 @@ drawn); (b) Week Profiles' Regular row - labels unchanged (`Mo`..`Su`
 likewise confirmed via zoomed screenshot showing labels `2`-`12`
 cleanly spaced with no overlap. All three tabs' small row Previews
 were also visually confirmed (list-view screenshots) to show only
-blue divider lines, no curve. Committed in `nexus-edge-aquarium`
+blue divider lines, no curve. Committed in `rasbora-aquarium`
 only, not pushed.
 
 **Unrelated data anomaly found during this round's live-testing, not
@@ -5698,7 +5698,7 @@ rows) landed on a period row's own delete icon instead of the form's
 DRAFT only - caught immediately via screenshot, `Cancel` (not `Save`)
 discarded it, and `psql` confirmed the stored row still has all 13
 periods (`jsonb_array_length` unchanged) - nothing was ever
-persisted. Committed in `nexus-edge-aquarium` only, not pushed.
+persisted. Committed in `rasbora-aquarium` only, not pushed.
 
 **Round 10 correction 2 (2026-09-21) - Week Profiles' own diagram
 needed the SAME shift, but by rotation rather than subtraction: "На
@@ -5733,7 +5733,7 @@ Hover verified by dispatching a real `mouseenter` on the Monday row
 the resulting highlight `<rect>`'s own `x`/`width` attributes:
 `172.29`/`172.29` against a `1206`px chart width - `1206 / 7 =
 172.29`, i.e. exactly unit `[1, 2)`, the "Mo"-labeled segment, not
-`[0, 1)` ("Su"). Committed in `nexus-edge-aquarium` only, not pushed.
+`[0, 1)` ("Su"). Committed in `rasbora-aquarium` only, not pushed.
 
 **Test/Stop playback epic (2026-09-21) - a shared "play this live for N
 seconds, then auto-revert" button wired into every profile-hierarchy
@@ -5887,8 +5887,8 @@ devices → button flips to Stop within ~2-3s (not up to 5s, thanks to
 `triggerUrgentBroadcast`) → Test completes on its own after
 `durationMs` → button reverts to Play → device output and
 `process.mode`/`metrics.test` return to normal AUTO. Committed across
-`nexus-edge` (`f841f5e`, core's `apiPlugins.ts` extension point) and
-`nexus-edge-aquarium` (`401fe80` firmware+docs, `1b896bb` backend
+`rasbora` (`f841f5e`, core's `apiPlugins.ts` extension point) and
+`rasbora-aquarium` (`401fe80` firmware+docs, `1b896bb` backend
 architecture, `ca46819` shared button+client, `9f70ba2` Day Curves,
 `62b0b5c` Day Profiles, `14a3bda` Spectrum Profiles, `58f7360` Control
 tab redesign).
@@ -8018,7 +8018,7 @@ core's way (Rasbora AGENTS.md "The interface's languages"): each file
 `const t = packageT('<plugin>')` (or `tr`), the texts in `t(...)`, the
 translations in `ui/locales/{uk,de,es}.json` (English is the key). New code:
 run the core's `scripts/i18n-wrap.mjs` on it and check with
-`scripts/i18n-check.mjs --plugins ../nexus-edge-aquarium/plugins`. The
+`scripts/i18n-check.mjs --plugins ../rasbora-aquarium/plugins`. The
 server's texts (maintenance items, messages) stay English for now.
 
 ## Messages in the interface's language (2026-11-08)
@@ -8125,7 +8125,7 @@ with it - migration 051).
   over SDO. **Migration 051** moves the rows there and makes the node canopen
   - apply it TOGETHER with the flash: a 1.x board answers none of it.
 - **The demo** runs the light as node 10 of the device emulator on can-hub
-  (nexus-edge-tech migration 102), built from the same node.yaml.
+  (rasbora-site migration 102), built from the same node.yaml.
 - The simulated twins are not read any more (Rasbora, 2026-12-21): the
   Pi's control node and camera twins are ignored; a node is simulated
   through emulated lines (Rasbora AGENTS.md "Device emulator").

@@ -108,9 +108,9 @@ to talk about it - [the author](#author).
 Docker with Compose, and the core beside this repository:
 
 ```
-git clone https://github.com/anatolii-semochko/rasbora.git nexus-edge
-git clone https://github.com/anatolii-semochko/rasbora-aquarium.git nexus-edge-aquarium
-cd nexus-edge-aquarium
+git clone https://github.com/anatolii-semochko/rasbora.git rasbora
+git clone https://github.com/anatolii-semochko/rasbora-aquarium.git rasbora-aquarium
+cd rasbora-aquarium
 cp .env.example .env      # set the passwords, the ports, TZ and RASBORA_SOURCE_PATH
 docker compose -f docker-compose.yml -f docker-compose.edgex.yml up -d --build
 ```

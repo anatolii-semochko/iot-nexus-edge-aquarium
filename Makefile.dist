@@ -119,10 +119,14 @@ attach-can-bus:
 ## attach-can-bus automatically on every boot (AGENTS_TO_DO.md,
 ## 2026-08-28 - was manual-only via `make attach-can-bus` until now).
 ## Needs sudo, run interactively. Re-run after editing
-## systemd/nexus-edge-can-attach.service to pick up changes.
+## systemd/rasbora-can-attach.service to pick up changes.
 install-can-autostart:
-	@sudo cp systemd/nexus-edge-can-attach.service /etc/systemd/system/nexus-edge-can-attach.service
+	@if [ -f /etc/systemd/system/nexus-edge-can-attach.service ]; then \
+	  sudo systemctl disable --now nexus-edge-can-attach.service; \
+	  sudo rm /etc/systemd/system/nexus-edge-can-attach.service; \
+	fi  # the unit under its name of before 2026-12-30
+	@sudo cp systemd/rasbora-can-attach.service /etc/systemd/system/rasbora-can-attach.service
 	@sudo systemctl daemon-reload
-	@sudo systemctl enable nexus-edge-can-attach.service
-	@echo "Installed. Test now without rebooting: sudo systemctl start nexus-edge-can-attach.service"
-	@echo "Check it:                              systemctl status nexus-edge-can-attach.service"
+	@sudo systemctl enable rasbora-can-attach.service
+	@echo "Installed. Test now without rebooting: sudo systemctl start rasbora-can-attach.service"
+	@echo "Check it:                              systemctl status rasbora-can-attach.service"
