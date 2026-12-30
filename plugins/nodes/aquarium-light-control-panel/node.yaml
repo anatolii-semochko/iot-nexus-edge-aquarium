@@ -17,7 +17,7 @@ bus:
   type: canopen
   # CiA 301's heartbeat (0x700 + node-ID, every 0x1017 ms - 1 s) as the
   # device-service's heartbeat consumer sees it: silent longer than timeoutMs -
-  # the node's devices DOWN in EdgeX (nexus-edge, iot PLAN_LIVENESS.md); 3 periods
+  # the node's devices DOWN in EdgeX (Rasbora, iot PLAN_LIVENESS.md); 3 periods
   heartbeat:
     timeoutMs: 3000
 # The node's CANopen object dictionary (iot PLAN_SIMULATION.md stage 6,

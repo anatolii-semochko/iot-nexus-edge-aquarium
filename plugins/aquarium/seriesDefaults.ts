@@ -1,7 +1,7 @@
 /**
  * The aquarium's logged values (AGENTS_TO_DO.md 2026-10-16, the time
  * series): the base process publishes them in `metrics.values` and
- * declares each as a series (nexus-edge `POST /series/declare`) with the
+ * declares each as a series (Rasbora `POST /series/declare`) with the
  * default recording policy below; the core Data Logger writes them, a
  * person tunes the policy in Service -> Settings -> Logs (a declared series
  * keeps a changed policy). The keys are the history's own: a gauge value

@@ -15,7 +15,7 @@ bus:
   type: canopen
   # CiA 301's heartbeat (0x700 + node-ID, every 0x1017 ms - 1 s) as the
   # device-service's heartbeat consumer sees it: silent longer than timeoutMs -
-  # the node's devices DOWN in EdgeX (nexus-edge, iot PLAN_LIVENESS.md); 3 periods
+  # the node's devices DOWN in EdgeX (Rasbora, iot PLAN_LIVENESS.md); 3 periods
   heartbeat:
     timeoutMs: 3000
 # The node's CANopen object dictionary (iot PLAN_SIMULATION.md, 2026-12-21 -
@@ -108,7 +108,7 @@ canopen:
     - { number: 2, eventMs: 500, map: [main-4-actual, main-5-actual, main-6-actual, main-7-actual] }
     - { number: 3, eventMs: 1000, map: [main-0-state, main-1-state, main-2-state, main-3-state, main-4-state, main-5-state, main-6-state, main-7-state] }
     - { number: 4, eventMs: 1000, map: [supply-voltage, faults, warnings] }
-# Optional attachment (nexus-edge AGENTS.md section 87) - the light can
+# Optional attachment (Rasbora AGENTS.md section 87) - the light can
 # also run on its own, unattached.
 parents:
   - aquarium-control

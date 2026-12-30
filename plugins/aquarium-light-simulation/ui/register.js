@@ -1,4 +1,4 @@
-// Private process-kind UI registration (AGENTS.md section 31, nexus-edge
+// Private process-kind UI registration (AGENTS.md section 31, Rasbora
 // core) - same mechanism aquarium-light-control/ui/register.js already
 // uses, loaded by pluginProcessTypes.js's own
 // import.meta.glob('plugins/*/ui/register.js', { eager: true }).

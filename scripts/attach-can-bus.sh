@@ -11,7 +11,7 @@
 # (-cp=keeper.http://edgex-core-keeper:59890 --registry - a container-DNS
 # name, unresolvable under host networking) and cascaded into
 # republishing/rewiring at least 4 other EdgeX compose services just to
-# get comms working again - see nexus-edge's AGENTS.md control-node
+# get comms working again - see Rasbora's AGENTS.md control-node
 # section for the full comparison that led to this choice.
 #
 # NOT wired into `make up-all`/`edgex-up` automatically - CAN hardware

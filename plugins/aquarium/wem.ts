@@ -2,7 +2,7 @@
  * A message in the interface's language (iot AGENTS_TO_DO.md, "WEM translation", 2026-11-07): the English
  * template with its {{placeholders}} and their values - `text` the English filled in (the logs, the search,
  * the AI), `i18n` the template the UI translates in this package's words (its ui/locales). The package itself
- * is added by the orchestrator from the process's kind (nexus-edge apps/orchestrator kindPackages.ts; a copy of nexus-edge devices/lib/wem.ts - a plugin repository imports nothing of the core). The same as the
+ * is added by the orchestrator from the process's kind (Rasbora apps/orchestrator kindPackages.ts; a copy of Rasbora devices/lib/wem.ts - a plugin repository imports nothing of the core). The same as the
  * plugin context's `ctx.wem` - a plain function, for the modules that build messages outside a runner.
  *   warnings.push({ code: "tanks_low", level: 1, ...wem("The tanks are nearly empty") })
  */

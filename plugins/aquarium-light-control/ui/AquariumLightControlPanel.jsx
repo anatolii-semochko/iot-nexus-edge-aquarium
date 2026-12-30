@@ -987,7 +987,7 @@ const ControlTab = ({ process, controls = 'all', height }) => {
  * sub-tab one (src/components/SubTabs, 2026-10-15).
  *
  * This process kind's own *runner* lives in a target project's own
- * plugins/aquarium-light-control/process.ts (not nexus-edge core) -
+ * plugins/aquarium-light-control/process.ts (not Rasbora core) -
  * same split control-node/weather-control already established.
  */
 const AquariumLightControlPanel = ({ process }) => {

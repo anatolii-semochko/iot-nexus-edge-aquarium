@@ -4,7 +4,7 @@ import { packageT } from 'src/i18n'
 // the package's words (its own locales/, then the core's)
 const t = packageT('aquarium-dashboard')
 
-// The aquarium's Dashboard avatar "the newest photo" (nexus-edge
+// The aquarium's Dashboard avatar "the newest photo" (Rasbora
 // dashboardRegistry.js `avatars`, 2026-10-16): the aquarium's latest photo
 // (its preview size) covering the card's picture block; none yet - said.
 const PhotoAvatar = ({ process }) => {

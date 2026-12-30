@@ -10,7 +10,7 @@ import { WQ_CONFIG_SCHEMA } from "./wqConfig.ts";
 // header for why a plugin can't import `pg` itself).
 //
 // Every route here addresses one process by id - a fleet has one
-// simulation/control process per aquarium (nexus-edge AGENTS.md
+// simulation/control process per aquarium (Rasbora AGENTS.md
 // section 87).
 
 // What this plugin uses of core's ApiPluginContext (apiPlugins.ts) - typed

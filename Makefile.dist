@@ -4,7 +4,7 @@
 # committed counterpart to the local dev Makefile (gitignored, each
 # dev's own working copy). This one never builds locally - every
 # service `docker-compose.deploy.yml` overrides is a pre-built image
-# pulled from GHCR (nexus-edge's own .github/workflows/build-push.yml
+# pulled from GHCR (Rasbora's own .github/workflows/build-push.yml
 # for api/orchestrator/device-service/messaging-gateway, this repo's
 # own for ui) - see that file's own header comment for the
 # CORE_DEPLOY_TAG/UI_DEPLOY_TAG split and why it's two tags, not one.
@@ -65,7 +65,7 @@ sh:
 
 ## Switch which pushed image tag `make deploy` pulls next - only edits
 ## .env, does NOT redeploy by itself (run `make deploy` after).
-## nexus-edge's and this repo's own branch NAMES don't have to match,
+## Rasbora's and this repo's own branch NAMES don't have to match,
 ## so there are two ways to call this:
 ##   make branch NAME=main                                    (same branch name both repos)
 ##   make branch CORE=feature-development-2 UI=feat-development-2   (names differ, set independently)

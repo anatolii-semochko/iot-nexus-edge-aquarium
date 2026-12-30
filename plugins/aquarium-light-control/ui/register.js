@@ -1,8 +1,8 @@
 // Private process-kind UI registration (AGENTS.md section 31,
-// nexus-edge core) - loaded by pluginProcessTypes.js's own
+// Rasbora core) - loaded by pluginProcessTypes.js's own
 // import.meta.glob('plugins/*/ui/register.js', { eager: true }), same
 // mechanism deviceTypeRegistry's own private consumers would use. The
-// `src/` alias (vite.config.mjs, nexus-edge core) resolves back into
+// `src/` alias (vite.config.mjs, Rasbora core) resolves back into
 // core's own apps/ui/src/ so this file can reach processTypeRegistry
 // despite living outside that package.
 import React from 'react'

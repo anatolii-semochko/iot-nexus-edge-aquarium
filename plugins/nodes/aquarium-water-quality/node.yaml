@@ -17,7 +17,7 @@ supports:
   - led
   - nitrate
 # Device roles - a process finds each device of its node by
-# `capabilities.role`, never by name (nexus-edge AGENTS.md section 87).
+# `capabilities.role`, never by name (Rasbora AGENTS.md section 87).
 devices:
   - role: heartbeat
     type: heartbeat

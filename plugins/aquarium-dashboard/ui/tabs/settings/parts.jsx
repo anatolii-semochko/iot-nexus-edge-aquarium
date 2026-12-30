@@ -72,7 +72,7 @@ export const SmallIcon = ({ children }) => (
   </span>
 )
 
-// How a core Message Level sounds (Settings -> Message Levels, nexus-edge).
+// How a core Message Level sounds (Settings -> Message Levels, Rasbora).
 export const soundOf = (row) => {
   if (!row || row.mode === 'off') return 'silent'
   if (row.mode === 'constant') return 'continuous'
@@ -80,7 +80,7 @@ export const soundOf = (row) => {
   return row.repeat_seconds > 0 ? t('{{beeps}} every {{repeat_seconds}} s', { beeps, repeat_seconds: row.repeat_seconds }) : `${beeps} once`
 }
 
-// The core Message Levels (nexus-edge Settings -> Message Levels): rows
+// The core Message Levels (Rasbora Settings -> Message Levels): rows
 // {type, level, mode, beep_count, repeat_seconds}; [] while loading.
 export const useMessageLevels = () => {
   const [rows, setRows] = useState([])

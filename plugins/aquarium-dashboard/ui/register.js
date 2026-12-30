@@ -1,5 +1,5 @@
 // Aquarium Dashboard (AGENTS_TO_DO.md 2026-09-29, the card tree
-// 2026-10-16) - through the core's dashboardRegistry (nexus-edge AGENTS.md
+// 2026-10-16) - through the core's dashboardRegistry (Rasbora AGENTS.md
 // section 85, "Dashboard cards"). Loaded by the core's
 // `plugins/*/ui/register.js` glob.
 // - register(): the whole dashboard (the aquarium chosen on its nameplate)

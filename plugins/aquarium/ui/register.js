@@ -1,4 +1,4 @@
-// Private process-kind UI registration (nexus-edge AGENTS.md section 31) -
+// Private process-kind UI registration (Rasbora AGENTS.md section 31) -
 // loaded by core's import.meta.glob('plugins/*/ui/register.js').
 import React from 'react'
 import { processTypeRegistry } from 'src/processTypeRegistry'

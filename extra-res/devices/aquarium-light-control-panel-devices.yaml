@@ -1,6 +1,6 @@
 # The "aquarium-light-control-panel" node's device instances (Node
 # Aquarium Light Control Panel.txt, AGENTS_TO_DO.md 2026-08-23) - node
-# type + device types are defined in nexus-edge core's own Library
+# type + device types are defined in Rasbora core's own Library
 # (devices/), this project only owns the real instance below.
 # `backend: virtual` for all 6 devices - same dev-first precedent every
 # other node this session followed.

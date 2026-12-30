@@ -1,6 +1,6 @@
 # AI Analyzing Camera instance (AGENTS_TO_DO.md 2026-09-24/26) - node type
 # `ai-camera`, device types `image-caster`/`result-receiver` and the
-# `ai-analyzer` process kind are nexus-edge core's own Library (devices/);
+# `ai-analyzer` process kind are Rasbora core's own Library (devices/);
 # this project owns the real instance: node `ai-camera-01`.
 #
 # Two registrations per device, same partial-physical-network convention

@@ -52,7 +52,7 @@ const defaultExternalChannel = (i) => ({
  * power is going to the planted substrate specifically (see
  * `plantPowerW`/`nonPlantPowerW` in process.ts's own setMetrics call).
  *
- * Staged locally exactly like nexus-edge core's own WeatherZonesSection/
+ * Staged locally exactly like Rasbora core's own WeatherZonesSection/
  * AnnunciatorSlotsSection (both registered into processTypeRegistry.js's
  * own processSettingsSections) - `extraConfigRef` here holds an OBJECT of
  * several top-level config fields at once (not one, like those two) -

@@ -4,7 +4,7 @@ import { wem } from "../aquarium/wem.ts";
  * "control-node" process kind - the software half of the Raspberry Control
  * Node (the watchdog board, AGENTS_TO_DO.md 2026-08-09;
  * Raspberry Control Board, 2026-11-28). Node / device *types* stay in
- * nexus-edge core's Library (devices/nodes/control-node/); this file is the
+ * Rasbora core's Library (devices/nodes/control-node/); this file is the
  * project's recipe for the real instance.
  *
  * Two independent heartbeat directions (Rasbora watches the
@@ -151,7 +151,7 @@ export default function registerControlNode(register: any, { apiClient, logger }
       if (heartbeat !== undefined) {
         const previous = lastHeartbeat.get(process.id);
         lastHeartbeat.set(process.id, heartbeat);
-        // the node's liveness is the device-service's now (its heartbeat consumer - nexus-edge, iot
+        // the node's liveness is the device-service's now (its heartbeat consumer - Rasbora, iot
         // PLAN_LIVENESS.md); here only the panel's "node alive" age
         if (previous !== undefined && previous !== heartbeat) {
           heartbeatChangedAt.set(process.id, Date.now());

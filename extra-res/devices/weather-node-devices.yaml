@@ -1,7 +1,7 @@
 # The "weather-node" outdoor station's device instances (Node Weather
 # Control.txt, AGENTS_TO_DO.md 2026-08-23) - node type + the four raw
 # sensor device types (temperature/humidity/pressure/light) are defined
-# in nexus-edge core's own Library (devices/), this project only owns
+# in Rasbora core's own Library (devices/), this project only owns
 # the real instance below. Five entries here, not six - `light-level`
 # (the process-computed categorical value) has no EdgeX backend at all
 # by design (see that device type's own docs), so it has no entry in
@@ -75,7 +75,7 @@ deviceList:
         "initial.Light": 2048
 
   # Added 2026-10-19 (the Energy Field / Heating packages need wind and rain;
-  # nexus-edge devices/standalone/sensor/{wind-speed,rain}) - virtual like the
+  # Rasbora devices/standalone/sensor/{wind-speed,rain}) - virtual like the
   # rest; a simulated node follows the forecast (weather-control).
   - name: "weather-node-wind-speed"
     profileName: "NexusEdge-WindSpeed"

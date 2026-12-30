@@ -3,7 +3,7 @@
 #include <stdint.h>
 
 // The board's CAN controller (STM32_CAN) - raw frames for the CANopen node
-// (nexus-edge's firmware library, canopen.h).
+// (Rasbora's firmware library, canopen.h).
 
 void canBusInit();
 // Every frame received since the last call, to the handler.

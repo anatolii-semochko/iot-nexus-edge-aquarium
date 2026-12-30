@@ -6,7 +6,7 @@
  * two physical nodes, confirmed with the user (AGENTS_TO_DO.md's own
  * Q&A: "так, як в інших: STM32, CAN, heartbeat" - each node still gets
  * its own heartbeat/CAN presence, they just run one control loop
- * together). Device/node *types* stay in nexus-edge core's own public
+ * together). Device/node *types* stay in Rasbora core's own public
  * Library (devices/) - this file is the project-specific "recipe", same
  * extension-point pattern `../control-node/process.ts` already
  * established (that file's own header comment explains the mechanism
@@ -31,7 +31,7 @@
  * of the above.
  */
 
-// Sibling plugin file, not a nexus-edge package import - shared with the
+// Sibling plugin file, not a Rasbora package import - shared with the
 // UI so both sides read the same Test durations.
 import { DEFAULT_TEST_DURATION_SEC } from "./testPlayback.ts";
 import { inQuietHours } from "../aquarium/messages.ts";
@@ -44,7 +44,7 @@ const TARGET_W_DECIMALS = 3;
 const TARGET_W_SCALE = 10 ** TARGET_W_DECIMALS;
 const roundTargetW = (watts: number) => Math.round(watts * TARGET_W_SCALE) / TARGET_W_SCALE;
 
-// eslint-disable-next-line @typescript-eslint/no-explicit-any -- registry/apiClient/logger/alarm-policy types live in nexus-edge's own orchestrator package, not importable here (see file header) - keeping this file dependency-free is the point, not a shortcut.
+// eslint-disable-next-line @typescript-eslint/no-explicit-any -- registry/apiClient/logger/alarm-policy types live in Rasbora's own orchestrator package, not importable here (see file header) - keeping this file dependency-free is the point, not a shortcut.
 export default function registerAquariumLightControl(
   register: any,
   { apiClient, logger, determineAlarmPlan, driveSoundOutput, silenceSoundOutput, onEntityChange, cachedRead }: any,
@@ -78,7 +78,7 @@ export default function registerAquariumLightControl(
   // The quiet hours of the aquarium this light belongs to (its node's
   // parent - the Aquarium Control node; that process's config
   // `signaling.quietHours`); none without one. Re-read when a process or a
-  // node changes (change events - nexus-edge changeEvents.ts), QUIET_TTL_MS
+  // node changes (change events - Rasbora changeEvents.ts), QUIET_TTL_MS
   // the safety net.
   const QUIET_TTL_MS = 10 * 60_000;
   const quietCache = new Map<number, { at: number; quiet: any }>();
@@ -371,7 +371,7 @@ export default function registerAquariumLightControl(
   // the config holds no device ids), re-read when a device / node changes.
   const nodeRoles = createNodeRoleCache(apiClient, onEntityChange, QUIET_TTL_MS);
   // The templates list and the day's per-minute plan (DMCTW) - read when
-  // they change, not every tick (nexus-edge iot PERF_PROD_2026-11-05.md:
+  // they change, not every tick (Rasbora iot PERF_PROD_2026-11-05.md:
   // each was a request a tick per light): the platform's cache (ctx.cachedRead)
   // keeps them until the light's config or programs change; a plan is the
   // day's - a new date is a new key.
@@ -454,7 +454,7 @@ export default function registerAquariumLightControl(
     }
 
     // --- 1. The two physical nodes' liveness is the device-service's (its heartbeat consumer on 0x320 /
-    // 0x340 - node.yaml bus.heartbeat; nexus-edge, iot PLAN_LIVENESS.md), not this process's -------
+    // 0x340 - node.yaml bus.heartbeat; Rasbora, iot PLAN_LIVENESS.md), not this process's -------
 
     // --- 2. This process's own reactive WE condition (Config's own
     // message-group selection - "Блок вибору груп повідомленнь для
@@ -562,7 +562,7 @@ export default function registerAquariumLightControl(
     // Own private route (plugins/aquarium-light-control/api.ts) via
     // apiClient's own generic request() escape hatch (AGENTS.md section
     // 31) - light_templates is this project's own CRUD entity, not part
-    // of nexus-edge core's shared apiClient.
+    // of Rasbora core's shared apiClient.
     const templates = await templatesOf(process.id);
     const sortedTemplates = [...templates].sort((a: any, b: any) => a.name.localeCompare(b.name));
     // "Scheduled" and "full" both resolve to the same list today - see
@@ -716,7 +716,7 @@ export default function registerAquariumLightControl(
       nonPlantPowerW = runningTest.lastTotals.nonPlantPowerW;
     } else {
       // every channel's measured power in ONE batch read (core POST
-      // /devices/values, nexus-edge AGENTS.md section 88) - not one EdgeX
+      // /devices/values, Rasbora AGENTS.md section 88) - not one EdgeX
       // round trip per channel per tick
       // - and a real board's channel states and stored limits with them
       const actualIds = mainChannels
@@ -818,7 +818,7 @@ export default function registerAquariumLightControl(
 
     await apiClient.setCritical(process.id, errorEntries.length > 0);
     await apiClient.setWarning(process.id, profileWarning || warningEntries.length > 0);
-    // every message of this process is about the aquarium's light service (subject - nexus-edge migrations/1690000000063)
+    // every message of this process is about the aquarium's light service (subject - Rasbora migrations/1690000000063)
     await apiClient.syncMessages(process.id, "error", errorEntries.map((m: any) => ({ ...m, subject: "light" })));
     await apiClient.syncMessages(process.id, "warning", warningEntries.map((m: any) => ({ ...m, subject: "light" })));
 
@@ -880,7 +880,7 @@ export default function registerAquariumLightControl(
     }
 
     // --- 9. Live metrics for the UI's own Control tab
-    // (AquariumLightControlPanel.jsx, nexus-edge core) - same
+    // (AquariumLightControlPanel.jsx, Rasbora core) - same
     // setMetrics/live-feed mechanism every other process kind's own
     // panel uses (resourceMonitor.ts, control-node's own process.ts),
     // just a differently-shaped payload (arbitrary JSON, no schema on

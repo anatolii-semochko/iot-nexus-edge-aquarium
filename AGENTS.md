@@ -5,7 +5,7 @@ changes; keep it updated whenever an important service, module, node, device,
 or architectural decision is added — this file and `README.md` accordingly.
 
 This project is a target project built on
-[nexus-edge](https://github.com/anatolii-semochko/rasbora) (Core+Base)
+[Rasbora](https://github.com/anatolii-semochko/rasbora) (Core+Base)
 — see that repo's own `AGENTS.md` for the platform's architecture, tech
 stack, and extension points. This file covers only what is specific to this
 project.
@@ -59,7 +59,7 @@ They supersede the earlier two-node "Aquarium node / Service node" target
    images and the demo stand go on rasbora.org (nexus-edge.xyz and
    .fun are reserves). That is a separate, later step.
 
-**Repositories.** nexus-edge and nexus-edge-aquarium are public (this
+**Repositories.** Rasbora and nexus-edge-aquarium are public (this
 one since 2026-12-26). The code - Apache-2.0 (`LICENSE`); the pictures,
 the screenshots and the name are not covered (`NOTICE`). "Private"
 below, said of a package, means "of this project, not of the core".
@@ -149,7 +149,7 @@ enclosure's own CAN bus), not an aquarium-domain device from the list
 above - it monitors the health of the control system itself (Rasbora)
 and the enclosure's own ambient temperature/humidity, independent of
 whatever the Aquarium/Service nodes eventually do. Node + device
-*types* live in nexus-edge core's own Library
+*types* live in Rasbora core's own Library
 (`devices/nodes/control-node/`, see that repo's `AGENTS.md` section 47
 for the full design); this project owns the real instance:
 
@@ -162,11 +162,11 @@ for the full design); this project owns the real instance:
   entries for the 9 devices.
 
 Verified live (software/backend only - no physical board exists yet,
-see nexus-edge's own AGENTS.md section 47 for what's still
+see Rasbora's own AGENTS.md section 47 for what's still
 build/flash-untested in the firmware).
 
 Raspberry Control Node (2026-11-28, the Raspberry Control Board prototype -
-firmware with INA226, fan PWM, CAN IDs 0x306-0x309; nexus-edge
+firmware with INA226, fan PWM, CAN IDs 0x306-0x309; Rasbora
 devices/nodes/control-node/docs/README.md):
 - Every reading is on the bus now: `extra-res/profiles/NexusEdge-ControlNode-*`
   (Env 0x302, Power 0x306 / 0x307, Fan 0x308 / 0x309, Indicators 0x303-0x305)
@@ -205,7 +205,7 @@ another STM32F103C8T6 board, same non-aquarium-domain category as
 Control Node above: an outdoor weather station (temperature, humidity,
 pressure, raw + classified light level), independent of the
 Aquarium/Service nodes' own eventual scope. Node + device types live in
-nexus-edge core's own Library (`devices/nodes/weather-node/`, see that
+Rasbora core's own Library (`devices/nodes/weather-node/`, see that
 repo's `AGENTS.md` section 66 for the full design, including why
 `light-level` is the first Device type in the whole platform with no
 EdgeX/hardware backend at all); this project owns the real instance:
@@ -216,7 +216,7 @@ EdgeX/hardware backend at all); this project owns the real instance:
   even 6-way split of zone boundaries (retune once real day/night raw
   readings exist).
 - The process kind itself is a public CORE Library package since
-  2026-10-19 (nexus-edge `devices/processes/weather-control/` - runner,
+  2026-10-19 (Rasbora `devices/processes/weather-control/` - runner,
   panel, zones section, Dashboard "Weather" component); this project
   depends on it and owns only the instance above. Migration 044 adds the
   node's wind-speed and rain devices (EdgeX list too) and their ids to the
@@ -240,7 +240,7 @@ panel-01` (display, buzzer, 3 button-press counters, heartbeat - 6
 devices).
 
 **Fully privately owned as of 2026-08-24** - originally built directly
-in nexus-edge core (2026-08-23), then relocated here in its entirety
+in Rasbora core (2026-08-23), then relocated here in its entirety
 (node/device Library packages, firmware, the process, the
 `light_templates` CRUD entity, all UI) once core gained the two missing
 extension points (private node-type Library packages, private
@@ -415,7 +415,7 @@ AGENTS_TO_DO.md thread's own after-the-fact addition to the spec,
 confirmed live, not just coded. No physical hardware exists yet, same as
 the other two nodes above.
 
-**aquarium-light-simulation** (2026-08-29, nexus-edge core's own
+**aquarium-light-simulation** (2026-08-29, Rasbora core's own
 `AGENTS.md` section 72 for the generic Simulation-process mechanism this
 is the first real consumer of) - `plugins/aquarium-light-simulation/
 process.ts`, one process ramping all 8 main channels' simulated `light-
@@ -3310,7 +3310,7 @@ reference now exists, stored on the process's own config
 (`activeProfileType`/`activeProfileId`/`whDay`) via the SAME generic
 `PATCH /processes/:id/config` mechanism `ControlNodePanel`/
 `ResourceMonitorPanel` already use for their own arbitrary config
-fields (`api.setProcessConfig`, nexus-edge core) - no new private
+fields (`api.setProcessConfig`, Rasbora core) - no new private
 route needed, this project's own `api.ts` was untouched for this step.
 
 **Confirmed with the user before writing any of this**: this is
@@ -3590,7 +3590,7 @@ default as before this step existed.
   genuinely different values, `39.5`/`0` -> `38`, not two identical
   ones, which would have hidden an interpolation bug).
 - Discovered mid-verification: the aquarium-light-control NODE's own
-  `simulated` flag (nexus-edge core's Dual Devices Model, unrelated to
+  `simulated` flag (Rasbora core's Dual Devices Model, unrelated to
   this feature) was `false` - AUTO mode was correctly writing non-zero
   targets, but the "actual" readings never moved because nothing was
   simulating them. Not a Step 8 bug - a pre-existing environment/test-
@@ -5825,7 +5825,7 @@ behavior rather than adding a hypothetical one.
 *`triggerUrgentBroadcast`.* Live metrics normally only refresh on the
 periodic ~5s broadcast timer (`useLiveProcess.js`), which could let an
 entire short Test complete before the UI ever reflected it. A new core
-extension point (`apps/api/src/apiPlugins.ts`, nexus-edge repo) passes
+extension point (`apps/api/src/apiPlugins.ts`, Rasbora repo) passes
 `triggerUrgentBroadcast(reason)` to every plugin `api.ts` alongside the
 pre-existing `pool` - same "receive dependencies as arguments" reasoning
 `pool` itself already uses, since `processStateEvents.ts` isn't
@@ -5933,7 +5933,7 @@ by construction (verified: max |rows - chart| = 0.0000 W). `mpt.ts`
 integrates with `cellEnergyHours` for each row's own `calc_method`;
 `recalcAll()` restores every stored MPT/conflict bottom-up once at API
 start (stored values otherwise refresh only on save) and again after the
-project migrations applied some (nexus-edge `onProjectMigrationsApplied` -
+project migrations applied some (Rasbora `onProjectMigrationsApplied` -
 they run after the api's start, so a project built on this one, e.g. the
 demo, may seed profiles the start-time pass predated; on a fresh database
 the start pass finds no tables yet and is skipped quietly).
@@ -5947,7 +5947,7 @@ exactly 100% - the seeded templates don't (Sunny Day 305%, Moonlight
 45%), and the chart's peak overshot its 100% line (drawn as a cut-off
 plateau). `plant` - the same, from the Plant channels.
 
-2026-10-19 - the AI Assistant's `light.plan` tool (`api.ts`, nexus-edge
+2026-10-19 - the AI Assistant's `light.plan` tool (`api.ts`, Rasbora
 `registerAiTool`): today's plan of a light process - the active profile
 (type, name), Total/Day and its max, the peak (time, W), the energy, the
 power hour by hour, the Day Profile's periods with their spectrum
@@ -5956,7 +5956,7 @@ share one computation (`dmctwFor`). Before it the assistant had no view of
 the plan (config only) and answered "the schedule is not available".
 
 2026-11-04 - the AI Assistant's tests and calibrations (`plugins/aquarium/api.ts`;
-nexus-edge `registerAiTool` / `registerAiAction`): `aquarium.records` (read)
+Rasbora `registerAiTool` / `registerAiAction`): `aquarium.records` (read)
 - an aquarium's latest manual test of each parameter with its age, the
 recent tests (`days`, `parameter`), the latest calibration per probe with its
 age (what is due - `process.metrics` maintenance); `aquarium.test.propose`
@@ -5986,14 +5986,14 @@ measured 595.9 Wh delivered for 600 requested on the active profile.
 
 ## AI Analyzing Camera instance (2026-09-26)
 
-Node `ai-camera-01` - the Library's `ai-camera` node type (nexus-edge
+Node `ai-camera-01` - the Library's `ai-camera` node type (Rasbora
 `devices/nodes/ai-camera`), MQTT, seeded `simulated = true` while the
 hardware is being built (`migrations/021_seed_ai_camera.sql`). Devices:
 `ai-camera-01-image-caster` / `-result-receiver` (physical, MQTT transport,
-nexus-edge AGENTS.md section 79) with `-sim` virtual twins
+Rasbora AGENTS.md section 79) with `-sim` virtual twins
 (`extra-res/devices/ai-camera-devices.yaml`) that the Devices page's Media
 tab upload feeds. Process "AI Analyzer" (Library kind `ai-analyzer`,
-nexus-edge AGENTS.md section 82) with `imageDeviceId`/`resultDeviceId`
+Rasbora AGENTS.md section 82) with `imageDeviceId`/`resultDeviceId`
 pointing at them. `OPENAI_API_KEY` lives in this project's local `.env`
 (git-ignored) . Flip the node's Simulated
 switch off once the camera is on the network.
@@ -6011,7 +6011,7 @@ live data, gauges, history, simulation controls" below. What follows still
 describes the scene, the gauges and the demo mode.)
 
 Added 2026-09-29 (AGENTS_TO_DO.md). `plugins/aquarium-dashboard/ui/`
-(UI-only plugin) registers the Dashboard page through nexus-edge's
+(UI-only plugin) registers the Dashboard page through Rasbora's
 `dashboardRegistry` (core AGENTS.md section 85). Design first - wiring to
 real devices/processes comes later; values come from `demoElements.js`
 and the "Element states" table under the panel edits them in memory
@@ -6797,7 +6797,7 @@ Found after the user stopped the system for a night (~8.5 h).
 ## Batch device reads (2026-10-10)
 
 Every aquarium process reads all its devices in ONE call per tick:
-`readValues()` in context.ts -> core `POST /devices/values` (nexus-edge
+`readValues()` in context.ts -> core `POST /devices/values` (Rasbora
 AGENTS.md section 88), falling back to single reads on an older core.
 - the simulation: all actuators + the light's channels;
 - control: 8 sensors;
@@ -6969,7 +6969,7 @@ After the user's `images/AQUARIUM V5.png` (replaces the V4 layout above):
 - The dashboard's History -> Logs shows who read a message (core
   `ReadByAvatar`, in place of the X button and as wide as it).
 - Every author avatar's tooltip is the user's role and name (core
-  `userTitle`, nexus-edge AGENTS.md section 89); the author rows the
+  `userTitle`, Rasbora AGENTS.md section 89); the author rows the
   routes return carry `author_roles`.
 
 ## Config -> Devices: every device, switched on / off (2026-10-11)
@@ -7405,7 +7405,7 @@ logs one round of "no device with name ..." until EdgeX has them.
   curve is newer, so closing the popup between the stages loses nothing.
 - **History -> Changes** (`tabs/ChangesTab.jsx`): the core command log's
   config changes of the aquarium's processes - core `/logs/commands`
-  got a `processIds` filter (nexus-edge `routes/logs.ts`,
+  got a `processIds` filter (Rasbora `routes/logs.ts`,
   `commandLog.ts`, `api.listCommandLogs`). A one-shot command shows as
   "action: <name>".
 - Backups keep configuration only: `actionRequest`, `testRequest`,
@@ -7633,7 +7633,7 @@ package with the access rights of the whole Rasbora (AGENTS_TO_DO.md,
 - Control cards: one layout - icon + status, name, a main block of one
   height (a large OK / a smaller message; Maintenance - its note and the
   period row), the divider on one line, the switches under it.
-- Sub-tabs: the core `src/components/SubTabs` (nexus-edge AGENTS.md; the
+- Sub-tabs: the core `src/components/SubTabs` (Rasbora AGENTS.md; the
   standard btn-group look) -
   Settings (Parameters, Schedules, Messages), System (Safety, Parents,
   Advanced), the light panel's tabs; line icons in subTabIcons.jsx and
@@ -7657,7 +7657,7 @@ package with the access rights of the whole Rasbora (AGENTS_TO_DO.md,
 
 - The routine reports of control / CO2 / dosing (water changes, doses,
   refills, calibrations done, replacements, maintenance ended) are events
-  (`apiClient.logEvents`, nexus-edge "Process events"): in the aquarium's
+  (`apiClient.logEvents`, Rasbora "Process events"): in the aquarium's
   History -> Logs, not active in Processes. Active messages left: the
   restart interruptions and the dosing drift notice (`check_warn_*`,
   dosing.ts `notices`). `migrations/037` resolved the old active ones.
@@ -7744,7 +7744,7 @@ package with the access rights of the whole Rasbora (AGENTS_TO_DO.md,
 
 ## Dashboard cards: the aquarium's components (2026-10-16)
 
-Through the core's card tree (nexus-edge AGENTS.md "Dashboard cards"),
+Through the core's card tree (Rasbora AGENTS.md "Dashboard cards"),
 one per aquarium (its Aquarium Control process): `aquarium.dashboard` -
 the whole dashboard of that aquarium (`AquariumDashboard aquariumId=...`:
 no nameplate chooser, no demo; its preview - the scene), `aquarium.scene`
@@ -7754,7 +7754,7 @@ the page while the tree is empty.
 
 ## Time series: the history in the core's store (2026-10-16)
 
-The history moved to the core's time series (nexus-edge AGENTS.md "Time
+The history moved to the core's time series (Rasbora AGENTS.md "Time
 series"; TimescaleDB - the stack's postgres image is
 `timescale/timescaledb:2.17.2-pg16` with `shared_preload_libraries`).
 - The base process (control.ts `gaugesAndValues`, before `setMetrics`)
@@ -7782,12 +7782,12 @@ series"; TimescaleDB - the stack's postgres image is
   period, deadband, at least every, expires after; saved at once
   (`PATCH /series/:id`).
 - migrate-extra now waits for the api's `/health` (the api applies all of
-  nexus-edge's migrations before it listens) instead of the `devices`
+  Rasbora's migrations before it listens) instead of the `devices`
   table - a seed may use any core table (here `series`).
 
 ## Caches follow the change events (2026-10-16)
 
-The processes' caches are dropped by the core's change events (nexus-edge
+The processes' caches are dropped by the core's change events (Rasbora
 AGENTS.md "Change events"; the plugins' `ctx.onEntityChange`), their TTLs
 only a safety net:
 - `context.ts`: the plugin entry calls `useChangeEvents(ctx.onEntityChange)`
@@ -7886,9 +7886,9 @@ are touched. All stored configs pass (checked 2026-10-16).
   one-shot) and the light's `testRequest` (its own documented protocol -
   aquarium-light-control/process.ts).
 
-## migrate-extra: tracked (2026-10-16; superseded the same day - the api applies them, nexus-edge AGENTS.md "DNP API and project migrations", the container and its script are gone)
+## migrate-extra: tracked (2026-10-16; superseded the same day - the api applies them, Rasbora AGENTS.md "DNP API and project migrations", the container and its script are gone)
 
-`scripts/migrate-extra.sh` (the same file in nexus-edge's template): each
+`scripts/migrate-extra.sh` (the same file in Rasbora's template): each
 `migrations/*.sql` runs ONCE, recorded in `extra_migrations` (name,
 sha256, applied_at); a recorded file changed since - a warning, not re-run
 (write a new one). The first run on a database without the table ran every
@@ -7979,7 +7979,7 @@ plugin.json` - the light control's (no scheduled work). The project's
 AGENTS.md / README are mounted into the api (/workspace/project-docs) for the
 assistant's documentation search, with the plugins' node docs.
 
-The assistant itself is the core's (nexus-edge AGENTS.md "AI Assistant").
+The assistant itself is the core's (Rasbora AGENTS.md "AI Assistant").
 Here: an aquarium instance's tools cover its group - the base process and
 its modules (CO2, water quality, dosing, light) by the node tree; its
 scheduled runs report in `AI_SCHEDULED_LANGUAGE` (Ukrainian in `.env`);
@@ -8014,7 +8014,7 @@ isolated system.
 
 The five plugins' UI (`plugins/{aquarium,aquarium-dashboard,aquarium-demo,
 aquarium-light-control,aquarium-light-simulation}/ui`) is translated the
-core's way (nexus-edge AGENTS.md "The interface's languages"): each file
+core's way (Rasbora AGENTS.md "The interface's languages"): each file
 `const t = packageT('<plugin>')` (or `tr`), the texts in `t(...)`, the
 translations in `ui/locales/{uk,de,es}.json` (English is the key). New code:
 run the core's `scripts/i18n-wrap.mjs` on it and check with
@@ -8026,7 +8026,7 @@ server's texts (maintenance items, messages) stay English for now.
 The plugins' warnings / errors / messages carry their English template and
 values (`plugins/aquarium/wem.ts` - a copy of the core's `devices/lib/wem.ts`;
 the core adds the package `aquarium` and the UI translates it in
-`plugins/aquarium/ui/locales`, see nexus-edge AGENTS.md section 22). A new
+`plugins/aquarium/ui/locales`, see Rasbora AGENTS.md section 22). A new
 message: `{ code, level, ...wem("{{channel}}: {{ml}} ml dosed", { channel, ml }) }`
 and its uk / de / es lines in the locales. Still plain English: the maintenance
 items' texts (built whole in `maintenance.ts`) and the water change's summary.
@@ -8112,7 +8112,7 @@ with it - migration 051).
   0x700 + node-ID).
 - **The firmware 2.0** (`firmware/src/canopen.{h,cpp}`, `od.{h,cpp}`): a
   compact CANopen node of its own - the C port of the device emulator's Go
-  node (nexus-edge `internal/transport/canopen/server.go`, `pdo.go`; the
+  node (Rasbora `internal/transport/canopen/server.go`, `pdo.go`; the
   CANopenNode stack doesn't fit the F103's 64 KB beside the firmware and its
   settings page): NMT with the boot-up, the heartbeat (0x1017), an expedited
   SDO server with CiA 301's aborts, the TPDOs in Operational. The node-ID -
@@ -8126,10 +8126,10 @@ with it - migration 051).
   - apply it TOGETHER with the flash: a 1.x board answers none of it.
 - **The demo** runs the light as node 10 of the device emulator on can-hub
   (nexus-edge-tech migration 102), built from the same node.yaml.
-- The simulated twins are not read any more (nexus-edge, 2026-12-21): the
+- The simulated twins are not read any more (Rasbora, 2026-12-21): the
   Pi's control node and camera twins are ignored; a node is simulated
-  through emulated lines (nexus-edge AGENTS.md "Device emulator").
-- **The control node** (2.0 - nexus-edge's firmware; its dictionary in the
+  through emulated lines (Rasbora AGENTS.md "Device emulator").
+- **The control node** (2.0 - Rasbora's firmware; its dictionary in the
   core's node.yaml): `extra-res/devices/control-node-canopen-devices.yaml`
   (`control-node-co-*`, node-ID 1) - the mirrors, the air and the Pi's rail
   from the TPDOs; the pulse device an SDO write of 0x2010 (the control-node
@@ -8137,7 +8137,7 @@ with it - migration 051).
 - The weather node's firmware 2.0 is a CANopen node too (node-ID 20; its
   devices here stay virtual - no board yet).
 - The compact node itself - the core's firmware library
-  (nexus-edge `devices/firmware-lib/canopen-node`, `lib_extra_dirs` from the
+  (Rasbora `devices/firmware-lib/canopen-node`, `lib_extra_dirs` from the
   sibling checkout).
 - **The light panel** (2.0): node.yaml `canopen` - 0x2001 - 0x2003 the
   button counters (TPDO1 / TPDO2, 200 ms), 0x2010 the buzzer, 0x2011 the

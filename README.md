@@ -111,7 +111,7 @@ Docker with Compose, and the core beside this repository:
 git clone https://github.com/anatolii-semochko/rasbora.git nexus-edge
 git clone https://github.com/anatolii-semochko/rasbora-aquarium.git nexus-edge-aquarium
 cd nexus-edge-aquarium
-cp .env.example .env      # set the passwords, the ports, TZ and NEXUS_EDGE_SOURCE_PATH
+cp .env.example .env      # set the passwords, the ports, TZ and RASBORA_SOURCE_PATH
 docker compose -f docker-compose.yml -f docker-compose.edgex.yml up -d --build
 ```
 
