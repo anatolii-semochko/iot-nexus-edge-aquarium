@@ -3,7 +3,7 @@
 # sync). All `backend: virtual` - no hardware yet.
 deviceList:
   - name: "aquarium-control-01-heartbeat"
-    profileName: "NexusEdge-Heartbeat"
+    profileName: "Rasbora-Heartbeat"
     description: "Node liveness counter"
     labels: [ "sensor" ]
     protocols:
@@ -11,7 +11,7 @@ deviceList:
       virtual: { "initial.Heartbeat": 0 }
 
   - name: "aquarium-control-01-water-temperature"
-    profileName: "NexusEdge-Example-Temperature"
+    profileName: "Rasbora-Example-Temperature"
     description: "Water temperature, TMP117 (I2C) in a sealed sleeve"
     labels: [ "sensor" ]
     protocols:
@@ -19,7 +19,7 @@ deviceList:
       virtual: { "initial.Temperature": 25.0 }
 
   - name: "aquarium-control-01-room-temperature"
-    profileName: "NexusEdge-Example-Temperature"
+    profileName: "Rasbora-Example-Temperature"
     description: "Room (ambient) temperature"
     labels: [ "sensor" ]
     protocols:
@@ -27,7 +27,7 @@ deviceList:
       virtual: { "initial.Temperature": 22.0 }
 
   - name: "aquarium-control-01-circulation-flow"
-    profileName: "NexusEdge-WaterFlow"
+    profileName: "Rasbora-WaterFlow"
     description: "Flow of the service loop, ultrasonic RS-485 meter"
     labels: [ "sensor" ]
     protocols:
@@ -35,7 +35,7 @@ deviceList:
       virtual: { "initial.FlowRate": 1500.0 }
 
   - name: "aquarium-control-01-circulation-pump"
-    profileName: "NexusEdge-PumpPower"
+    profileName: "Rasbora-PumpPower"
     description: "Service-loop pump power 0-100 % (24 V PWM, stepless, ramped)"
     labels: [ "actuator" ]
     protocols:
@@ -43,7 +43,7 @@ deviceList:
       virtual: { "initial.Power": 0.0 }
 
   - name: "aquarium-control-01-heater"
-    profileName: "NexusEdge-Relay"
+    profileName: "Rasbora-Relay"
     description: "Heater relay"
     labels: [ "actuator" ]
     protocols:
@@ -51,7 +51,7 @@ deviceList:
       virtual: { "initial.Relay": false }
 
   - name: "aquarium-control-01-aeration"
-    profileName: "NexusEdge-Relay"
+    profileName: "Rasbora-Relay"
     description: "Air compressor relay (aeration)"
     labels: [ "actuator" ]
     protocols:
@@ -59,7 +59,7 @@ deviceList:
       virtual: { "initial.Relay": false }
 
   - name: "aquarium-control-01-uv"
-    profileName: "NexusEdge-Relay"
+    profileName: "Rasbora-Relay"
     description: "UV sterilizer relay"
     labels: [ "actuator" ]
     protocols:
@@ -67,7 +67,7 @@ deviceList:
       virtual: { "initial.Relay": false }
 
   - name: "aquarium-control-01-level-high"
-    profileName: "NexusEdge-LevelSwitch"
+    profileName: "Rasbora-LevelSwitch"
     description: "Upper level detector - overflow (drain blocked)"
     labels: [ "sensor" ]
     protocols:
@@ -75,7 +75,7 @@ deviceList:
       virtual: { "initial.Level": false }
 
   - name: "aquarium-control-01-level-low"
-    profileName: "NexusEdge-LevelSwitch"
+    profileName: "Rasbora-LevelSwitch"
     description: "Lower level detector - low level (leak)"
     labels: [ "sensor" ]
     protocols:
@@ -83,7 +83,7 @@ deviceList:
       virtual: { "initial.Level": true }
 
   - name: "aquarium-control-01-fresh-water-counter"
-    profileName: "NexusEdge-VolumeCounter"
+    profileName: "Rasbora-VolumeCounter"
     description: "Fresh-water meter, cumulative liters"
     labels: [ "sensor" ]
     protocols:
@@ -91,7 +91,7 @@ deviceList:
       virtual: { "initial.Volume": 0.0 }
 
   - name: "aquarium-control-01-fresh-water-pressure"
-    profileName: "NexusEdge-GaugePressure"
+    profileName: "Rasbora-GaugePressure"
     description: "Fresh-water supply pressure"
     labels: [ "sensor" ]
     protocols:
@@ -99,7 +99,7 @@ deviceList:
       virtual: { "initial.Pressure": 3.0 }
 
   - name: "aquarium-control-01-fresh-water-valve"
-    profileName: "NexusEdge-TimedOutput"
+    profileName: "Rasbora-TimedOutput"
     description: "Fresh-water valve - open window, the node closes it itself"
     labels: [ "actuator" ]
     protocols:
@@ -107,7 +107,7 @@ deviceList:
       virtual: { "initial.WindowMs": 0 }
 
   - name: "aquarium-control-01-buzzer"
-    profileName: "NexusEdge-ActiveBuzzer"
+    profileName: "Rasbora-ActiveBuzzer"
     description: "Alarm buzzer"
     labels: [ "actuator" ]
     protocols:
@@ -115,7 +115,7 @@ deviceList:
       virtual: { "initial.Buzzer": false }
 
   - name: "aquarium-control-01-internal-filter-1"
-    profileName: "NexusEdge-Relay"
+    profileName: "Rasbora-Relay"
     description: "Internal filter 1 relay (its pump) - migrations/035"
     labels: [ "actuator" ]
     protocols:
@@ -123,7 +123,7 @@ deviceList:
       virtual: { "initial.Relay": false }
 
   - name: "aquarium-control-01-internal-filter-2"
-    profileName: "NexusEdge-Relay"
+    profileName: "Rasbora-Relay"
     description: "Internal filter 2 relay (its pump) - migrations/035"
     labels: [ "actuator" ]
     protocols:
@@ -131,7 +131,7 @@ deviceList:
       virtual: { "initial.Relay": false }
 
   - name: "aquarium-control-01-internal-filter-3"
-    profileName: "NexusEdge-Relay"
+    profileName: "Rasbora-Relay"
     description: "Internal filter 3 relay (its pump) - migrations/035"
     labels: [ "actuator" ]
     protocols:
@@ -139,7 +139,7 @@ deviceList:
       virtual: { "initial.Relay": false }
 
   - name: "aquarium-control-01-internal-filter-4"
-    profileName: "NexusEdge-Relay"
+    profileName: "Rasbora-Relay"
     description: "Internal filter 4 relay (its pump) - migrations/035"
     labels: [ "actuator" ]
     protocols:

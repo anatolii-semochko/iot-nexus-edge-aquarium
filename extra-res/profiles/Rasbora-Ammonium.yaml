@@ -1,5 +1,5 @@
 apiVersion: "v2"
-name: "NexusEdge-Ammonium"
+name: "Rasbora-Ammonium"
 manufacturer: "Rasbora"
 model: "ammonium"
 labels:

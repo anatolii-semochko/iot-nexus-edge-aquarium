@@ -1,5 +1,5 @@
 apiVersion: "v2"
-name: "NexusEdge-LevelSwitch"
+name: "Rasbora-LevelSwitch"
 manufacturer: "Rasbora"
 model: "level-switch"
 labels:

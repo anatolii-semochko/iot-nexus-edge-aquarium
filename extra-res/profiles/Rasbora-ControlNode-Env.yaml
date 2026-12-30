@@ -1,11 +1,11 @@
 # Raspberry Control Node (Raspberry Control Board) - the enclosure climate (AHT20, frame 0x302). Node-specific:
 # canId / byteOffset live on the profile (apps/device-service CAN mapping),
-# so the shared one-value profiles (NexusEdge-Temperature, NexusEdge-Led...)
+# so the shared one-value profiles (Rasbora-Temperature, Rasbora-Led...)
 # can't carry them. Frame layouts: Rasbora
 # devices/nodes/control-node/docs/README.md ("CAN IDs").
 # readWrite RW everywhere - core-command (simulate, physical writes) needs it;
 # the Devices API keeps the readings read-only by capabilities.readOnly.
-name: "NexusEdge-ControlNode-Env"
+name: "Rasbora-ControlNode-Env"
 manufacturer: "Rasbora"
 model: "control-node-env"
 labels:

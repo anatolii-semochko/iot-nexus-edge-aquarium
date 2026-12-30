@@ -11,12 +11,12 @@
 # `physical` on 2026-08-13, once the board and its WCMCU-230/VP230 CAN
 # transceiver were wired to a real bus and live-verified via candump
 # (AGENTS.md control-node section) - `canId` for each lives on the
-# NexusEdge-Pulse/NexusEdge-Heartbeat profiles themselves, not here. The
+# Rasbora-Pulse/Rasbora-Heartbeat profiles themselves, not here. The
 # other 7 devices below stay `virtual` until their own physical wiring
 # (LEDs/buzzer/sensor/button) is bench-tested the same way.
 deviceList:
   - name: "control-node-led-green"
-    profileName: "NexusEdge-Led"
+    profileName: "Rasbora-Led"
     description: "Control Node - green (normal/pulse OK) status LED"
     labels:
       - "indicator"
@@ -34,7 +34,7 @@ deviceList:
   # slot above (true vs. false) purely so switching is visually obvious
   # while live-verifying - not a meaningful default otherwise.
   - name: "control-node-led-green-sim"
-    profileName: "NexusEdge-Led"
+    profileName: "Rasbora-Led"
     description: "Control Node - green LED's simulated twin (dev/bench-test redirect target)"
     labels:
       - "indicator"
@@ -45,7 +45,7 @@ deviceList:
         "initial.Led": true
 
   - name: "control-node-led-yellow"
-    profileName: "NexusEdge-Led"
+    profileName: "Rasbora-Led"
     description: "Control Node - yellow (booting / pulse missing) status LED"
     labels:
       - "indicator"
@@ -56,7 +56,7 @@ deviceList:
         "initial.Led": false
 
   - name: "control-node-led-red"
-    profileName: "NexusEdge-Led"
+    profileName: "Rasbora-Led"
     description: "Control Node - red (pulse lost after launch) status LED"
     labels:
       - "indicator"
@@ -67,7 +67,7 @@ deviceList:
         "initial.Led": false
 
   - name: "control-node-buzzer"
-    profileName: "NexusEdge-ActiveBuzzer"
+    profileName: "Rasbora-ActiveBuzzer"
     description: "Control Node's own escalation buzzer"
     labels:
       - "indicator"
@@ -78,7 +78,7 @@ deviceList:
         "initial.Buzzer": false
 
   - name: "control-node-mute-button"
-    profileName: "NexusEdge-Button"
+    profileName: "Rasbora-Button"
     description: "Control Node's physical 'Mute Beeper' button"
     labels:
       - "input"
@@ -89,10 +89,10 @@ deviceList:
         "initial.Button": false
 
   - name: "control-node-temperature"
-    profileName: "NexusEdge-Example-Temperature"
+    profileName: "Rasbora-Example-Temperature"
     description: >
       Control Node enclosure temperature - reuses the existing
-      NexusEdge-Example-Temperature profile (identical generic Float32/C
+      Rasbora-Example-Temperature profile (identical generic Float32/C
       shape; the "Example" branding in its EdgeX profile name is
       cosmetic only, not shown anywhere in Rasbora's own UI). Target
       hardware AHT10/AHT20 (I2C); a DS18B20 (1-Wire) stand-in reports
@@ -109,7 +109,7 @@ deviceList:
   # for what this is. 30.0 vs. the primary slot's 22.0, same "visibly
   # different value" reasoning.
   - name: "control-node-temperature-sim"
-    profileName: "NexusEdge-Example-Temperature"
+    profileName: "Rasbora-Example-Temperature"
     description: "Control Node enclosure temperature's simulated twin (dev/bench-test redirect target)"
     labels:
       - "sensor"
@@ -120,7 +120,7 @@ deviceList:
         "initial.Temperature": 30.0
 
   - name: "control-node-humidity"
-    profileName: "NexusEdge-Humidity"
+    profileName: "Rasbora-Humidity"
     description: >
       Control Node enclosure humidity - target hardware AHT10/AHT20.
       Absent entirely (not seeded) on a DS18B20-only bring-up instance;
@@ -136,13 +136,13 @@ deviceList:
 
   # First two devices on this node switched to the real bus (2026-08-13)
   # - board + Y4126-CAN-PRO-2 USB-CAN adapter live-verified via candump
-  # (AGENTS.md control-node section). canId lives on the NexusEdge-Pulse/
-  # NexusEdge-Heartbeat profiles themselves (Rasbora core Library),
+  # (AGENTS.md control-node section). canId lives on the Rasbora-Pulse/
+  # Rasbora-Heartbeat profiles themselves (Rasbora core Library),
   # not here - see those profiles' own attribute comments for why. The
   # other 7 devices below stay virtual until their own physical wiring
   # (LEDs/buzzer/sensor/button) is bench-tested.
   - name: "control-node-pulse"
-    profileName: "NexusEdge-Pulse"
+    profileName: "Rasbora-Pulse"
     description: "Written once/sec by the control-node process - Rasbora -> node heartbeat"
     labels:
       - "actuator"
@@ -154,7 +154,7 @@ deviceList:
         bus: "can0"
 
   - name: "control-node-heartbeat"
-    profileName: "NexusEdge-Heartbeat"
+    profileName: "Rasbora-Heartbeat"
     description: "Firmware's own free-running counter - node -> Rasbora heartbeat"
     labels:
       - "sensor"
@@ -167,96 +167,96 @@ deviceList:
 
   # Raspberry Control Node (2026-11-28, Raspberry Control Board prototype) -
   # every reading on the bus: node-specific multi-resource profiles carry
-  # canId / byteOffset (../profiles/NexusEdge-ControlNode-*.yaml). New EdgeX
+  # canId / byteOffset (../profiles/Rasbora-ControlNode-*.yaml). New EdgeX
   # names on purpose: an existing EdgeX device keeps its old profile ("exists,
   # using the existing one"), so the virtual entries above stay registered and
   # the Postgres rows move to these (migrations/041_control_node_board.sql).
   - name: "control-node-can-led-green"
-    profileName: "NexusEdge-ControlNode-Indicators"
+    profileName: "Rasbora-ControlNode-Indicators"
     description: "Control Node - green LED as the firmware drives it (0x303)"
     labels: [ "indicator" ]
     protocols:
       backend: { mode: "physical" }
       transport: { type: "can", bus: "can0" }
   - name: "control-node-can-led-yellow"
-    profileName: "NexusEdge-ControlNode-Indicators"
+    profileName: "Rasbora-ControlNode-Indicators"
     description: "Control Node - yellow LED (0x303)"
     labels: [ "indicator" ]
     protocols:
       backend: { mode: "physical" }
       transport: { type: "can", bus: "can0" }
   - name: "control-node-can-led-red"
-    profileName: "NexusEdge-ControlNode-Indicators"
+    profileName: "Rasbora-ControlNode-Indicators"
     description: "Control Node - red LED (0x303)"
     labels: [ "indicator" ]
     protocols:
       backend: { mode: "physical" }
       transport: { type: "can", bus: "can0" }
   - name: "control-node-can-buzzer"
-    profileName: "NexusEdge-ControlNode-Indicators"
+    profileName: "Rasbora-ControlNode-Indicators"
     description: "Control Node - buzzer sounding (0x304)"
     labels: [ "indicator" ]
     protocols:
       backend: { mode: "physical" }
       transport: { type: "can", bus: "can0" }
   - name: "control-node-can-mute-button"
-    profileName: "NexusEdge-ControlNode-Indicators"
+    profileName: "Rasbora-ControlNode-Indicators"
     description: "Control Node - Mute button pressed (0x305)"
     labels: [ "indicator" ]
     protocols:
       backend: { mode: "physical" }
       transport: { type: "can", bus: "can0" }
   - name: "control-node-can-temperature"
-    profileName: "NexusEdge-ControlNode-Env"
+    profileName: "Rasbora-ControlNode-Env"
     description: "Control Node - enclosure temperature, AHT20 (0x302)"
     labels: [ "sensor" ]
     protocols:
       backend: { mode: "physical" }
       transport: { type: "can", bus: "can0" }
   - name: "control-node-can-humidity"
-    profileName: "NexusEdge-ControlNode-Env"
+    profileName: "Rasbora-ControlNode-Env"
     description: "Control Node - enclosure humidity, AHT20 (0x302)"
     labels: [ "sensor" ]
     protocols:
       backend: { mode: "physical" }
       transport: { type: "can", bus: "can0" }
   - name: "control-node-can-voltage"
-    profileName: "NexusEdge-ControlNode-Power"
+    profileName: "Rasbora-ControlNode-Power"
     description: "Control Node - the Pi's 5 V rail voltage, INA226 #1 (0x306)"
     labels: [ "sensor" ]
     protocols:
       backend: { mode: "physical" }
       transport: { type: "can", bus: "can0" }
   - name: "control-node-can-current"
-    profileName: "NexusEdge-ControlNode-Power"
+    profileName: "Rasbora-ControlNode-Power"
     description: "Control Node - the Pi's 5 V rail current, INA226 #1 (0x306)"
     labels: [ "sensor" ]
     protocols:
       backend: { mode: "physical" }
       transport: { type: "can", bus: "can0" }
   - name: "control-node-can-power"
-    profileName: "NexusEdge-ControlNode-Power"
+    profileName: "Rasbora-ControlNode-Power"
     description: "Control Node - the Pi's 5 V rail power, INA226 #1 (0x307)"
     labels: [ "sensor" ]
     protocols:
       backend: { mode: "physical" }
       transport: { type: "can", bus: "can0" }
   - name: "control-node-can-fan"
-    profileName: "NexusEdge-ControlNode-Fan"
+    profileName: "Rasbora-ControlNode-Fan"
     description: "Control Node - fan speed command, 0-100 % (0x308)"
     labels: [ "actuator" ]
     protocols:
       backend: { mode: "physical" }
       transport: { type: "can", bus: "can0" }
   - name: "control-node-can-fan-duty"
-    profileName: "NexusEdge-ControlNode-Fan"
+    profileName: "Rasbora-ControlNode-Fan"
     description: "Control Node - fan duty the node applies (0x309)"
     labels: [ "sensor" ]
     protocols:
       backend: { mode: "physical" }
       transport: { type: "can", bus: "can0" }
   - name: "control-node-can-fan-failsafe"
-    profileName: "NexusEdge-ControlNode-Fan"
+    profileName: "Rasbora-ControlNode-Fan"
     description: "Control Node - fan failsafe (node forces 100 %) (0x309)"
     labels: [ "indicator" ]
     protocols:

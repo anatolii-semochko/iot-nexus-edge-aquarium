@@ -168,7 +168,7 @@ build/flash-untested in the firmware).
 Raspberry Control Node (2026-11-28, the Raspberry Control Board prototype -
 firmware with INA226, fan PWM, CAN IDs 0x306-0x309; Rasbora
 devices/nodes/control-node/docs/README.md):
-- Every reading is on the bus now: `extra-res/profiles/NexusEdge-ControlNode-*`
+- Every reading is on the bus now: `extra-res/profiles/Rasbora-ControlNode-*`
   (Env 0x302, Power 0x306 / 0x307, Fan 0x308 / 0x309, Indicators 0x303-0x305)
   - node-specific multi-resource profiles, since canId lives on the profile
   and the shared one-value profiles can't carry it; the CAN codec reads
@@ -274,7 +274,7 @@ external channels), `display` (writable String, value = lines joined by
 `event-counter` (readOnly Uint32 button-press counter, deliberately
 separate from `heartbeat` so `heartbeat` keeps its own narrow "node
 liveness" meaning). EdgeX profiles baked into
-`extra-res/profiles/NexusEdge-{Display,EventCounter,LightDimmer,
+`extra-res/profiles/Rasbora-{Display,EventCounter,LightDimmer,
 LightPowerActual,LightPowerTarget}.yaml` (this project's own
 `EXTRA_RES_DIR` merge, not core's `apps/device-service/res/profiles/`
 anymore).
@@ -333,8 +333,8 @@ scaffold - the panel stays virtual.
   events - 2026-11-06), not read every tick.
 - `extra-res/devices/aquarium-light-control-devices.yaml` and
   `aquarium-light-control-panel-devices.yaml` - EdgeX device-list entries
-  for both nodes. The panel's buzzer reuses the `NexusEdge-ActiveBuzzer`
-  EdgeX profile (not a `NexusEdge-PassiveBuzzer`, which doesn't exist -
+  for both nodes. The panel's buzzer reuses the `Rasbora-ActiveBuzzer`
+  EdgeX profile (not a `Rasbora-PassiveBuzzer`, which doesn't exist -
   `passive-buzzer`'s own device type deliberately shares active-buzzer's
   identical contract, hardware/firmware is the only distinction).
 
@@ -8067,7 +8067,7 @@ network namespace). Hardware, pins, frames and measurements -
   W + ramp tier), actual 0x329+N, state / current from 0x337 (prefix = the
   channel), max / max-stored (0x335 / 0x336, prefix "N 0"); the node's
   supply voltage and fault mask (0x338); clear-faults (0x335, prefix
-  "0xFF 1"; `writeIsAction` - a command, never repeated by the core, 053). Profiles `NexusEdge-Light{ChannelStatus,NodeStatus,
+  "0xFF 1"; `writeIsAction` - a command, never repeated by the core, 053). Profiles `Rasbora-Light{ChannelStatus,NodeStatus,
   ChannelMax,NodeCommand}.yaml`.
 - **The process** (`plugins/aquarium-light-control/`): `lightDevices.ts`
   finds them by role (state, current, max, maxStored, supplyVoltage,

@@ -1,5 +1,5 @@
 # Cloud build -> deploy on Pi (AGENTS_TO_DO.md, 2026-08-27). Overlay for
-# docker-compose.yml/docker-compose.edgex.yml that points the 5
+# docker-compose.yml/docker-compose.edgex.yml that points the
 # CI-built services at their GHCR images instead of a local `build:`
 # (compose keeps both `build:` and `image:` once merged - `pull`/`up -d`
 # use the image, `build` only runs if you explicitly ask for it, so this
@@ -30,6 +30,10 @@
 
 services:
   api:
+    build: !reset null
+    image: ghcr.io/${GHCR_OWNER}/nexus-edge-api:${CORE_DEPLOY_TAG}
+
+  edgex-names:
     build: !reset null
     image: ghcr.io/${GHCR_OWNER}/nexus-edge-api:${CORE_DEPLOY_TAG}
 

@@ -4,7 +4,7 @@
 # firmware/src/config.h, CAN_ID_CHANNEL_STATUS.
 # readWrite RW everywhere - core-command (simulate, physical writes) needs it;
 # the Devices API keeps the readings read-only by capabilities.readOnly.
-name: "NexusEdge-LightChannelStatus"
+name: "Rasbora-LightChannelStatus"
 manufacturer: "Rasbora"
 model: "light-channel-status"
 labels:

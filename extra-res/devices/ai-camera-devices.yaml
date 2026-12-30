@@ -12,7 +12,7 @@
 # on the network, no restart needed.
 deviceList:
   - name: "ai-camera-01-image-caster"
-    profileName: "NexusEdge-ImageCaster"
+    profileName: "Rasbora-ImageCaster"
     description: "AI camera - frame sent on each shutter press (value = Media Store id)"
     labels:
       - "sensor"
@@ -26,7 +26,7 @@ deviceList:
         device: "image-caster"
 
   - name: "ai-camera-01-image-caster-sim"
-    profileName: "NexusEdge-ImageCaster"
+    profileName: "Rasbora-ImageCaster"
     description: "AI camera image-caster's simulated twin (fed by UI uploads)"
     labels:
       - "sensor"
@@ -38,7 +38,7 @@ deviceList:
         "initial.Image": ""
 
   - name: "ai-camera-01-result-receiver"
-    profileName: "NexusEdge-ResultReceiver"
+    profileName: "Rasbora-ResultReceiver"
     description: "AI camera - analysis result shown on its display (JSON string)"
     labels:
       - "indicator"
@@ -51,7 +51,7 @@ deviceList:
         device: "result-receiver"
 
   - name: "ai-camera-01-result-receiver-sim"
-    profileName: "NexusEdge-ResultReceiver"
+    profileName: "Rasbora-ResultReceiver"
     description: "AI camera result-receiver's simulated twin"
     labels:
       - "indicator"
