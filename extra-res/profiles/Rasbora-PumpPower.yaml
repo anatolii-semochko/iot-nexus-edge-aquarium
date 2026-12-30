@@ -1,5 +1,5 @@
 apiVersion: "v2"
-name: "NexusEdge-PumpPower"
+name: "Rasbora-PumpPower"
 manufacturer: "Rasbora"
 model: "pump-power"
 labels:

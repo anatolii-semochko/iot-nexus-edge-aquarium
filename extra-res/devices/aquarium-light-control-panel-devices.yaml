@@ -6,7 +6,7 @@
 # other node this session followed.
 deviceList:
   - name: "aquarium-light-panel-heartbeat"
-    profileName: "NexusEdge-Heartbeat"
+    profileName: "Rasbora-Heartbeat"
     description: "Firmware's own free-running counter - node -> Rasbora heartbeat"
     labels:
       - "sensor"
@@ -17,7 +17,7 @@ deviceList:
         "initial.Heartbeat": 0
 
   - name: "aquarium-light-panel-display"
-    profileName: "NexusEdge-Display"
+    profileName: "Rasbora-Display"
     description: "Two-line OLED text, process-composed - firmware renders verbatim"
     labels:
       - "actuator"
@@ -28,14 +28,14 @@ deviceList:
         "initial.Text": ""
 
   - name: "aquarium-light-panel-buzzer"
-    # passive-buzzer device type reuses the existing NexusEdge-
+    # passive-buzzer device type reuses the existing Rasbora-
     # ActiveBuzzer EdgeX profile as-is (same "Buzzer" Bool resource) -
     # the type distinction (active vs. passive) is firmware/hardware
     # only, the EdgeX contract is intentionally unchanged (see
     # devices/standalone/speaker/passive-buzzer's own contract.schema.ts
     # comment, and control-node's own real instance, which does the
     # same).
-    profileName: "NexusEdge-ActiveBuzzer"
+    profileName: "Rasbora-ActiveBuzzer"
     description: "Process-driven on/off buzzer - Warnings/Errors signal"
     labels:
       - "actuator"
@@ -46,7 +46,7 @@ deviceList:
         "initial.Buzzer": false
 
   - name: "aquarium-light-panel-button1-presses"
-    profileName: "NexusEdge-EventCounter"
+    profileName: "Rasbora-EventCounter"
     description: "Button 1 (Auto/Mute) press counter"
     labels:
       - "sensor"
@@ -57,7 +57,7 @@ deviceList:
         "initial.Count": 0
 
   - name: "aquarium-light-panel-button2-short"
-    profileName: "NexusEdge-EventCounter"
+    profileName: "Rasbora-EventCounter"
     description: "Button 2 (Manual/cycle) SHORT-press counter"
     labels:
       - "sensor"
@@ -68,7 +68,7 @@ deviceList:
         "initial.Count": 0
 
   - name: "aquarium-light-panel-button2-long"
-    profileName: "NexusEdge-EventCounter"
+    profileName: "Rasbora-EventCounter"
     description: "Button 2 (Manual/cycle) LONG-press counter"
     labels:
       - "sensor"

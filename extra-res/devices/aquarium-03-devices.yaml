@@ -3,7 +3,7 @@
 # All `backend: virtual` - played by the aquarium's simulation.
 deviceList:
   - name: "aquarium-control-03-heartbeat"
-    profileName: "NexusEdge-Heartbeat"
+    profileName: "Rasbora-Heartbeat"
     description: "Node liveness counter"
     labels: [ "sensor" ]
     protocols:

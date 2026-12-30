@@ -1,5 +1,5 @@
 apiVersion: "v2"
-name: "NexusEdge-Nitrate"
+name: "Rasbora-Nitrate"
 manufacturer: "Rasbora"
 model: "nitrate"
 labels:

@@ -1,8 +1,8 @@
 # Source of truth for this device type's EdgeX-facing shape. The copy
 # actually loaded by apps/device-service lives at extra-res/profiles/
-# NexusEdge-GaugePressure.yaml - kept in sync by hand (AGENTS.md section 7). Identical content.
+# Rasbora-GaugePressure.yaml - kept in sync by hand (AGENTS.md section 7). Identical content.
 apiVersion: "v2"
-name: "NexusEdge-GaugePressure"
+name: "Rasbora-GaugePressure"
 manufacturer: "Rasbora"
 model: "gauge-pressure"
 labels:

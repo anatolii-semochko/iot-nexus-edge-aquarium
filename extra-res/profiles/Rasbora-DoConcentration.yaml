@@ -1,5 +1,5 @@
 apiVersion: "v2"
-name: "NexusEdge-DoConcentration"
+name: "Rasbora-DoConcentration"
 manufacturer: "Rasbora"
 model: "do-concentration"
 labels:

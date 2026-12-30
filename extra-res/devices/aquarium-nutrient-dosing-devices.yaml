@@ -3,7 +3,7 @@
 # sync). All `backend: virtual` - no hardware yet.
 deviceList:
   - name: "aquarium-nutrient-dosing-01-heartbeat"
-    profileName: "NexusEdge-Heartbeat"
+    profileName: "Rasbora-Heartbeat"
     description: "Node liveness counter"
     labels: [ "sensor" ]
     protocols:
@@ -11,7 +11,7 @@ deviceList:
       virtual: { "initial.Heartbeat": 0 }
 
   - name: "aquarium-nutrient-dosing-01-bottle-1-level"
-    profileName: "NexusEdge-BottleLevel"
+    profileName: "Rasbora-BottleLevel"
     description: "Channel 1 bottle level, raw (calibrated to ml by the process)"
     labels: [ "sensor" ]
     protocols:
@@ -19,7 +19,7 @@ deviceList:
       virtual: { "initial.Raw": 3600 }
 
   - name: "aquarium-nutrient-dosing-01-bottle-2-level"
-    profileName: "NexusEdge-BottleLevel"
+    profileName: "Rasbora-BottleLevel"
     description: "Channel 2 bottle level, raw (calibrated to ml by the process)"
     labels: [ "sensor" ]
     protocols:
@@ -27,7 +27,7 @@ deviceList:
       virtual: { "initial.Raw": 3600 }
 
   - name: "aquarium-nutrient-dosing-01-bottle-3-level"
-    profileName: "NexusEdge-BottleLevel"
+    profileName: "Rasbora-BottleLevel"
     description: "Channel 3 bottle level, raw (calibrated to ml by the process)"
     labels: [ "sensor" ]
     protocols:
@@ -35,7 +35,7 @@ deviceList:
       virtual: { "initial.Raw": 3600 }
 
   - name: "aquarium-nutrient-dosing-01-bottle-4-level"
-    profileName: "NexusEdge-BottleLevel"
+    profileName: "Rasbora-BottleLevel"
     description: "Channel 4 bottle level, raw (calibrated to ml by the process)"
     labels: [ "sensor" ]
     protocols:
@@ -43,7 +43,7 @@ deviceList:
       virtual: { "initial.Raw": 3600 }
 
   - name: "aquarium-nutrient-dosing-01-bottle-5-level"
-    profileName: "NexusEdge-BottleLevel"
+    profileName: "Rasbora-BottleLevel"
     description: "Channel 5 bottle level, raw (calibrated to ml by the process)"
     labels: [ "sensor" ]
     protocols:
@@ -51,7 +51,7 @@ deviceList:
       virtual: { "initial.Raw": 3600 }
 
   - name: "aquarium-nutrient-dosing-01-pump-1"
-    profileName: "NexusEdge-TimedOutput"
+    profileName: "Rasbora-TimedOutput"
     description: "Channel 1 peristaltic pump - one dose = one window in ms"
     labels: [ "actuator" ]
     protocols:
@@ -59,7 +59,7 @@ deviceList:
       virtual: { "initial.WindowMs": 0 }
 
   - name: "aquarium-nutrient-dosing-01-pump-2"
-    profileName: "NexusEdge-TimedOutput"
+    profileName: "Rasbora-TimedOutput"
     description: "Channel 2 peristaltic pump - one dose = one window in ms"
     labels: [ "actuator" ]
     protocols:
@@ -67,7 +67,7 @@ deviceList:
       virtual: { "initial.WindowMs": 0 }
 
   - name: "aquarium-nutrient-dosing-01-pump-3"
-    profileName: "NexusEdge-TimedOutput"
+    profileName: "Rasbora-TimedOutput"
     description: "Channel 3 peristaltic pump - one dose = one window in ms"
     labels: [ "actuator" ]
     protocols:
@@ -75,7 +75,7 @@ deviceList:
       virtual: { "initial.WindowMs": 0 }
 
   - name: "aquarium-nutrient-dosing-01-pump-4"
-    profileName: "NexusEdge-TimedOutput"
+    profileName: "Rasbora-TimedOutput"
     description: "Channel 4 peristaltic pump - one dose = one window in ms"
     labels: [ "actuator" ]
     protocols:
@@ -83,7 +83,7 @@ deviceList:
       virtual: { "initial.WindowMs": 0 }
 
   - name: "aquarium-nutrient-dosing-01-pump-5"
-    profileName: "NexusEdge-TimedOutput"
+    profileName: "Rasbora-TimedOutput"
     description: "Channel 5 peristaltic pump - one dose = one window in ms"
     labels: [ "actuator" ]
     protocols:
@@ -91,7 +91,7 @@ deviceList:
       virtual: { "initial.WindowMs": 0 }
 
   - name: "aquarium-nutrient-dosing-01-pump-1-current"
-    profileName: "NexusEdge-PumpCurrent"
+    profileName: "Rasbora-PumpCurrent"
     description: "Channel 1 pump current, mA"
     labels: [ "sensor" ]
     protocols:
@@ -99,7 +99,7 @@ deviceList:
       virtual: { "initial.Current": 0.0 }
 
   - name: "aquarium-nutrient-dosing-01-pump-2-current"
-    profileName: "NexusEdge-PumpCurrent"
+    profileName: "Rasbora-PumpCurrent"
     description: "Channel 2 pump current, mA"
     labels: [ "sensor" ]
     protocols:
@@ -107,7 +107,7 @@ deviceList:
       virtual: { "initial.Current": 0.0 }
 
   - name: "aquarium-nutrient-dosing-01-pump-3-current"
-    profileName: "NexusEdge-PumpCurrent"
+    profileName: "Rasbora-PumpCurrent"
     description: "Channel 3 pump current, mA"
     labels: [ "sensor" ]
     protocols:
@@ -115,7 +115,7 @@ deviceList:
       virtual: { "initial.Current": 0.0 }
 
   - name: "aquarium-nutrient-dosing-01-pump-4-current"
-    profileName: "NexusEdge-PumpCurrent"
+    profileName: "Rasbora-PumpCurrent"
     description: "Channel 4 pump current, mA"
     labels: [ "sensor" ]
     protocols:
@@ -123,7 +123,7 @@ deviceList:
       virtual: { "initial.Current": 0.0 }
 
   - name: "aquarium-nutrient-dosing-01-pump-5-current"
-    profileName: "NexusEdge-PumpCurrent"
+    profileName: "Rasbora-PumpCurrent"
     description: "Channel 5 pump current, mA"
     labels: [ "sensor" ]
     protocols:
@@ -131,7 +131,7 @@ deviceList:
       virtual: { "initial.Current": 0.0 }
 
   - name: "aquarium-nutrient-dosing-01-led-ok"
-    profileName: "NexusEdge-Led"
+    profileName: "Rasbora-Led"
     description: "LED OK (green)"
     labels: [ "actuator" ]
     protocols:
@@ -139,7 +139,7 @@ deviceList:
       virtual: { "initial.Led": false }
 
   - name: "aquarium-nutrient-dosing-01-led-warning"
-    profileName: "NexusEdge-Led"
+    profileName: "Rasbora-Led"
     description: "LED Warning (yellow)"
     labels: [ "actuator" ]
     protocols:
@@ -147,7 +147,7 @@ deviceList:
       virtual: { "initial.Led": false }
 
   - name: "aquarium-nutrient-dosing-01-led-alarm"
-    profileName: "NexusEdge-Led"
+    profileName: "Rasbora-Led"
     description: "LED Alarm (red)"
     labels: [ "actuator" ]
     protocols:
@@ -155,7 +155,7 @@ deviceList:
       virtual: { "initial.Led": false }
 
   - name: "aquarium-nutrient-dosing-01-buzzer"
-    profileName: "NexusEdge-ActiveBuzzer"
+    profileName: "Rasbora-ActiveBuzzer"
     description: "Alarm buzzer"
     labels: [ "actuator" ]
     protocols:

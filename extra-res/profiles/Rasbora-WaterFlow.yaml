@@ -1,5 +1,5 @@
 apiVersion: "v2"
-name: "NexusEdge-WaterFlow"
+name: "Rasbora-WaterFlow"
 manufacturer: "Rasbora"
 model: "water-flow"
 labels:

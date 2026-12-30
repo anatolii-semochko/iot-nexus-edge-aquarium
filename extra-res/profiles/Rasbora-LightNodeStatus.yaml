@@ -3,7 +3,7 @@
 # CAN_ID_NODE_STATUS.
 # readWrite RW everywhere - core-command (simulate, physical writes) needs it;
 # the Devices API keeps the readings read-only by capabilities.readOnly.
-name: "NexusEdge-LightNodeStatus"
+name: "Rasbora-LightNodeStatus"
 manufacturer: "Rasbora"
 model: "light-node-status"
 labels:

@@ -1,6 +1,6 @@
 # Source of truth for this device type's EdgeX-facing shape. The copy
 # actually loaded by apps/device-service lives at
-# apps/device-service/res/profiles/NexusEdge-EventCounter.yaml - there is
+# apps/device-service/res/profiles/Rasbora-EventCounter.yaml - there is
 # no provisioning flow yet that reads this file directly (AGENTS.md
 # section 7), so the two must be kept in sync by hand. Identical content.
 #
@@ -16,7 +16,7 @@
 # the shared ../heartbeat profile unmodified. Not fixed here either -
 # real design work (per-instance canId override, not a profile-level
 # constant) deserving its own pass, out of scope for this feature.
-name: "NexusEdge-EventCounter"
+name: "Rasbora-EventCounter"
 manufacturer: "Rasbora"
 model: "event-counter"
 labels:

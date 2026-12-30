@@ -5,7 +5,7 @@
 # every command is a write). Firmware: plugins/nodes/aquarium-light-control/
 # firmware/src/config.h.
 # readWrite RW - core-command (physical writes) needs it.
-name: "NexusEdge-LightNodeCommand"
+name: "Rasbora-LightNodeCommand"
 manufacturer: "Rasbora"
 model: "light-node-command"
 labels:
