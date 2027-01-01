@@ -10,3 +10,18 @@ Die Aquarium-Pakete führen ein Pflanzenaquarium (oder eine Flotte von Becken)
 von Anfang bis Ende. Das Dashboard eines Beckens zeigt sein Licht, seine
 Live-Anzeigen und Ausstattung, den Unterschrank mit Foto und die fällige
 Wartung.
+
+- **[Das Licht](light/)** - die Tageskurve und das Spektrum, gerechnet in Wh
+  pro Tag.
+
+![Ein Tag Licht](screen:aq-light-day)
+
+- **[Wasser und Dosierung](water/)** - Temperatur, Durchfluss, CO2, Dünger, die
+  Kalibrierung der Sonden.
+
+![Die Steuerung des Beckens: seine Dienste und ihr Zustand](screen:aq-service-control)
+
+- **[Wartung](maintenance/)** - was fällig ist, wer es erledigt hat, die Fotos
+  des Beckens.
+
+![Was fällig ist](screen:aq-maintenance-list)
