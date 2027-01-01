@@ -5,14 +5,16 @@ import { cilBeaker, cilBellExclamation, cilChartLine, cilCloud, cilMediaPlay, ci
 import { remoteProcessId, request } from 'src/api/client'
 import { formatSmartDateTime } from 'src/utils/format'
 import { useCanOpen } from 'src/access'
+import { HelpText, helpFor } from 'src/components/help/Help'
 import ViewTabs, { useSavedTab } from 'src/components/ViewTabs'
 import { LiveDashboard, useDashboardPrefs } from './AquariumDashboard'
 import AquariumFleetSettings from './AquariumFleetSettings'
 import AquariumInfoPanel, { SCENE_RATIO } from './AquariumInfoPanel'
 import { dueLabel } from './ControlPanel'
 import DashboardModal from './DashboardModal'
-import { DEFAULT_VALUES, VALUE_NAMES, connected, grouped, nextTest } from './fleetModel'
-import FleetTodo from './FleetTodo'
+import { localized } from 'src/views/dashboard/pageTitle'
+import { DEFAULT_VALUES, VALUE_NAMES, connected, grouped, nextTest, todo } from './fleetModel'
+import FleetTodo, { Who, parts } from './FleetTodo'
 import MaintenancePopup from './MaintenancePopup'
 import { aquariumLive, useAquariumLive } from './useAquariumLive'
 import { packageT } from 'src/i18n'
@@ -160,7 +162,8 @@ const Value = ({ name, v, online }) => {
 // redrawn only with new data
 const Scene = React.memo(({ elements }) => <AquariumInfoPanel elements={elements} storageKey="aquarium.fleet" />)
 
-const Row = ({ o, scene, values, onOpen }) => {
+// `first` - the list's first one: the help's dots on it alone
+const Row = ({ o, first, scene, values, onOpen }) => {
   const state = STATES[stateOf(o)]
   const actions = o.data
     ? [
@@ -176,14 +179,18 @@ const Row = ({ o, scene, values, onOpen }) => {
           <Scene elements={scene} />
         </button>
       )}
-      <button type="button" className="aq-park-name" onClick={() => onOpen('all')} title={t('{{name}} - open', { name: o.name })}>
+      <button type="button" className="aq-park-name" {...helpFor('park.row', first)} onClick={() => onOpen('all')} title={t('{{name}} - open', { name: o.name })}>
         <div className="d-flex align-items-center gap-2">
           <b className="text-truncate">{o.name}</b>
-          {o.remote && <CIcon icon={cilCloud} size="sm" className="text-body-secondary flex-shrink-0" title={t('Remote - its own system reports over the internet')} />}
+          {o.remote && (
+            <span className="flex-shrink-0" title={t('Remote - its own system reports over the internet')} {...helpFor('park.remote')}>
+              <CIcon icon={cilCloud} size="sm" className="text-body-secondary" />
+            </span>
+          )}
         </div>
         <div className="small text-body-secondary text-truncate">{[o.place, o.detail].filter(Boolean).join(' · ')}</div>
       </button>
-      <div className="aq-park-values">
+      <div className="aq-park-values" {...helpFor('park.values', first)}>
         {values.map((key) => (
           <Value key={key} name={VALUE_NAMES[key]} v={o.values.find((x) => x.key === key)} online={o.online} />
         ))}
@@ -197,6 +204,32 @@ const Row = ({ o, scene, values, onOpen }) => {
         ))}
       </div>
     </div>
+  )
+}
+
+// A problem opened from What to do: what is wrong, and the guide's explanation of it - why and what to do - when it has one
+// (docs/guide/modules/aquarium/messages.md by the message's code).
+const ProblemPopup = ({ x, o, onTake, onOpen, onClose }) => {
+  const [title, todoNow] = x ? parts(words(x.title)) : [t('The problem is over'), '']
+  return (
+    <CModal visible onClose={onClose} alignment="center" scrollable>
+      <CModalHeader>
+        <CModalTitle as="h5">{title}</CModalTitle>
+      </CModalHeader>
+      <CModalBody>
+        <div className="mb-3 text-body-secondary">
+          {[o.name, o.place].filter(Boolean).join(' · ')}
+          {x?.since && ` · ${t('since {{time}}', { time: formatSmartDateTime(x.since) })}`}
+        </div>
+        {x && <HelpText topic={`message:${x.item.code}`} none={todoNow} />}
+      </CModalBody>
+      <CModalFooter className="justify-content-between">
+        <CButton color="secondary" variant="outline" onClick={onOpen}>
+          {t('Open the aquarium')}
+        </CButton>
+        {x && <Who x={x} size={null} onTake={onTake} />}
+      </CModalFooter>
+    </CModal>
   )
 }
 
@@ -216,7 +249,7 @@ const Opened = ({ o, live, view, item, onClose }) => {
     return <LiveDashboard live={live} fixed popup={POPUPS[view]} onPopupClose={onClose} prefs={prefs} setPrefs={change} />
   }
   return (
-    <DashboardModal visible onClose={onClose} title={[o.name, o.place].filter(Boolean).join(' - ')}>
+    <DashboardModal visible onClose={onClose} title={[o.name, o.place].filter(Boolean).join(' - ')} help={live ? 'aquarium' : null}>
       {live ? (
         <LiveDashboard live={live} fixed prefs={stored} setPrefs={setPrefs} />
       ) : (
@@ -302,6 +335,7 @@ const AquariumFleet = ({ params: given = {}, onParams, title }) => {
       <style>{CSS}</style>
       {error && <CAlert color="danger">{error}</CAlert>}
       <ViewTabs
+        help="park.states"
         title={title}
         hint={t('The aquariums you look after, near and remote: their state, control and settings, the works in order and the problems seen in advance')}
         tabs={TABS.map((key) => ({
@@ -330,7 +364,7 @@ const AquariumFleet = ({ params: given = {}, onParams, title }) => {
       </ViewTabs>
 
       {objects.length === 0 ? (
-        <CAlert color="info">{fleet.objects.length === 0 ? t('No aquarium yet.') : t('No aquarium is connected here yet.')}</CAlert>
+        <CAlert color="info">{fleet.objects.length === 0 ? <HelpText topic="park.start" /> : t('No aquarium is connected here yet.')}</CAlert>
       ) : (
         <div className={`aq-park-body${side ? ' has-side' : ''}`}>
           <div className="aq-park-box">
@@ -338,12 +372,12 @@ const AquariumFleet = ({ params: given = {}, onParams, title }) => {
               <React.Fragment key={g.id ?? 'none'}>
                 {(g.name || groups.length > 1) && (
                   <div className="aq-park-group">
-                    {g.name ?? t('No group')}
+                    {g.id ? localized(g.titles, g.name) : t('No group')}
                     <span className="small fw-normal text-body-secondary">{g.items.length}</span>
                   </div>
                 )}
                 {g.items.map((o) => (
-                  <Row key={o.ref} o={o} scene={hide.includes('scenes') ? null : scenes.get(o.ref)} values={values} onOpen={(view) => setOpened({ ref: o.ref, view })} />
+                  <Row key={o.ref} o={o} first={o === groups[0].items[0]} scene={hide.includes('scenes') ? null : scenes.get(o.ref)} values={values} onOpen={(view) => setOpened({ ref: o.ref, view })} />
                 ))}
               </React.Fragment>
             ))}
@@ -354,14 +388,17 @@ const AquariumFleet = ({ params: given = {}, onParams, title }) => {
               objects={found}
               forecasts={!hide.includes('forecasts')}
               words={words}
-              onOpen={(x) => setOpened(x.kind === 'work' ? { ref: x.o.ref, view: 'work', item: x.id } : { ref: x.o.ref, view: 'all' })}
+              onOpen={(x) => setOpened({ ref: x.o.ref, view: { work: 'work', problem: 'problem' }[x.kind] ?? 'all', item: x.kind === 'problem' ? x.key : x.id })}
               onTake={take}
             />
           )}
         </div>
       )}
 
-      {current &&
+      {current && opened.view === 'problem' && (
+        <ProblemPopup x={todo([current]).find((x) => x.key === opened.item)} o={current} onTake={take} onOpen={() => setOpened({ ref: opened.ref, view: 'all' })} onClose={close} />
+      )}
+      {current && opened.view !== 'problem' &&
         (current.remote ? (
           <Opened key={`${opened.ref}:${opened.view}`} o={current} live={liveOf(current, refresh)} view={opened.view} item={opened.item} onClose={close} />
         ) : (

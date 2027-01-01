@@ -1,5 +1,6 @@
 import React, { useState } from 'react'
 import { CModal, CModalBody, CModalHeader, CModalTitle, CTab, CTabList, CTabs } from '@coreui/react'
+import { HelpButton } from 'src/components/help/Help'
 import { SubTabsHost } from 'src/components/SubTabs'
 
 // The dashboard's popups (AGENTS_TO_DO.md 2026-10-11, AQUARIUM V5): as
@@ -10,9 +11,10 @@ import { SubTabsHost } from 'src/components/SubTabs'
 // only while the popup is open (no fetching behind a closed one).
 // `narrow` - one size narrower (Config, 2026-10-12: its forms in one
 // column): the extra-large modal width, the full height still.
+// `help` - the topic its "?" explains (src/components/help).
 // A tab's own sub-tabs (src/components/SubTabs) are drawn right under the
 // tab strip, outside the scrolling content (2026-10-15).
-const DashboardModal = ({ visible, onClose, title, tabs, tab, onTabChange, narrow, children }) => {
+const DashboardModal = ({ visible, onClose, title, tabs, tab, onTabChange, narrow, help, children }) => {
   const active = tabs && (tabs.some((t) => t.key === tab) ? tab : tabs[0].key)
   const [subTabs, setSubTabs] = useState(null)
   return (
@@ -30,6 +32,7 @@ const DashboardModal = ({ visible, onClose, title, tabs, tab, onTabChange, narro
       `}</style>
       <CModalHeader>
         <CModalTitle>{title}</CModalTitle>
+        {help && <HelpButton topic={help} className="ms-3" />}
       </CModalHeader>
       {/* with tabs the strip (and the open tab's sub-tabs) stays put and only the content scrolls */}
       <CModalBody className={tabs ? 'has-tabs' : undefined}>

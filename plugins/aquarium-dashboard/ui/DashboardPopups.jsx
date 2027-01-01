@@ -124,6 +124,7 @@ const DashboardPopups = ({
       visible={popup === 'history'}
       onClose={onClose}
       title={tr('{{name}} - History', { name })}
+      help="aquarium.history"
       tabs={historyTabs(live)}
       tab={prefs.historyTab}
       onTabChange={(historyTab) => setPrefs({ historyTab })}
@@ -143,6 +144,7 @@ const DashboardPopups = ({
       visible={popup === 'service'}
       onClose={onClose}
       title={tr('{{name}} - Service', { name })}
+      help="aquarium.service"
       narrow
       tabs={serviceTabs(live)}
       tab={prefs.serviceTab}

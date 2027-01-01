@@ -4,6 +4,7 @@ import CIcon from '@coreui/icons-react'
 import { cilChartLine, cilWarning, cilTask } from '@coreui/icons'
 import { formatSmartDateTime } from 'src/utils/format'
 import { useMe } from 'src/access'
+import { helpFor } from 'src/components/help/Help'
 import ViewTabs, { useSavedTab } from 'src/components/ViewTabs'
 import { usePersistedState } from 'src/hooks/usePersistedState'
 import { dueLabel } from './ControlPanel'
@@ -50,11 +51,13 @@ export const TODO_CSS = `
 .aq-todo-time { font-weight: 700; white-space: nowrap; }
 `
 
-const Who = ({ x, me, onTake }) => {
+export const Who = ({ x, size = 'sm', onTake }) => {
+  const me = useMe()?.id
+  const tight = size === 'sm' ? 'py-0 ' : ''
   const can = x.o.can.control && (x.kind === 'work' || (x.kind === 'problem' && x.problems.length > 0))
   if (x.taken?.userId === me && me != null)
     return (
-      <CButton size="sm" color="primary" className="py-0 text-nowrap" disabled={!can} onClick={() => onTake(x, false)} title={t('Give it back to the list')}>
+      <CButton size={size} color="primary" className={`${tight}text-nowrap`} disabled={!can} onClick={() => onTake(x, false)} title={t('Give it back to the list')}>
         {t('On me')}
       </CButton>
     )
@@ -65,19 +68,19 @@ const Who = ({ x, me, onTake }) => {
       </span>
     )
   return can ? (
-    <CButton size="sm" color="primary" variant="outline" className="py-0 text-nowrap" onClick={() => onTake(x, true)} title={t('I do it - the others see who took it')}>
+    <CButton size={size} color="primary" variant="outline" className={`${tight}text-nowrap`} onClick={() => onTake(x, true)} title={t('I do it - the others see who took it')}>
       {t('Take')}
     </CButton>
   ) : null
 }
 
 // a message says what is wrong and, after the last " - ", what to do about it
-const parts = (text) => {
+export const parts = (text) => {
   const at = text.lastIndexOf(' - ')
   return at < 0 ? [text, ''] : [text.slice(0, at), text.slice(at + 3, at + 4).toUpperCase() + text.slice(at + 4)]
 }
 
-const Item = ({ x, rest, words, named, me, onOpen, onTake }) => {
+const Item = ({ x, rest, words, named, onOpen, onTake }) => {
   const color = colorOf(x)
   const [title, advice] = x.kind === 'problem' ? parts(words(x.title)) : [words(x.title), '']
   const detail = x.detail ? words(x.detail) : x.since ? t('since {{time}}', { time: formatSmartDateTime(x.since) }) : ''
@@ -100,7 +103,7 @@ const Item = ({ x, rest, words, named, me, onOpen, onTake }) => {
       </button>
       <div className="aq-todo-side">
         {time !== null && <span className={`aq-todo-time ${color === 'secondary' ? 'text-body-secondary' : `text-${color}`}`}>{dueLabel(time)}</span>}
-        <Who x={x} me={me} onTake={onTake} />
+        <Who x={x} onTake={onTake} />
       </div>
     </div>
   )
@@ -136,7 +139,7 @@ const FleetTodo = ({ objects, forecasts, words, onOpen, onTake }) => {
   const before = groups.map((_, i) => groups.slice(0, i).reduce((n, g) => n + g.items.length, 0))
   const long = who !== 'mine' && shown.length > SHORT
   return (
-    <div className={`aq-park-box is-padded aq-todo${long && !open ? ' is-short' : ''}`}>
+    <div className={`aq-park-box is-padded aq-todo${long && !open ? ' is-short' : ''}`} {...helpFor('park.todo')}>
       <style>{TODO_CSS}</style>
       <div className="aq-todo-head">
         <span className="fs-5 fw-semibold text-nowrap">{t('What to do')}</span>
@@ -164,7 +167,7 @@ const FleetTodo = ({ objects, forecasts, words, onOpen, onTake }) => {
             <span className="small fw-normal text-body-secondary">{g.items.length}</span>
           </div>
           {g.items.map((x, n) => (
-            <Item key={x.key} x={x} rest={before[i] + n >= SHORT} words={words} named={order !== 'aquarium'} me={me} onOpen={onOpen} onTake={onTake} />
+            <Item key={x.key} x={x} rest={before[i] + n >= SHORT} words={words} named={order !== 'aquarium'} onOpen={onOpen} onTake={onTake} />
           ))}
         </div>
       ))}

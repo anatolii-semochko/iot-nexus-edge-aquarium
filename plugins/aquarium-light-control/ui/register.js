@@ -37,6 +37,7 @@ processTypeRegistry.registerSettingsSection(
 // frame and the fast test
 dashboardRegistry.registerComponent({
   key: 'light.control',
+  help: 'light',
   title: t('Light control'),
   description: t('The light\'s mode, power and day curves, the fast test'),
   processKind: 'aquarium-light-control',

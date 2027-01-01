@@ -11,6 +11,8 @@ von Anfang bis Ende. Das Dashboard eines Beckens zeigt sein Licht, seine
 Live-Anzeigen und Ausstattung, den Unterschrank mit Foto und die fällige
 Wartung.
 
+- **[Der Aquarienpark](park/)** - alle Aquarien auf einem Bildschirm und was zuerst zu tun ist.
+
 - **[Das Licht](light/)** - die Tageskurve und das Spektrum, gerechnet in Wh
   pro Tag.
 
@@ -25,3 +27,5 @@ Wartung.
   des Beckens.
 
 ![Was fällig ist](screen:aq-maintenance-list)
+
+- **[Die Meldungen des Aquariums](messages/)** - was sie bedeuten und was zu tun ist.

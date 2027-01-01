@@ -1,4 +1,5 @@
 import React, { useLayoutEffect, useRef, useState } from 'react'
+import { helpFor } from 'src/components/help/Help'
 import AquariumCabinet from './AquariumCabinet'
 import AquariumInfoPanel from './AquariumInfoPanel'
 import ControlPanel from './ControlPanel'
@@ -89,7 +90,7 @@ const AquariumView = ({
           <LightPanel live={live} height={panelHeight ? panelHeight / 3 : undefined} />
         </div>
       )}
-      <div ref={panelRef}>
+      <div ref={panelRef} {...helpFor('aquarium.scene')}>
         <AquariumInfoPanel elements={elements} onConfigureGauge={setConfigId} storageKey={storageKey} />
       </div>
       {/* the photo sets the row height; the panel fills its part of the opening */}

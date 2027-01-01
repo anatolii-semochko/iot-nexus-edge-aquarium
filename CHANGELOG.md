@@ -11,6 +11,8 @@ The notable changes of Rasbora Aquarium (Nexus Aquarium until 2026-12-28), newes
   and KH), Water Quality (probes, calibration, manual tests), Nutrient Dosing.
 - **A fleet** - several aquariums on one orchestrator, modules attached by id;
   a test fleet of ten simulated tanks.
+- **The aquarium park** - every aquarium, near or at a site with its own system,
+  in one Dashboard component: the state, the next work, what to do first.
 - **Simulation** - a physics model playing every virtual node, faults and a
   person's acts; switching to physical needs no code change.
 - **The Dashboard** - the tank drawn whole with live gauges and equipment, the

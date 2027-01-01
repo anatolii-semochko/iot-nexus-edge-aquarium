@@ -10,6 +10,8 @@ The aquarium packages run a planted tank (or a fleet of tanks) end to end.
 The dashboard of a tank shows its light, its live gauges and equipment, the
 cabinet with its photo and the maintenance due.
 
+- **[The aquarium park](park/)** - all the aquariums on one screen and what to do first.
+
 - **[The light](light/)** - the day's curve and the spectrum, counted in Wh a
   day.
 
@@ -24,3 +26,5 @@ cabinet with its photo and the maintenance due.
   tank.
 
 ![What is due](screen:aq-maintenance-list)
+
+- **[The aquarium's messages](messages/)** - what they mean and what to do.

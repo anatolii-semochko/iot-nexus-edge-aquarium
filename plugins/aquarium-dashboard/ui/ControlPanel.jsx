@@ -2,6 +2,7 @@ import React from 'react'
 import { CBadge } from '@coreui/react'
 import { CABINET } from './panelTheme'
 import { STACK_BELOW_PX } from './AquariumCabinet'
+import { helpFor } from 'src/components/help/Help'
 import { useSeriesSource } from './seriesSource'
 import { useDashboardSource } from './dashboardSource'
 import { ServiceIcon, HistoryIcon, ICON_TOGGLE_CSS, IconToggle, LightIcon } from './controlIcons'
@@ -153,7 +154,7 @@ const ControlPanel = ({ elements, live, name, onSelectAquarium, lightShown, ligh
           </IconToggle>
         </div>
       </div>
-      <div className="flex-grow-1" style={{ overflowY: 'auto', minHeight: 0, scrollbarGutter: 'stable' }}>
+      <div className="flex-grow-1" style={{ overflowY: 'auto', minHeight: 0, scrollbarGutter: 'stable' }} {...helpFor('aquarium.cabinet')}>
         {items.map((item, i) => (
           <div key={item.id} className={`d-flex align-items-center gap-2 px-3 py-1${i < items.length - 1 ? ' border-bottom' : ''}`}>
             {item.color && <span style={{ width: 10, height: 10, borderRadius: '50%', background: item.color, flex: 'none' }} />}

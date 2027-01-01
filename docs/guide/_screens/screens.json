@@ -897,7 +897,7 @@
     "name": "aq-service-backup",
     "path": "/dashboard/1",
     "width": 1440,
-    "height": 480,
+    "height": 820,
     "waitMs": 2500,
     "steps": [
       {
@@ -938,5 +938,37 @@
     "waitMs": 3500,
     "clip": ".aq-control-panel",
     "scale": 2.5
+  },
+  {
+    "name": "aq-park",
+    "path": "/dashboard/18",
+    "width": 1440,
+    "height": 1100,
+    "waitMs": 4000,
+    "js": "document.querySelector('.aq-park')?.scrollIntoView({block:'start'})"
+  },
+  {
+    "name": "aq-park-problem",
+    "path": "/dashboard/18",
+    "width": 1440,
+    "height": 900,
+    "waitMs": 4000,
+    "steps": [
+      {
+        "js": "[...document.querySelectorAll('.aq-todo-text')].find((e) => /level dropped/.test(e.textContent))?.click()"
+      },
+      {
+        "wait": 1800
+      }
+    ],
+    "clip": ".modal-content",
+    "clipLast": true
+  },
+  {
+    "name": "aq-park-phone",
+    "path": "/dashboard/18",
+    "phone": true,
+    "waitMs": 4000,
+    "js": "document.querySelector('.aq-park')?.scrollIntoView({block:'start'})"
   }
 ]

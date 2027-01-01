@@ -1,9 +1,18 @@
 import React, { useEffect, useState } from 'react'
 import { CAlert, CButton, CFormCheck, CFormInput, CFormSelect, CSpinner } from '@coreui/react'
 import CIcon from '@coreui/icons-react'
-import { cilArrowBottom, cilArrowTop, cilCloud, cilPlus, cilTrash } from '@coreui/icons'
+import {
+  cilArrowBottom,
+  cilArrowTop,
+  cilCloud,
+  cilLanguage,
+  cilPlus,
+  cilTrash,
+} from '@coreui/icons'
 import { api, request } from 'src/api/client'
 import { useCan } from 'src/access'
+import TitlesInput from 'src/components/TitlesInput'
+import { localized } from 'src/views/dashboard/pageTitle'
 import { DEFAULT_VALUES, PARK_VALUES, VALUE_NAMES } from './fleetModel'
 import { packageT } from 'src/i18n'
 // the package's words (its own locales/, then the core's)
@@ -108,6 +117,8 @@ const AquariumFleetSettings = ({ params, onChange }) => {
   const [error, setError] = useState(null)
   const [reload, setReload] = useState(0)
   const [search, setSearch] = useState('')
+  // the group whose name in the languages is open
+  const [languagesOf, setLanguagesOf] = useState(null)
   useEffect(() => {
     request('/fleet/aquarium')
       .then(setFleet)
@@ -138,6 +149,8 @@ const AquariumFleetSettings = ({ params, onChange }) => {
   const values = params.values ?? DEFAULT_VALUES
   const hide = params.hide ?? []
   const flip = (list, x) => (list.includes(x) ? list.filter((y) => y !== x) : [...list, x])
+  const changeGroup = (id, changes) =>
+    set({ groups: groups.map((x) => (x.id === id ? { ...x, ...changes } : x)) })
   const moveGroup = (i, by) => {
     const next = [...groups]
     ;[next[i], next[i + by]] = [next[i + by], next[i]]
@@ -149,30 +162,74 @@ const AquariumFleetSettings = ({ params, onChange }) => {
     <div>
       <Section title={t('Groups')} hint={t('Buildings, clients, rooms - as you look after them. Without groups it is one list.')}>
         {groups.map((g, i) => (
-          <div key={g.id} className="d-flex gap-1 mb-1" style={{ maxWidth: '26rem' }}>
-            <CFormInput
-              size="sm"
-              value={g.name}
-              maxLength={60}
-              aria-label={t("The group's name")}
-              onChange={(e) => set({ groups: groups.map((x) => (x.id === g.id ? { ...x, name: e.target.value } : x)) })}
-            />
-            <CButton size="sm" color="secondary" variant="ghost" disabled={i === 0} title={t('Up')} aria-label={t('Up')} onClick={() => moveGroup(i, -1)}>
-              <CIcon icon={cilArrowTop} size="sm" />
-            </CButton>
-            <CButton size="sm" color="secondary" variant="ghost" disabled={i === groups.length - 1} title={t('Down')} aria-label={t('Down')} onClick={() => moveGroup(i, 1)}>
-              <CIcon icon={cilArrowBottom} size="sm" />
-            </CButton>
-            <CButton
-              size="sm"
-              color="danger"
-              variant="ghost"
-              title={t('Delete the group - its aquariums stay')}
-              aria-label={t('Delete the group - its aquariums stay')}
-              onClick={() => set({ groups: groups.filter((x) => x.id !== g.id), aquariums: chosen.map((c) => (c.group === g.id ? { ...c, group: null } : c)) })}
-            >
-              <CIcon icon={cilTrash} size="sm" />
-            </CButton>
+          <div key={g.id} className="mb-1" style={{ maxWidth: '26rem' }}>
+            <div className="d-flex gap-1">
+              <CFormInput
+                size="sm"
+                value={g.name}
+                maxLength={60}
+                aria-label={t("The group's name")}
+                onChange={(e) => changeGroup(g.id, { name: e.target.value })}
+              />
+              <CButton
+                size="sm"
+                color="secondary"
+                variant="ghost"
+                active={languagesOf === g.id}
+                title={t('Title in the languages')}
+                aria-label={t('Title in the languages')}
+                aria-expanded={languagesOf === g.id}
+                onClick={() => setLanguagesOf(languagesOf === g.id ? null : g.id)}
+              >
+                <CIcon icon={cilLanguage} size="sm" />
+              </CButton>
+              <CButton
+                size="sm"
+                color="secondary"
+                variant="ghost"
+                disabled={i === 0}
+                title={t('Up')}
+                aria-label={t('Up')}
+                onClick={() => moveGroup(i, -1)}
+              >
+                <CIcon icon={cilArrowTop} size="sm" />
+              </CButton>
+              <CButton
+                size="sm"
+                color="secondary"
+                variant="ghost"
+                disabled={i === groups.length - 1}
+                title={t('Down')}
+                aria-label={t('Down')}
+                onClick={() => moveGroup(i, 1)}
+              >
+                <CIcon icon={cilArrowBottom} size="sm" />
+              </CButton>
+              <CButton
+                size="sm"
+                color="danger"
+                variant="ghost"
+                title={t('Delete the group - its aquariums stay')}
+                aria-label={t('Delete the group - its aquariums stay')}
+                onClick={() =>
+                  set({
+                    groups: groups.filter((x) => x.id !== g.id),
+                    aquariums: chosen.map((c) => (c.group === g.id ? { ...c, group: null } : c)),
+                  })
+                }
+              >
+                <CIcon icon={cilTrash} size="sm" />
+              </CButton>
+            </div>
+            {languagesOf === g.id && (
+              <div className="py-2 ps-3">
+                <TitlesInput
+                  value={g.titles}
+                  base={g.name}
+                  onChange={(titles) => changeGroup(g.id, { titles })}
+                />
+              </div>
+            )}
           </div>
         ))}
         <CButton size="sm" color="primary" variant="outline" onClick={() => set({ groups: [...groups, { id: `g${Date.now().toString(36)}`, name: t('New group') }] })}>
@@ -208,7 +265,7 @@ const AquariumFleetSettings = ({ params, onChange }) => {
                     <option value="">{t('No group')}</option>
                     {groups.map((g) => (
                       <option key={g.id} value={g.id}>
-                        {g.name}
+                        {localized(g.titles, g.name)}
                       </option>
                     ))}
                   </CFormSelect>

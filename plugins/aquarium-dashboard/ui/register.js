@@ -30,6 +30,7 @@ const AVATARS = [
 // the park's control: the chosen aquariums, this system's and the remote ones', under a level's cards (AGENTS_TO_DO.md 2026-12-31)
 dashboardRegistry.registerComponent({
   key: 'aquarium.fleet',
+  help: 'park',
   title: t('Aquarium park'),
   description: t('Control of the aquariums you connect to it, the remote ones too: their state, control and settings, the works in order, what is going to be a problem. For the place under the cards.'),
   Component: AquariumFleet,
@@ -39,6 +40,7 @@ dashboardRegistry.registerComponent({
 dashboardRegistry.register(AquariumDashboard)
 dashboardRegistry.registerComponent({
   key: 'aquarium.dashboard',
+  help: 'aquarium',
   title: t('Aquarium dashboard'),
   description: t('The aquarium whole: the light, the scene, the cabinet with its photo and maintenance'),
   processKind: 'aquarium-control',
