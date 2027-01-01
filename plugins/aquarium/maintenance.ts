@@ -11,9 +11,10 @@
  *
  * An item: {id, title, detail, days (until due; 0 - now; null - unknown),
  * zone ("error" | "warning" | null), popup (has a maintenance popup),
- * color?}. Soonest first.
+ * color?, i18n (the templates of both texts - the interface's language)}. Soonest first.
  */
 import { withControlDefaults } from "./controlConfig.ts";
+import { wem, type MessageParams } from "./wem.ts";
 
 export interface MaintenanceItem {
   id: string;
@@ -23,7 +24,14 @@ export interface MaintenanceItem {
   zone?: "error" | "warning" | null;
   popup?: boolean;
   color?: string;
+  i18n?: { title: Template; detail: Template };
 }
+type Template = { template: string; params: Record<string, string | number | null> };
+// both texts of an item from their templates ([template, params])
+const texts = (title: [string, MessageParams?], detail: [string, MessageParams?]) => {
+  const [a, b] = [wem(...title), wem(...detail)];
+  return { title: a.text, detail: b.text, i18n: { title: a.i18n, detail: b.i18n } };
+};
 
 const DAY_MS = 86_400_000;
 
@@ -64,7 +72,7 @@ function controlItems(control: { metrics?: any; config?: any }, now: number): Ma
   const items: MaintenanceItem[] = [];
   // a consumable never set up here (a new aquarium): due now
   if (m.uvLampSetupNeeded) {
-    items.push({ id: "uvLamp", title: "UV lamp", detail: "Not set up - replace it and enter its life", days: 0, zone: "error", popup: true });
+    items.push({ id: "uvLamp", ...texts(["UV lamp"], ["Not set up - replace it and enter its life"]), days: 0, zone: "error", popup: true });
   } else if (typeof m.uvLampHoursLeft === "number") {
     const hoursPerDay = cfg.uv.windows.reduce((sum: number, w: any) => {
       const [a, b] = [hours(w.on), hours(w.off)];
@@ -72,18 +80,17 @@ function controlItems(control: { metrics?: any; config?: any }, now: number): Ma
     }, 0);
     items.push({
       id: "uvLamp",
-      title: "UV lamp replacement",
-      detail: `${Math.round(m.uvLampHoursLeft)} lamp hours left`,
+      ...texts(["UV lamp replacement"], ["{{n}} lamp hours left", { n: Math.round(m.uvLampHoursLeft) }]),
       days: hoursPerDay > 0 ? m.uvLampHoursLeft / hoursPerDay : null,
       zone: m.uvLampHoursLeft <= 0 ? "error" : null,
       popup: true,
     });
   }
   if (m.services?.testsDue?.length) {
-    items.push({ id: "tests", title: "Manual water tests", detail: m.services.testsDue.join(", "), days: 0, zone: "warning", popup: true });
+    items.push({ id: "tests", ...texts(["Manual water tests"], ["{{list}}", { list: m.services.testsDue.join(", ") }]), days: 0, zone: "warning", popup: true });
   }
   if (m.services?.calibrationDue?.length) {
-    items.push({ id: "calibration", title: "Probe calibration", detail: m.services.calibrationDue.join(", "), days: 0, zone: "warning", popup: true });
+    items.push({ id: "calibration", ...texts(["Probe calibration"], ["{{list}}", { list: m.services.calibrationDue.join(", ") }]), days: 0, zone: "warning", popup: true });
   }
   const times: string[] = cfg.waterChange.times;
   if (times.length > 0 && m.dosePerSlotL) {
@@ -95,8 +102,7 @@ function controlItems(control: { metrics?: any; config?: any }, now: number): Ma
       .find((t) => t > minute);
     items.push({
       id: "waterChange",
-      title: "Water change (automatic)",
-      detail: `${fixed(m.dosePerSlotL, 1)} L at ${times.length} times a day`,
+      ...texts(["Water change (automatic)"], ["{{litres}} L at {{n}} times a day", { litres: fixed(m.dosePerSlotL, 1), n: times.length }]),
       days: next !== undefined ? (next - minute) / 1440 : (1440 - minute + Number(times[0].slice(0, 2)) * 60) / 1440,
     });
   }
@@ -126,14 +132,13 @@ export function maintenanceItems({
   ["1", "2", "3"].forEach((n) => {
     const c = el[`cartridge${n}`];
     if (c && c.state !== "absent" && c.setupNeeded) {
-      items.push({ id: `cartridge${n}`, title: `Water filter: ${c.name} cartridge`, detail: "Not set up - replace it and enter its resource", days: 0, zone: "error", popup: true });
+      items.push({ id: `cartridge${n}`, ...texts(["Water filter: {{name}} cartridge", { name: c.name }], ["Not set up - replace it and enter its resource"]), days: 0, zone: "error", popup: true });
       return;
     }
     if (!c || c.state === "absent" || c.daysLeft == null) return;
     items.push({
       id: `cartridge${n}`,
-      title: `Water filter: ${c.name} cartridge`,
-      detail: c.leftL != null ? `${Math.max(0, Math.round(c.leftL))} L left` : "Cartridge replacement",
+      ...texts(["Water filter: {{name}} cartridge", { name: c.name }], c.leftL != null ? ["{{n}} L left", { n: Math.max(0, Math.round(c.leftL)) }] : ["Cartridge replacement"]),
       days: c.daysLeft,
       zone: zoneBelow(c.value, c.limits),
       popup: true,
@@ -143,8 +148,7 @@ export function maintenanceItems({
     const pressure = el.co2Days.extra?.find((x: any) => x.key === "pressure");
     items.push({
       id: "co2",
-      title: "CO2 cylinder",
-      detail: typeof pressure?.value === "number" ? `Refill - ${pressure.value.toFixed(pressure.decimals ?? 1)} bar now` : "Refill",
+      ...texts(["CO2 cylinder"], typeof pressure?.value === "number" ? ["Refill - {{bar}} bar now", { bar: pressure.value.toFixed(pressure.decimals ?? 1) }] : ["Refill"]),
       days: el.co2Days.value,
       zone: worst(zoneBelow(pressure?.value, pressure?.limits), zoneBelow(el.co2Days.value, el.co2Days.limits)),
       popup: true,
@@ -155,8 +159,7 @@ export function maintenanceItems({
     const limit = limits.errHigh ?? limits.max ?? 100;
     items.push({
       id: "bioFilter",
-      title: "Bio-filter cleaning",
-      detail: `Clogging ${Math.round(el.clogging.value)} %`,
+      ...texts(["Bio-filter cleaning"], ["Clogging {{n}} %", { n: Math.round(el.clogging.value) }]),
       days: cloggingRate ? Math.max(0, (limit - el.clogging.value) / cloggingRate) : null,
       zone:
         limits.errHigh != null && el.clogging.value >= limits.errHigh
@@ -172,8 +175,7 @@ export function maintenanceItems({
     if (!bottle || bottle.state === "absent" || bottle.daysLeft == null) return;
     items.push({
       id: `bottle${n}`,
-      title: `Fertilizer ${bottle.fertilizer}`,
-      detail: `Bottle ${Math.round(bottle.value)} % of ${bottle.volumeL} L`,
+      ...texts(["Fertilizer {{name}}", { name: bottle.fertilizer }], ["Bottle {{percent}} % of {{litres}} L", { percent: Math.round(bottle.value), litres: bottle.volumeL }]),
       days: bottle.daysLeft,
       color: bottle.capColor,
       zone: zoneBelow(bottle.value, bottle.limits),
@@ -186,8 +188,7 @@ export function maintenanceItems({
   if (uncalibrated.length > 0) {
     items.push({
       id: "dosingSetup",
-      title: "Fertilizer channels",
-      detail: `Calibrate (Service -> Calibration), then fill: ${uncalibrated.map((c: any) => c.name).join(", ")}`,
+      ...texts(["Fertilizer channels"], ["Calibrate (Service -> Calibration), then fill: {{list}}", { list: uncalibrated.map((c: any) => c.name).join(", ") }]),
       days: 0,
       zone: "error",
     });

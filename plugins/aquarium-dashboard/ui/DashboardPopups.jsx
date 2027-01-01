@@ -57,10 +57,14 @@ export const SERVICE_TABS = [
 ]
 // Main Light only with a light attached; Dosing / Calibration only with
 // something to dose / calibrate (2026-10-16 - a bare tank has neither).
+// Of a remote aquarium - the tabs that need its state and settings only (its devices, light programs, profile, records
+// and backups are kept by its own system).
+const REMOTE_TABS = ['control', 'dosing', 'settings', 'system']
 const serviceTabs = (live) =>
   live
     ? SERVICE_TABS.filter(
         (t) =>
+          (!live.remote || REMOTE_TABS.includes(t.key)) &&
           (t.key !== 'mainLight' || live.light) &&
           (t.key !== 'dosing' || hasDosing(live)) &&
           (t.key !== 'calibration' || hasCalibration(live)),
@@ -120,6 +124,7 @@ const DashboardPopups = ({
       visible={popup === 'history'}
       onClose={onClose}
       title={tr('{{name}} - History', { name })}
+      help="aquarium.history"
       tabs={historyTabs(live)}
       tab={prefs.historyTab}
       onTabChange={(historyTab) => setPrefs({ historyTab })}
@@ -139,6 +144,7 @@ const DashboardPopups = ({
       visible={popup === 'service'}
       onClose={onClose}
       title={tr('{{name}} - Service', { name })}
+      help="aquarium.service"
       narrow
       tabs={serviceTabs(live)}
       tab={prefs.serviceTab}

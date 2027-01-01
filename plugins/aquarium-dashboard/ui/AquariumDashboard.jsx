@@ -1,7 +1,7 @@
 import React, { useMemo, useState } from 'react'
 import { CAlert, CSpinner } from '@coreui/react'
 import { usePersistedState } from 'src/hooks/usePersistedState'
-import { request } from 'src/api/client'
+import { api, request } from 'src/api/client'
 import { SETTING_KEYS } from '../../aquarium/gauges.ts'
 import AquariumView from './AquariumView'
 import { LiveSeriesProvider } from './seriesSource'
@@ -25,14 +25,26 @@ const t = packageT('aquarium-dashboard')
 // nameplate. `part` - "all" or "scene" (the tank scene alone - its own card
 // and the dashboard's preview).
 const AquariumDashboard = ({ aquariumId: fixedId = null, part = 'all' }) => {
+  const [prefs, setPrefs] = useDashboardPrefs()
+  const live = useAquariumLive(fixedId ?? prefs.aquariumId)
+  return <LiveDashboard live={live} fixed={Boolean(fixedId)} part={part} prefs={prefs} setPrefs={setPrefs} />
+}
+
+export const useDashboardPrefs = () =>
   // `lightPanel` - the light panel shown; `<popup>Tab` - a popup's open tab
-  const [prefs, setPrefs] = usePersistedState('aquarium.dashboard', {
+  usePersistedState('aquarium.dashboard', {
     aquariumId: null,
     lightPanel: true,
     historyTab: 'parameters',
     serviceTab: 'control',
   })
-  const live = useAquariumLive(fixedId ?? prefs.aquariumId)
+
+/**
+ * The dashboard over one aquarium's data (`live` - useAquariumLive.js; a remote system's - `live.remote` {url}: its state
+ * comes with its reports, its settings go to its queue; what only its own system keeps - the curves, photos, records -
+ * isn't offered). `fixed` - no chooser. `popup` - only this popup of it ('service' | 'history'), nothing drawn (the park).
+ */
+export const LiveDashboard = ({ live, fixed, part = 'all', prefs, setPrefs, popup = null, onPopupClose }) => {
   // gauge settings saved but not yet back from the next reload
   const [pendingGauges, setPendingGauges] = useState({})
   const [saveError, setSaveError] = useState(null)
@@ -58,37 +70,44 @@ const AquariumDashboard = ({ aquariumId: fixedId = null, part = 'all' }) => {
     const gaugeKey = `${id}.${key}`
     setPendingGauges((p) => ({ ...p, [gaugeKey]: entry }))
     setSaveError(null)
-    request(`/aquarium-gauges/${live.control.id}`, { method: 'PUT', body: JSON.stringify({ key: gaugeKey, entry }) })
+    const saved = live.remote
+      ? api.setProcessConfig(live.control.id, { gauges: { ...(live.control.config?.gauges ?? {}), [gaugeKey]: entry } })
+      : request(`/aquarium-gauges/${live.control.id}`, { method: 'PUT', body: JSON.stringify({ key: gaugeKey, entry }) })
+    saved
       .then(() => live.refresh())
       .catch((err) => setSaveError(err.message))
   }
 
   if (live.loading) return <CSpinner size="sm" />
   if (!live.aquarium)
-    return fixedId ? (
+    return fixed ? (
       <div className="text-body-secondary small">{t('This aquarium is not there.')}</div>
     ) : (
       <CAlert color="info">No aquarium yet. Its demo is the &quot;Aquarium demo&quot; component (Service -&gt; Config -&gt; Dashboard).</CAlert>
     )
 
+  const Series = live.remote ? React.Fragment : LiveSeriesProvider
+  const seriesProps = live.remote ? {} : { aquariumNodeId: live.aquarium.id }
   return (
     <>
       {saveError && <div className="text-danger small mb-2">{t('Gauge settings not saved:')} {saveError}</div>}
       {live.error && <div className="text-danger small mb-2">{live.error}</div>}
-      <LiveSeriesProvider aquariumNodeId={live.aquarium.id}>
+      <Series {...seriesProps}>
         <AquariumView
           elements={elements}
           live={live}
           name={live.aquarium.name}
-          storageKey={`aquarium.${live.aquarium.id}`}
+          storageKey={`aquarium.${live.remote ? live.control?.id : live.aquarium.id}`}
           part={part}
+          onlyPopup={popup}
+          onPopupClose={onPopupClose}
           prefs={prefs}
           setPrefs={setPrefs}
-          onSelectAquarium={fixedId ? null : (aquariumId) => setPrefs({ aquariumId })}
+          onSelectAquarium={fixed ? null : (aquariumId) => setPrefs({ aquariumId })}
           onValueChange={patchValue}
-          lightAvailable={Boolean(live.light)}
+          lightAvailable={Boolean(live.light) && !live.remote}
         />
-      </LiveSeriesProvider>
+      </Series>
     </>
   )
 }

@@ -894,8 +894,9 @@ export function registerAquariumControl(register: any, ctx: any): void {
           const level = zone === "error" ? set.wem.error : zone === "warning" ? set.wem.warning : null;
           if (level == null) continue;
           const name = v.key === "main" ? g.name : `${g.name} ${v.title ?? v.key}`;
-          const text = `${name}: ${x.toFixed(v.decimals)} ${v.unit} - ${zone === "error" ? "out of the safe range" : "outside the normal range"}`;
-          (zone === "error" ? errZ : warnZ).push({ code: `zone_${g.id}_${v.key}`, level, text, subject: g.service });
+          const params = { name, value: x.toFixed(v.decimals), unit: v.unit };
+          const said = zone === "error" ? wem("{{name}}: {{value}} {{unit}} - out of the safe range", params) : wem("{{name}}: {{value}} {{unit}} - outside the normal range", params);
+          (zone === "error" ? errZ : warnZ).push({ code: `zone_${g.id}_${v.key}`, level, ...said, subject: g.service });
         }
       }
       // a held value too long outside target +/- hysteresis (Settings: "off target after")

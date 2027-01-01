@@ -380,8 +380,11 @@ const ControlTab = ({ live }) => {
     )
   // back to the normal state - the server's one routine (also the control
   // process's when the countdown ends)
+  // a remote one's: its period ends now, its own control process does the rest
   const restore = () =>
-    request(`/aquarium-maintenance/${live.aquarium.id}/restore`, { method: 'POST' })
+    live.remote
+      ? setMaintenance({ endsAt: new Date().toISOString() })
+      : request(`/aquarium-maintenance/${live.aquarium.id}/restore`, { method: 'POST' })
       .then(() => {
         setRestoreError(null)
         live.refresh()

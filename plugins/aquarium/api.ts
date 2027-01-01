@@ -4,6 +4,7 @@ import { CONTROL_CONFIG_SCHEMA } from "./controlConfig.ts";
 import { CO2_CONFIG_SCHEMA } from "./co2Config.ts";
 import { DOSING_CONFIG_SCHEMA } from "./dosingConfig.ts";
 import { WQ_CONFIG_SCHEMA } from "./wqConfig.ts";
+import { aquariumLink } from "./link.ts";
 
 // Aquarium modules' private routes (AGENTS_TO_DO.md 2026-10-09). `pool`
 // comes from core's apiPlugins.ts (see aquarium-light-control/api.ts's
@@ -56,6 +57,8 @@ interface PluginContext {
     run(input: Record<string, unknown>, ctx: { instance: { processId: number | null } }): Promise<unknown>;
   }) => void;
   registerAiAction?: (action: AiAction) => void;
+  // the park's panel and the link to another Rasbora (core link/) - optional, a core without them
+  registerLinkKind?: (kind: ReturnType<typeof aquariumLink>) => void;
 }
 
 interface AiActionProcess {
@@ -83,13 +86,14 @@ const sessionUserId = (request: FastifyRequest) => (request as unknown as { user
 const AUTHOR_COLUMNS =
   "u.username AS author_username, u.display_name AS author_display_name, u.avatar_path AS author_avatar_path, u.roles AS author_roles";
 
-export default async function (app: FastifyInstance, { pool, requireAuth, logCommand, media, resizeJpeg, previewMaxSide, series, registerConfigSchema, registerAiTool, registerAiAction }: PluginContext): Promise<void> {
+export default async function (app: FastifyInstance, { pool, requireAuth, logCommand, media, resizeJpeg, previewMaxSide, series, registerConfigSchema, registerAiTool, registerAiAction, registerLinkKind }: PluginContext): Promise<void> {
   // The modules' config schemas (configSchema.ts - built from each config
   // module's defaults and field rules): the core checks config edits by them
   registerConfigSchema("aquarium-control", CONTROL_CONFIG_SCHEMA);
   registerConfigSchema("aquarium-co2-control", CO2_CONFIG_SCHEMA);
   registerConfigSchema("aquarium-nutrient-dosing", DOSING_CONFIG_SCHEMA);
   registerConfigSchema("aquarium-water-quality", WQ_CONFIG_SCHEMA);
+  registerLinkKind?.(aquariumLink(series));
 
   // Persistent runtime state of an aquarium process (migrations/023) -
   // what must survive an orchestrator restart but isn't a setting: the
