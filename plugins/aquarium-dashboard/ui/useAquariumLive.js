@@ -13,6 +13,34 @@ import { liveElements } from '../../aquarium/liveModel.ts'
 
 const RELOAD_MS = 30_000
 
+/**
+ * One aquarium's data for the dashboard's views - from this system's nodes and processes, or from a remote system's
+ * report (AquariumFleet.jsx): found by `parent_id` / `node_id`, the same either way.
+ */
+export const aquariumLive = (aquarium, nodes, processes) => {
+  const members = nodes.filter((n) => n.id === aquarium.id || n.parent_id === aquarium.id)
+  const memberIds = new Set(members.map((n) => n.id))
+  const byKind = (kind) => processes.find((p) => p.kind === kind && memberIds.has(p.node_id)) ?? null
+  const control = processes.find((p) => p.kind === 'aquarium-control' && p.node_id === aquarium.id) ?? null
+  const snap = snapshotFrom(aquarium.id, nodes, processes)
+  const light = byKind('aquarium-light-control')
+  const dosing = byKind('aquarium-nutrient-dosing')
+  const weather = processes.find((p) => p.kind === 'weather-control') ?? null
+  return {
+    loading: false,
+    aquarium,
+    members,
+    processes: processes.filter((p) => memberIds.has(p.node_id)),
+    control,
+    light,
+    dosing,
+    co2: byKind('aquarium-co2-control'),
+    waterQuality: byKind('aquarium-water-quality'),
+    snap,
+    elements: liveElements(snap, control?.config?.gauges ?? {}, { light, dosing, weather }),
+  }
+}
+
 export const useAquariumLive = (selectedId) => {
   const [nodes, setNodes] = useState(null)
   const [processes, setProcesses] = useState([])
@@ -43,29 +71,6 @@ export const useAquariumLive = (selectedId) => {
     if (!aquarium) return { loading: nodes === null, error, aquariums, aquarium: null, refresh: () => setReload((r) => r + 1) }
     // active warnings / errors ({type, code, text}) - from the live push only
     const withLive = processes.map((p) => ({ ...p, metrics: live[p.id]?.metrics ?? p.metrics, messages: live[p.id]?.messages ?? [] }))
-    const members = (nodes ?? []).filter((n) => n.id === aquarium.id || n.parent_id === aquarium.id)
-    const memberIds = new Set(members.map((n) => n.id))
-    const byKind = (kind) => withLive.find((p) => p.kind === kind && memberIds.has(p.node_id)) ?? null
-    const control = withLive.find((p) => p.kind === 'aquarium-control' && p.node_id === aquarium.id) ?? null
-    const snap = snapshotFrom(aquarium.id, nodes, withLive)
-    const light = byKind('aquarium-light-control')
-    const dosing = byKind('aquarium-nutrient-dosing')
-    const weather = withLive.find((p) => p.kind === 'weather-control') ?? null
-    return {
-      loading: false,
-      error,
-      aquariums,
-      aquarium,
-      members,
-      processes: withLive.filter((p) => memberIds.has(p.node_id)),
-      control,
-      light,
-      dosing,
-      co2: byKind('aquarium-co2-control'),
-      waterQuality: byKind('aquarium-water-quality'),
-      snap,
-      elements: liveElements(snap, control?.config?.gauges ?? {}, { light, dosing, weather }),
-      refresh: () => setReload((r) => r + 1),
-    }
+    return { ...aquariumLive(aquarium, nodes, withLive), error, aquariums, refresh: () => setReload((r) => r + 1) }
   }, [nodes, processes, live, selectedId, error])
 }

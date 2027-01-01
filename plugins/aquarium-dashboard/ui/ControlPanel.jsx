@@ -27,7 +27,9 @@ const t = packageT('aquarium-dashboard')
 // The label's color: an error zone red; a warning zone, due now or within a week yellow.
 const urgency = (item) =>
   item.zone === 'error' ? 'danger' : item.zone === 'warning' || (item.days != null && item.days <= 7) ? 'warning' : 'success'
-const dueLabel = (days) => (days == null ? '-' : days < 1 ? (days <= 0 ? t('Now') : 'today') : `${Math.round(days)} d`)
+export const dueLabel = (days) => (days == null ? '-' : days < 1 ? (days <= 0 ? t('Now') : t('today')) : t('{{n}} d', { n: Math.round(days) }))
+/** Both texts of an item in the interface's language (aquarium/maintenance.ts `i18n`; an older process's - English). */
+const itemText = (item, key) => (item.i18n ? t(item.i18n[key].template, item.i18n[key].params) : item[key])
 
 // Title row height and its contents as shares of the cabinet's width
 // (AQUARIUM V5.png: 43 px row, 34 px icons, 17 px name of 931 px), kept
@@ -137,12 +139,12 @@ const ControlPanel = ({ elements, live, name, onSelectAquarium, lightShown, ligh
           >
             <LightIcon />
           </IconToggle>
-          <IconToggle
+          {!live?.remote && (<IconToggle
             title={t('History - parameter charts, logs, statistics, manual tests, calibrations and changes')}
             onClick={() => onOpen('history')}
           >
             <HistoryIcon />
-          </IconToggle>
+          </IconToggle>)}
           <IconToggle
             title={t('Service - control, devices, dosing, calibration, profile, settings and safety')}
             onClick={() => onOpen('service')}
@@ -156,8 +158,8 @@ const ControlPanel = ({ elements, live, name, onSelectAquarium, lightShown, ligh
           <div key={item.id} className={`d-flex align-items-center gap-2 px-3 py-1${i < items.length - 1 ? ' border-bottom' : ''}`}>
             {item.color && <span style={{ width: 10, height: 10, borderRadius: '50%', background: item.color, flex: 'none' }} />}
             <div className="flex-grow-1" style={{ minWidth: 0 }}>
-              <div className="fw-semibold">{item.title}</div>
-              <div className="small text-body-secondary text-truncate">{item.detail}</div>
+              <div className="fw-semibold">{itemText(item, 'title')}</div>
+              <div className="small text-body-secondary text-truncate">{itemText(item, 'detail')}</div>
             </div>
             {item.popup && live ? (
               <CBadge
@@ -166,7 +168,7 @@ const ControlPanel = ({ elements, live, name, onSelectAquarium, lightShown, ligh
                 color={urgency(item)}
                 className="flex-shrink-0 border-0"
                 style={{ minWidth: '4.5rem', fontSize: '1em', cursor: 'pointer' }}
-                title={t('{{title}} - open', { title: item.title })}
+                title={t('{{title}} - open', { title: itemText(item, 'title') })}
                 onClick={() => onOpen('maintenance', item.id)}
               >
                 {dueLabel(item.days)}

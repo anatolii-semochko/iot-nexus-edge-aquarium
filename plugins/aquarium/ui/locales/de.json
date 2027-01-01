@@ -279,5 +279,8 @@
   "Clogging jumped {{from}} -> {{to}} % within minutes - the water's path changed (the optional filter switched)? Not clogging": "Verstopfung sprang in Minuten von {{from}} auf {{to}} % - der Wasserweg hat sich geändert (der optionale Filter umgeschaltet)? Keine Verstopfung",
   "Recording the point...": "Punkt wird erfasst...",
   "{{name}}: its level calibration has steps the sensor didn't follow - calibrate the bottle levels again": "{{name}}: Die Füllstandskalibrierung hat Schritte, denen der Sensor nicht gefolgt ist - kalibrieren Sie die Flaschenfüllstände erneut",
-  "{{name}}: the level didn't rise after a portion - no point stored, the portion is counted; not poured - start the calibration again": "{{name}}: Der Füllstand ist nach einer Portion nicht gestiegen - kein Punkt gespeichert, die Portion wird mitgezählt; falls nichts eingefüllt wurde, die Kalibrierung neu starten"
+  "{{name}}: the level didn't rise after a portion - no point stored, the portion is counted; not poured - start the calibration again": "{{name}}: Der Füllstand ist nach einer Portion nicht gestiegen - kein Punkt gespeichert, die Portion wird mitgezählt; falls nichts eingefüllt wurde, die Kalibrierung neu starten",
+  "{{i}}: level dropped {{drop}} ml, dispensed {{dispensed}} ml ({{diff}} %) - recalibrate the pump or check the hose": "{{i}}: Füllstand um {{drop}} ml gesunken, dosiert wurden {{dispensed}} ml ({{diff}} %) - Pumpe neu kalibrieren oder Schlauch prüfen",
+  "{{name}}: {{value}} {{unit}} - out of the safe range": "{{name}}: {{value}} {{unit}} - außerhalb des sicheren Bereichs",
+  "{{name}}: {{value}} {{unit}} - outside the normal range": "{{name}}: {{value}} {{unit}} - außerhalb des Normalbereichs"
 }

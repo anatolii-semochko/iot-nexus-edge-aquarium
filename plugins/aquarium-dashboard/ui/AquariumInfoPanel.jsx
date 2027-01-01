@@ -51,6 +51,8 @@ const GLASS_EDGE_R = 3
 // under the panel.
 const VIEW_LEFT = TANK.left - GLASS_STROKE / 2
 const VIEW_WIDTH = TANK.right - TANK.left + GLASS_STROKE
+// the scene's width to its height
+export const SCENE_RATIO = VIEW_WIDTH / H
 
 // Gentle wave along the water surface at height `y`.
 const wavePath = (y) => {

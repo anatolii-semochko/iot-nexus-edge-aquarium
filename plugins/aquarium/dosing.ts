@@ -88,7 +88,7 @@ interface DosingState {
   } | null;
   lastWindow: number[];
   // the last daily check's failure per channel (null = fine / not checked)
-  checks: ({ at: number; error: string | null } | null)[];
+  checks: ({ at: number; error: string | null; i18n?: ReturnType<typeof wem>["i18n"] } | null)[];
   totalMl: number[]; // dosed since the start, per channel (statistics)
   lastActionId: number | null;
 }
@@ -269,7 +269,7 @@ export function registerAquariumNutrientDosing(register: any, ctx: any): void {
     // a failed daily check stays active until the next check or a refill
     for (const i of idx) {
       const c = st.checks[i];
-      if (c?.error) errors.push({ code: `check_${i + 1}`, level: 1, text: c.error });
+      if (c?.error) errors.push({ code: `check_${i + 1}`, level: 1, text: c.error, ...(c.i18n ? { i18n: c.i18n } : {}) });
     }
 
     // --- calibrations take the pumps over
@@ -603,14 +603,19 @@ function dailyCheck(st: DosingState, cfg: any, ml: (number | null)[], channelNam
     if (!since || m === null || since.dispensedMl < cfg.check.minDispensedMl) continue;
     const measuredDrop = since.startMl - m;
     const diffPercent = ((measuredDrop - since.dispensedMl) / since.dispensedMl) * 100;
-    const text = `${channelName(i)}: level dropped ${measuredDrop.toFixed(0)} ml, dispensed ${since.dispensedMl.toFixed(0)} ml (${diffPercent > 0 ? "+" : ""}${diffPercent.toFixed(0)} %) - recalibrate the pump or check the hose`;
+    const said = wem("{{i}}: level dropped {{drop}} ml, dispensed {{dispensed}} ml ({{diff}} %) - recalibrate the pump or check the hose", {
+      i: channelName(i),
+      drop: measuredDrop.toFixed(0),
+      dispensed: since.dispensedMl.toFixed(0),
+      diff: `${diffPercent > 0 ? "+" : ""}${diffPercent.toFixed(0)}`,
+    });
     if (Math.abs(diffPercent) > cfg.check.errorPercent) {
-      st.checks[i] = { at: now, error: text };
+      st.checks[i] = { at: now, error: said.text, i18n: said.i18n };
     } else {
       st.checks[i] = { at: now, error: null };
       if (Math.abs(diffPercent) > cfg.check.warnPercent && !since.warned) {
         since.warned = true;
-        notices.push({ code: `check_warn_${i + 1}_${now}`, level: 1, text });
+        notices.push({ code: `check_warn_${i + 1}_${now}`, level: 1, ...said });
       }
     }
   }

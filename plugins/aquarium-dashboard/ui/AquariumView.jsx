@@ -6,6 +6,7 @@ import DashboardPopups from './DashboardPopups'
 import GaugeConfigModal from './GaugeConfigModal'
 import LightPanel from './LightPanel'
 import PhotoBlock from './PhotoBlock'
+import RemoteBlock from './RemoteBlock'
 
 // The aquarium drawn whole (AGENTS_TO_DO.md 2026-10-11, AQUARIUM V5.png;
 // split out 2026-10-16, tech debt 16): the main light's panel on top
@@ -36,10 +37,12 @@ const AquariumView = ({
   onSelectAquarium = null,
   onValueChange,
   lightAvailable,
+  onlyPopup = null,
+  onPopupClose,
 }) => {
   // 'history' | 'service' | 'maintenance' | 'photos' | null; `maintenanceItem`
   // - the maintenance list's item whose popup is open
-  const [popup, setPopup] = useState(null)
+  const [popup, setPopup] = useState(onlyPopup)
   const [maintenanceItem, setMaintenanceItem] = useState(null)
   const [photosChanged, setPhotosChanged] = useState(0)
   const [configId, setConfigId] = useState(null)
@@ -59,6 +62,23 @@ const AquariumView = ({
     onValueChange(configElement.id, key, { limits: { ...v.limits, [field]: value } })
   }
 
+  const popups = (
+    <DashboardPopups
+      popup={popup}
+      maintenanceItem={maintenanceItem}
+      onClose={() => (onlyPopup ? onPopupClose() : setPopup(null))}
+      name={name}
+      prefs={prefs}
+      setPrefs={setPrefs}
+      live={live}
+      elements={elements}
+      settingsElements={settingsElements}
+      onValueChange={onValueChange}
+      onPhotosChanged={() => setPhotosChanged((n) => n + 1)}
+    />
+  )
+  // one popup of it alone (the park's panel)
+  if (onlyPopup) return popups
   if (part === 'scene') return <AquariumInfoPanel elements={elements} storageKey={storageKey} />
 
   return (
@@ -74,7 +94,11 @@ const AquariumView = ({
       </div>
       {/* the photo sets the row height; the panel fills its part of the opening */}
       <AquariumCabinet columns={[3, 2]}>
-        <PhotoBlock aquariumNodeId={live?.aquarium?.id ?? null} reloadToken={photosChanged} onOpen={() => setPopup('photos')} />
+        {live?.remote ? (
+          <RemoteBlock remote={live.remote} />
+        ) : (
+          <PhotoBlock aquariumNodeId={live?.aquarium?.id ?? null} reloadToken={photosChanged} onOpen={() => setPopup('photos')} />
+        )}
         <ControlPanel
           elements={elements}
           live={live}
@@ -89,19 +113,7 @@ const AquariumView = ({
           }}
         />
       </AquariumCabinet>
-      <DashboardPopups
-        popup={popup}
-        maintenanceItem={maintenanceItem}
-        onClose={() => setPopup(null)}
-        name={name}
-        prefs={prefs}
-        setPrefs={setPrefs}
-        live={live}
-        elements={elements}
-        settingsElements={settingsElements}
-        onValueChange={onValueChange}
-        onPhotosChanged={() => setPhotosChanged((n) => n + 1)}
-      />
+      {popups}
       <GaugeConfigModal element={configElement} onClose={() => setConfigId(null)} onLimitChange={changeGaugeLimit} />
     </div>
   )

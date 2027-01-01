@@ -91,7 +91,9 @@ const MaintenancePopup = ({ visible, item, live, elements, onClose }) => {
 
   let title = TITLES[item] ?? ''
   let body = null
-  if (item === 'tests') {
+  if (live.remote && (item === 'tests' || item === 'calibration')) {
+    body = <div className="text-body-secondary">{t('Entered on site - in the aquarium\'s own system, where its records are.')}</div>
+  } else if (item === 'tests') {
     body = <ManualTests aquariumNodeId={live.aquarium.id} services={m.services} />
   } else if (item === 'calibration') {
     body = <ProbeCalibration aquariumNodeId={live.aquarium.id} services={m.services} onSaved={live.refresh} />
@@ -153,9 +155,11 @@ const MaintenancePopup = ({ visible, item, live, elements, onClose }) => {
           >
             {t('Filter cleaned')}
           </CButton>
-          <CButton color="secondary" variant="outline" disabled={busy} onClick={() => setCalibrate(!calibrate)}>
-            {calibrate ? t('Hide the calibration') : t('Calibrate the flow curve (optional)')}
-          </CButton>
+          {!live.remote && (
+            <CButton color="secondary" variant="outline" disabled={busy} onClick={() => setCalibrate(!calibrate)}>
+              {calibrate ? t('Hide the calibration') : t('Calibrate the flow curve (optional)')}
+            </CButton>
+          )}
         </div>
         {calibrate && (
           <div className="border-top mt-3 pt-3">

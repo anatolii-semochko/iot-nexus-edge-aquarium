@@ -279,5 +279,8 @@
   "Clogging jumped {{from}} -> {{to}} % within minutes - the water's path changed (the optional filter switched)? Not clogging": "Засміченість стрибнула {{from}} -> {{to}} % за хвилини - змінився шлях води (перемкнули додатковий фільтр)? Це не засмічення",
   "Recording the point...": "Записую точку...",
   "{{name}}: its level calibration has steps the sensor didn't follow - calibrate the bottle levels again": "{{name}}: у калібруванні рівня є кроки, за якими датчик не встиг, - відкалібруйте рівні пляшок ще раз",
-  "{{name}}: the level didn't rise after a portion - no point stored, the portion is counted; not poured - start the calibration again": "{{name}}: рівень не піднявся після порції - точку не записано, але порцію враховано; якщо її не доливали, почніть калібрування знову"
+  "{{name}}: the level didn't rise after a portion - no point stored, the portion is counted; not poured - start the calibration again": "{{name}}: рівень не піднявся після порції - точку не записано, але порцію враховано; якщо її не доливали, почніть калібрування знову",
+  "{{i}}: level dropped {{drop}} ml, dispensed {{dispensed}} ml ({{diff}} %) - recalibrate the pump or check the hose": "{{i}}: рівень упав на {{drop}} мл, а подано {{dispensed}} мл ({{diff}} %) - відкалібруйте насос або перевірте шланг",
+  "{{name}}: {{value}} {{unit}} - out of the safe range": "{{name}}: {{value}} {{unit}} - поза безпечними межами",
+  "{{name}}: {{value}} {{unit}} - outside the normal range": "{{name}}: {{value}} {{unit}} - поза нормою"
 }

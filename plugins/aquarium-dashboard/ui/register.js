@@ -14,6 +14,8 @@ import { packageT } from 'src/i18n'
 const t = packageT('aquarium-dashboard')
 // loaded when first shown (2026-12-02: the panels were in the main chunk - the page's start)
 const AquariumDashboard = React.lazy(() => import('./AquariumDashboard'))
+const AquariumFleet = React.lazy(() => import('./AquariumFleet'))
+const AquariumFleetSettings = React.lazy(() => import('./AquariumFleetSettings'))
 const PhotoAvatar = React.lazy(() => import('./PhotoAvatar'))
 
 // (a .js file - no JSX)
@@ -25,6 +27,15 @@ const AVATARS = [
   { key: 'photo', title: t('The newest photo'), Component: PhotoAvatar },
 ]
 
+// the park's control: the chosen aquariums, this system's and the remote ones', under a level's cards (AGENTS_TO_DO.md 2026-12-31)
+dashboardRegistry.registerComponent({
+  key: 'aquarium.fleet',
+  title: t('Aquarium park'),
+  description: t('Control of the aquariums you connect to it, the remote ones too: their state, control and settings, the works in order, what is going to be a problem. For the place under the cards.'),
+  Component: AquariumFleet,
+  ParamsEditor: AquariumFleetSettings,
+  ownTitle: true,
+})
 dashboardRegistry.register(AquariumDashboard)
 dashboardRegistry.registerComponent({
   key: 'aquarium.dashboard',
