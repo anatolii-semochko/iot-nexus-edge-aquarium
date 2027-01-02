@@ -193,6 +193,9 @@ function curveFromSamples(samples: number[][]): number[] {
 // --- the process ---------------------------------------------------------
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- orchestrator types aren't importable from a plugin
+// the longest time between two turns counted as the UV lamp's work
+const UV_COUNT_GAP_MS = 30_000;
+
 export function registerAquariumControl(register: any, ctx: any): void {
   const { apiClient, logger, tickProcesses } = ctx;
   const topologies = createTopologyCache(apiClient);
@@ -200,6 +203,7 @@ export function registerAquariumControl(register: any, ctx: any): void {
   const states = new Map<number, { state: ControlState; savedAt: number; loaded: boolean; fresh?: boolean }>();
   const written = new Map<number, { value: unknown; at: number }>();
   const flowLoopAt = new Map<number, number>();
+  const uvCountedAt = new Map<number, number>(); // when the UV lamp's hours were last counted, per process
   const ledMemory = new Map<number, boolean>();
   // the last try to end an overdue maintenance period, per process
   const maintenanceTriedAt = new Map<number, number>();
@@ -625,7 +629,10 @@ export function registerAquariumControl(register: any, ctx: any): void {
     // --- UV
     let uvOn = inWindows(cfg.uv.windows, minuteOfDay);
     if (stops("uv").length > 0 || !gates.uv.allowed) uvOn = false;
-    if (uvOn && st.uvLampHours !== null) st.uvLampHours += 1 / 3600;
+    // the time since its last turn, whatever the tick is - UV_COUNT_GAP_MS of it at most
+    const uvSince = uvCountedAt.get(process.id);
+    uvCountedAt.set(process.id, now);
+    if (uvOn && st.uvLampHours !== null && uvSince !== undefined) st.uvLampHours += Math.min(now - uvSince, UV_COUNT_GAP_MS) / 3_600_000;
     const uvSetupNeeded = has("uv") && st.uvLampHours === null;
     const lampLeft = st.uvLampHours === null ? null : cfg.uv.lampLifeHours - st.uvLampHours;
     if (uvSetupNeeded) {
