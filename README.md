@@ -118,6 +118,9 @@ docker compose -f docker-compose.yml -f docker-compose.edgex.yml up -d --build
 
 The first build takes a while. Sign in as `admin`; the password is `ADMIN_DEFAULT_PASSWORD` in `.env`, the web
 interface's port - `UI_PORT` there (8081).
+
+Ten test tanks are there, all simulated, and the Dashboard opens one of them. What it shows is yours to choose:
+**Service** -> **Config** -> **Dashboard** -> **+ Component**.
 `Makefile.dist` is for a Raspberry Pi that takes ready images instead of building
 them.
 
