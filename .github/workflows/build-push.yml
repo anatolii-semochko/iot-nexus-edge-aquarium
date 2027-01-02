@@ -30,6 +30,8 @@ env:
 jobs:
   build:
     runs-on: ubuntu-latest
+    # usually 3-4 minutes; under qemu npm sometimes hangs for hours (2026-12-31, 2027-01-02)
+    timeout-minutes: 20
     permissions:
       contents: read
       packages: write

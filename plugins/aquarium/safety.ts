@@ -95,6 +95,17 @@ export const SAFETY_RULES: SafetyRule[] = [
     cells: [{ service: "waterExchange", action: "stop", fixed: true }],
   },
   {
+    id: "leak",
+    name: "Water on the floor",
+    hint: "The leak sensor under the cabinet is wet - a joint, a cracked filter, a hose off. No more fresh water; the pump stops too if switched on here (an external filter leaks while it runs).",
+    role: "leak",
+    when: (v) => v === true,
+    cells: [
+      { service: "filtration", action: "stop", bind: ctl("leak", "pump") },
+      { service: "waterExchange", action: "stop", fixed: true },
+    ],
+  },
+  {
     id: "noFlow",
     name: "No circulation flow",
     hint: "The flow meter shows less than this - a flow-through heater or CO2 reactor without water.",

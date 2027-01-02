@@ -282,5 +282,12 @@
   "{{name}}: the level didn't rise after a portion - no point stored, the portion is counted; not poured - start the calibration again": "{{name}}: рівень не піднявся після порції - точку не записано, але порцію враховано; якщо її не доливали, почніть калібрування знову",
   "{{i}}: level dropped {{drop}} ml, dispensed {{dispensed}} ml ({{diff}} %) - recalibrate the pump or check the hose": "{{i}}: рівень упав на {{drop}} мл, а подано {{dispensed}} мл ({{diff}} %) - відкалібруйте насос або перевірте шланг",
   "{{name}}: {{value}} {{unit}} - out of the safe range": "{{name}}: {{value}} {{unit}} - поза безпечними межами",
-  "{{name}}: {{value}} {{unit}} - outside the normal range": "{{name}}: {{value}} {{unit}} - поза нормою"
+  "{{name}}: {{value}} {{unit}} - outside the normal range": "{{name}}: {{value}} {{unit}} - поза нормою",
+  "{{channel}}: the fresh-water meter doesn't answer - not dosed": "{{channel}}: лічильник свіжої води не відповідає - не дозується",
+  "by the fresh water": "за свіжою водою",
+  "Conditioner by the liter: no fresh-water meter": "Кондиціонер за літрами: немає лічильника свіжої води",
+  "Leak sensor": "Датчик протікання",
+  "Water change stopped - water on the floor": "Підміну води зупинено - вода на підлозі",
+  "Water on the floor": "Вода на підлозі",
+  "Water on the floor - check the joints, filters and hoses. Fresh water stopped": "Вода на підлозі - перевірте з'єднання, фільтри й шланги. Свіжу воду зупинено"
 }

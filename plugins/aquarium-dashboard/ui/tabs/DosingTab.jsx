@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react'
-import { CAlert, CFormInput } from '@coreui/react'
+import { CAlert, CFormInput, CFormSelect } from '@coreui/react'
 import { api } from 'src/api/client'
 import { roleRegistered } from '../../../aquarium/gauges.ts'
 import { withControlDefaults } from '../../../aquarium/controlConfig.ts'
@@ -15,7 +15,7 @@ const t = packageT('aquarium-dashboard')
 // aquarium's nodes register: the water exchange (with the fresh-water
 // valve), the fertilizers (with the dosing module - the channels in use,
 // Service -> Profile). Both are the modules' own settings (control
-// `waterChange`, dosing `channels[].dailyMl` / `pauseSeconds`), the same
+// `waterChange`, dosing `channels[].mode` / `dailyMl` / `mlPer100L` and `pauseSeconds`), the same
 // values their settings pages edit. One Save. CO2 - its mode and target -
 // is in Service -> Settings (2026-10-13: one place with the pH target).
 
@@ -24,7 +24,7 @@ const toForm = (live) => {
   const dosing = withDosingDefaults(live.dosing?.config ?? {})
   return {
     waterChange: { ...control.waterChange },
-    channels: dosing.channels.map((c) => ({ dailyMl: c.dailyMl })),
+    channels: dosing.channels.map((c) => ({ mode: c.mode, dailyMl: c.dailyMl, mlPer100L: c.mlPer100L })),
     pauseSeconds: dosing.pauseSeconds,
   }
 }
@@ -67,9 +67,9 @@ const DosingTab = ({ live }) => {
     setSaved(false)
     setForm({ ...form, [section]: { ...form[section], ...changes } })
   }
-  const setChannel = (i, dailyMl) => {
+  const setChannel = (i, changes) => {
     setSaved(false)
-    setForm({ ...form, channels: form.channels.map((c, j) => (j === i ? { dailyMl } : c)) })
+    setForm({ ...form, channels: form.channels.map((c, j) => (j === i ? { ...c, ...changes } : c)) })
   }
 
   const eq = { ...DEFAULT_EQUIPMENT, ...(live.control?.config?.equipment ?? {}) }
@@ -78,6 +78,10 @@ const DosingTab = ({ live }) => {
   const dosingCfg = withDosingDefaults(live.dosing?.config ?? {})
   const inUse = dosingCfg.channels.map((c, i) => ({ ...c, i })).filter((c) => c.enabled !== false)
 
+  // a channel by the liters of fresh water - only where a meter counts them (or it is set so already)
+  const hasMeter = registered('fresh-water-counter')
+  const byWater = (i) => form.channels[i].mode === 'freshWater'
+
   const save = async () => {
     setBusy(true)
     setError(null)
@@ -85,8 +89,8 @@ const DosingTab = ({ live }) => {
       const wc = form.waterChange
       if (shown.water && !(wc.dailyPercent >= 0 && wc.minSupplyBar >= 0 && wc.expectedLpm > 0))
         throw new Error('Water exchange: the daily share, supply pressure and flow must be set (flow above 0)')
-      if (shown.nutrients && inUse.some((c) => !(form.channels[c.i].dailyMl >= 0)))
-        throw new Error('Fertilizers: every channel in use needs its daily amount')
+      if (shown.nutrients && inUse.some((c) => !((byWater(c.i) ? form.channels[c.i].mlPer100L : form.channels[c.i].dailyMl) >= 0)))
+        throw new Error('Fertilizers: every channel in use needs its amount')
 
       if (shown.water)
         await api.setProcessConfig(live.control.id, {
@@ -94,7 +98,12 @@ const DosingTab = ({ live }) => {
         })
       if (shown.nutrients) {
         await api.setProcessConfig(live.dosing.id, {
-          channels: dosingCfg.channels.map((c, i) => ({ ...c, dailyMl: form.channels[i].dailyMl ?? c.dailyMl })),
+          channels: dosingCfg.channels.map((c, i) => ({
+            ...c,
+            mode: form.channels[i].mode,
+            dailyMl: form.channels[i].dailyMl ?? c.dailyMl,
+            mlPer100L: form.channels[i].mlPer100L ?? c.mlPer100L,
+          })),
           pauseSeconds: form.pauseSeconds ?? dosingCfg.pauseSeconds,
         })
       }
@@ -152,21 +161,47 @@ const DosingTab = ({ live }) => {
       {shown.nutrients && (
         <FormCard
           title={t('Fertilizers')}
-          note={t('The daily dose of each channel in use (Service -> Profile); one dose a day at the schedule\'s time (Control).')}
+          note={t('The dose of each channel in use (Service -> Profile): once a day at the schedule\'s time (Control), or - a water conditioner - by the liters of fresh water, after every water change.')}
         >
           {inUse.length === 0 && <div className="text-body-secondary small">{t('No channel is in use.')}</div>}
           {inUse.map((c) => {
-            const ml = form.channels[c.i].dailyMl
+            const water = byWater(c.i)
+            const ml = water ? (dailyL * (form.channels[c.i].mlPer100L ?? 0)) / 100 : form.channels[c.i].dailyMl
             const bottle = bottleCapacityMl(eq, c.i)
             return (
               <Field
                 key={c.i}
                 label={c.name || t('Channel {{v0}}', { v0: c.i + 1 })}
-                hint={ml > 0 ? t('A full {{bottle}} ml bottle lasts {{floor}} days', { bottle, floor: Math.floor(bottle / ml) }) : t('Not dosed')}
+                hint={
+                  ml > 0
+                    ? `${water ? `${t('The meter counts hand filling too. A dose under one second of the pump waits for the next water: dilute the conditioner.')} ` : ''}${t('A full {{bottle}} ml bottle lasts {{floor}} days', { bottle, floor: Math.floor(bottle / ml) })}`
+                    : t('Not dosed')
+                }
               >
-                <Unit unit={t('ml a day')}>
-                  <Num value={ml} onChange={(v) => setChannel(c.i, v)} label={t('{{name}} daily dose', { name: c.name })} step={0.5} />
-                </Unit>
+                <div className="d-flex flex-wrap gap-2">
+                  {(hasMeter || water) && (
+                    <CFormSelect
+                      style={{ width: 'auto' }}
+                      value={form.channels[c.i].mode}
+                      aria-label={t('{{name}}: when it is dosed', { name: c.name })}
+                      onChange={(e) => setChannel(c.i, { mode: e.target.value })}
+                    >
+                      <option value="daily">{t('Once a day')}</option>
+                      <option value="freshWater">{t('By the fresh water')}</option>
+                    </CFormSelect>
+                  )}
+                  <div className="flex-grow-1" style={{ minWidth: '12rem' }}>
+                    {water ? (
+                      <Unit unit={t('ml per 100 L')}>
+                        <Num value={form.channels[c.i].mlPer100L} onChange={(v) => setChannel(c.i, { mlPer100L: v })} label={t('{{name}} per 100 L of fresh water', { name: c.name })} step={0.1} />
+                      </Unit>
+                    ) : (
+                      <Unit unit={t('ml a day')}>
+                        <Num value={form.channels[c.i].dailyMl} onChange={(v) => setChannel(c.i, { dailyMl: v })} label={t('{{name}} daily dose', { name: c.name })} step={0.5} />
+                      </Unit>
+                    )}
+                  </div>
+                </div>
               </Field>
             )
           })}

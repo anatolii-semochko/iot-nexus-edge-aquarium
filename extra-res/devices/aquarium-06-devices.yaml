@@ -50,6 +50,14 @@ deviceList:
       backend: { mode: "virtual" }
       virtual: { "initial.Level": true }
 
+  - name: "aquarium-control-06-leak"
+    profileName: "Rasbora-LevelSwitch"
+    description: "Leak sensor on the floor under the cabinet"
+    labels: [ "sensor" ]
+    protocols:
+      backend: { mode: "virtual" }
+      virtual: { "initial.Level": false }
+
   - name: "aquarium-control-06-internal-filter-1"
     profileName: "Rasbora-Relay"
     description: "Internal filter 1 relay (its pump) - migrations/035"

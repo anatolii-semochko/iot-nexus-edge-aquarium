@@ -69,6 +69,11 @@ servicio:
   plantas y el UV se **detienen**;
 - **Desbordamiento** - el interruptor de nivel alto está mojado: no entra más agua
   nueva;
+- **Agua en el suelo** - el sensor de fugas bajo el mueble está mojado: no
+  entra más agua nueva y llega un error. La bomba también se detiene si lo
+  activa aquí: un filtro externo pierde agua mientras ella funciona, pero sin
+  corriente sus bacterias mueren en pocas horas. La fila aparece cuando el
+  nodo base tiene el sensor (papel `leak`);
 - **Sin caudal de circulación** - por debajo del umbral (l/h): un calentador de
   paso o un reactor de CO2 sin agua - la calefacción y el CO2 se detienen;
 - **O2 críticamente bajo** (por debajo del %) - la seguridad de los peces: la

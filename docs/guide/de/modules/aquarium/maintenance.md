@@ -66,6 +66,11 @@ macht:
   könnte trocken laufen, der Heizer aus dem Wasser ragen - Filterung,
   Heizung, Wasserwechsel, CO2, Pflanzenernährung und UV **stoppen**;
 - **Überlauf** - der obere Niveauschalter ist nass: kein Frischwasser mehr;
+- **Wasser auf dem Boden** - der Lecksensor unter dem Schrank ist nass: kein
+  Frischwasser mehr, dazu ein Fehler. Auch die Pumpe stoppt, wenn Sie es hier
+  einschalten: Ein Außenfilter leckt, solange sie läuft, doch ohne Strömung
+  sterben seine Bakterien nach wenigen Stunden. Die Zeile erscheint, wenn der
+  Basisknoten den Sensor hat (Rolle `leak`);
 - **Kein Umlaufdurchfluss** - unter der Schwelle (l/h): ein Durchlaufheizer
   oder CO2-Reaktor ohne Wasser - Heizung und CO2 stoppen;
 - **O2 kritisch niedrig** (unter %) - Schutz der Fische: Die Belüftung wird

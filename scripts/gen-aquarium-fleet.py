@@ -1,5 +1,7 @@
 """Generates migrations/038_seed_aquarium_fleet.sql + extra-res/devices/aquarium-NN-devices.yaml.
 
+Since 2027-01 the outputs moved on by hand: the leak sensors came with migrations/054 and in the device lists.
+
 usage: python3 scripts/gen-aquarium-fleet.py  (edit FLEET, run, commit both outputs)
 
 The test fleet (AGENTS_TO_DO.md 2026-10-16, stage E): aquariums 03..10, each

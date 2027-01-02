@@ -62,6 +62,11 @@ per **service**; in each cell what the condition does to the service:
   the heater out of water - filtration, heating, water exchange, CO2, plant
   nutrition and UV **stop**;
 - **Overflow** - the high level switch is wet: no more fresh water;
+- **Water on the floor** - the leak sensor under the cabinet is wet: no more
+  fresh water, and an error. The circulation pump stops too if you switch it
+  on here: an external filter leaks while the pump runs, but without flow its
+  bacteria starve within hours. Shown when the base node has the sensor
+  (role `leak`);
 - **No circulation flow** - below the threshold (l/h): a flow-through heater
   or a CO2 reactor without water - heating and CO2 stop;
 - **O2 critically low** (below %) - fish safety: aeration is **forced on**

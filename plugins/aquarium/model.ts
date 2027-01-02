@@ -534,6 +534,8 @@ export function readSensors(
     "circulation-flow": faults.flowSensor ? FAILED.flow : r(Math.max(0, d.flowLph * (1 + 0.005 * noise())), 1),
     "level-high": s.levelExcessL > 3,
     "level-low": s.levelExcessL > -15,
+    // the water of the "leak" fault runs onto the floor
+    leak: Boolean(faults.leak),
     "fresh-water-counter": r(s.freshTotalL, 0.01),
     "fresh-water-pressure": r(Math.max(0, d.supplyBar + 0.03 * noise()), 0.01),
     ph: faults.phSensor ? FAILED.ph : r(d.ph + s.drift.ph + 0.01 * noise(), 0.01),
