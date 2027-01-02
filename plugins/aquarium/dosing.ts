@@ -10,6 +10,10 @@
  * when the base module says so (`lowLevel.dosing`); a missed time is
  * caught up within `timing.catchUpMin`, else skipped with a warning.
  *
+ * A channel in the "freshWater" mode (a water conditioner) is dosed by the
+ * liters of the fresh-water meter instead, after each water change
+ * (conditioner.ts); stopped midway, the rest stays owed.
+ *
  * While a pump runs its current must stay in `current.minMa..maxMa`
  * (low = dry run / no pump, high = jammed / blocked hose).
  *
@@ -37,6 +41,7 @@ import { withControlDefaults } from "./controlConfig.ts";
 import { dueOccurrence, gateOf, hhmm, localDate, withServiceDefaults } from "./services.ts";
 import { cachedFleet, createLightPeriodCache, createTopologyCache, driveNodeSignaling, readValues, aquariumHoldMs, createMessageDebouncer, aboutService, takeCommands } from "./context.ts";
 import { DEFAULT_EQUIPMENT, bottleCapacityMl } from "./model.ts";
+import { countWater, followMotion, MIN_WINDOW_MS, type WaterLedger, type WaterMotion } from "./conditioner.ts";
 import { CHANNELS, mlForRaw, withDosingDefaults } from "./dosingConfig.ts";
 import { evaluateSafety, ruleName, safetyOf } from "./safety.ts";
 import { wem } from "./wem.ts";
@@ -89,6 +94,7 @@ interface DosingState {
   lastWindow: number[];
   // the last daily check's failure per channel (null = fine / not checked)
   checks: ({ at: number; error: string | null; i18n?: ReturnType<typeof wem>["i18n"] } | null)[];
+  water: (WaterLedger | null)[]; // the "freshWater" channels' liters counted and ml owed
   totalMl: number[]; // dosed since the start, per channel (statistics)
   lastActionId: number | null;
 }
@@ -106,6 +112,7 @@ const freshState = (): DosingState => ({
   pumpCal: null,
   lastWindow: Array(CHANNELS).fill(0),
   checks: Array(CHANNELS).fill(null),
+  water: Array(CHANNELS).fill(null),
   totalMl: Array(CHANNELS).fill(0),
   lastActionId: null,
 });
@@ -122,6 +129,7 @@ export function registerAquariumNutrientDosing(register: any, ctx: any): void {
   const lightPeriod = createLightPeriodCache(apiClient);
   const entries = new Map<number, { state: DosingState; savedAt: number }>();
   const leds = new Map<number, boolean>();
+  const waterMotion = new Map<number, WaterMotion>(); // the fresh-water meter's movement, per process
 
   register("aquarium-nutrient-dosing", async (process: any) => {
     if (process.node_id == null) return;
@@ -200,11 +208,13 @@ export function registerAquariumNutrientDosing(register: any, ctx: any): void {
     // every reading of this tick in ONE batch read
     const levelLowId = topology.byType.get("aquarium-control")?.devices.get("level-low")?.id;
     const flowId = topology.byType.get("aquarium-control")?.devices.get("circulation-flow")?.id;
+    const meterId = topology.byType.get("aquarium-control")?.devices.get("fresh-water-counter")?.id;
     const values = await readValues(apiClient, [
       ...idx.map((i) => device(`bottle-${i + 1}-level`)),
       ...idx.map((i) => device(`pump-${i + 1}-current`)),
       levelLowId,
       flowId,
+      meterId,
     ]);
     const num = (id: number | undefined): number | null => {
       const n = Number(id === undefined ? undefined : values.get(id));
@@ -214,6 +224,8 @@ export function registerAquariumNutrientDosing(register: any, ctx: any): void {
     const currents = idx.map((i) => num(device(`pump-${i + 1}-current`)));
     const levelLowRaw = levelLowId === undefined ? undefined : values.get(levelLowId);
     const flow = num(flowId);
+    const meter = num(meterId);
+    const byWater = (i: number) => cfg.channels[i].enabled && cfg.channels[i].mode === "freshWater" && cfg.channels[i].mlPer100L > 0;
     // the safety rules (safety.ts - one evaluator) over the sensors read
     // here; the control config merged with its defaults, like the base
     // process reads it
@@ -272,6 +284,23 @@ export function registerAquariumNutrientDosing(register: any, ctx: any): void {
       if (c?.error) errors.push({ code: `check_${i + 1}`, level: 1, text: c.error, ...(c.i18n ? { i18n: c.i18n } : {}) });
     }
 
+    // --- the fresh water's conditioner: the liters that came in -> ml owed
+    if (meter !== null && meter >= 0) waterMotion.set(process.id, followMotion(waterMotion.get(process.id), meter, now));
+    const motion = waterMotion.get(process.id);
+    for (const i of idx) {
+      // not in this mode, switched off or not able to dose yet - counted from when it can
+      if (!byWater(i) || !st.pumpRates[i] || gate.why === "off") {
+        if (st.water[i]) st.queue = st.queue.filter((c) => c !== i); // its turn was for the water - not a daily dose now
+        st.water[i] = null;
+        continue;
+      }
+      if (meter === null || meter < 0 || !motion) {
+        warnings.push({ code: `conditioner_no_meter_${i + 1}`, level: 1, ...wem("{{channel}}: the fresh-water meter doesn't answer - not dosed", { channel: channelName(i) }) });
+        continue;
+      }
+      st.water[i] = countWater(st.water[i], motion, cfg.channels[i].mlPer100L, eq.volumeL, now);
+    }
+
     // --- calibrations take the pumps over
     if (st.pumpCal) {
       await runPumpCalibration(st, cfg, eq, raws, now, startWindow, stopWindow, messages);
@@ -310,8 +339,15 @@ export function registerAquariumNutrientDosing(register: any, ctx: any): void {
         if (safetyStop) {
           warnings.push({ code: "skipped_low_level", level: 1, ...wem("Today's dosing skipped - {{v}}", { v: ruleName(safetyStop).toLowerCase() }) });
         } else {
-          st.queue = idx.filter((i) => cfg.channels[i].enabled && cfg.channels[i].dailyMl > 0);
+          st.queue = idx.filter((i) => cfg.channels[i].enabled && cfg.channels[i].mode !== "freshWater" && cfg.channels[i].dailyMl > 0);
           st.nextAt = now;
+        }
+      }
+      if (gate.allowed && !safetyStop) {
+        for (const i of idx) {
+          const owed = st.water[i]?.owedMl ?? 0;
+          const rate = st.pumpRates[i]?.mlPerSec ?? 0;
+          if (rate > 0 && (owed / rate) * 1000 >= MIN_WINDOW_MS && !st.queue.includes(i) && st.running?.channel !== i) st.queue.push(i);
         }
       }
       if (st.running) {
@@ -324,11 +360,13 @@ export function registerAquariumNutrientDosing(register: any, ctx: any): void {
         }
         if (!gate.allowed) {
           await stopWindow(r.channel);
+          keepOwed(st, r, now);
           warnings.push({ code: "stopped_parent", level: 1, ...wem("{{channel}} dose stopped - {{reason}}", { channel: channelName(r.channel), reason: gate.reason }) });
           st.queue = [];
           st.running = null;
         } else if (safetyStop) {
           await stopWindow(r.channel);
+          keepOwed(st, r, now);
           errors.push({ code: "stopped_low_level", level: 1, ...wem("{{channel}} dose stopped - {{v}}", { channel: channelName(r.channel), v: ruleName(safetyStop).toLowerCase() }) });
           st.queue = [];
           st.running = null;
@@ -337,7 +375,7 @@ export function registerAquariumNutrientDosing(register: any, ctx: any): void {
           if (since) since.dispensedMl += r.ml;
           addDaily(st, today, r.channel, r.ml);
           st.totalMl[r.channel] = (st.totalMl[r.channel] ?? 0) + r.ml;
-          messages.push({ code: `dose_${r.channel + 1}_${today}`, level: 1, ...wem("{{channel}}: {{ml}} ml dosed", { channel: channelName(r.channel), ml: r.ml.toFixed(1) }) });
+          messages.push({ code: st.water[r.channel] ? `dose_${r.channel + 1}_${now}` : `dose_${r.channel + 1}_${today}`, level: 1, ...wem("{{channel}}: {{ml}} ml dosed", { channel: channelName(r.channel), ml: r.ml.toFixed(1) }) });
           st.running = null;
           st.nextAt = now + cfg.pauseSeconds * 1000;
         }
@@ -347,9 +385,16 @@ export function registerAquariumNutrientDosing(register: any, ctx: any): void {
         if (!rate) {
           errors.push({ code: `uncalibrated_${i + 1}`, level: 1, ...wem("{{i}}: pump not calibrated - not dosed", { i: channelName(i) }) });
         } else {
-          const doseMl = cfg.channels[i].dailyMl;
+          const ledger = st.water[i];
+          const doseMl = ledger ? ledger.owedMl : cfg.channels[i].dailyMl;
           const windowMs = Math.round((doseMl / rate) * 1000);
-          if (await startWindow(i, windowMs)) st.running = { channel: i, startedAt: now, windowMs, ml: doseMl };
+          if (windowMs > 0 && (await startWindow(i, windowMs))) {
+            st.running = { channel: i, startedAt: now, windowMs, ml: doseMl };
+            if (ledger) {
+              ledger.owedMl = 0;
+              entry.savedAt = 0; // saved at once - a restart must not owe the same liters again
+            }
+          }
         }
       }
     }
@@ -383,17 +428,22 @@ export function registerAquariumNutrientDosing(register: any, ctx: any): void {
     const shownWarnings = debounce(process.id, "warning", withLevels("aquarium-nutrient-dosing", "warning", muted ? duringMaintenance("aquarium-nutrient-dosing", warnings) : warnings, signaling.levels), now, aquariumHoldMs);
     const worst = shownErrors.length > 0 ? "error" : shownWarnings.length > 0 ? "warning" : "ok";
     await driveNodeSignaling(ctx, process.id, process.config, node, worst, leds, signaling.quietHours);
+    // a conditioner's use a day - by the daily water change set (what is filled by hand is not known ahead)
+    const waterDailyMl = (i: number) =>
+      Math.round(((eq.volumeL * aquarium.waterChange.dailyPercent) / 100) * cfg.channels[i].mlPer100L) / 100;
     await apiClient.setMetrics(process.id, {
       // the safety rules over this module's sensors (safety.ts)
       safety,
       channels: idx.map((i) => ({
         name: channelName(i),
         enabled: cfg.channels[i].enabled,
-        dailyMl: cfg.channels[i].dailyMl,
+        mode: cfg.channels[i].mode,
+        dailyMl: cfg.channels[i].mode === "freshWater" ? waterDailyMl(i) : cfg.channels[i].dailyMl,
+        owedMl: st.water[i] ? Math.round(st.water[i]!.owedMl * 100) / 100 : null,
         raw: raws[i],
         ml: ml[i] === null ? null : Math.round(ml[i] as number),
         percent: ml[i] === null ? null : Math.round(((ml[i] as number) / bottleCapacityMl(eq, i)) * 100),
-        daysLeft: ml[i] !== null && cfg.channels[i].dailyMl > 0 ? Math.floor((ml[i] as number) / cfg.channels[i].dailyMl) : null,
+        daysLeft: daysLeft(ml[i], cfg.channels[i].mode === "freshWater" ? waterDailyMl(i) : cfg.channels[i].dailyMl),
         mlPerSec: st.pumpRates[i]?.mlPerSec ?? null,
         pumpCalibratedAt: st.pumpRates[i]?.at ?? null,
         levelCalibrated: Boolean(st.levelTables[i]),
@@ -540,6 +590,14 @@ export function registerAquariumNutrientDosing(register: any, ctx: any): void {
       }
     }
   }
+}
+
+const daysLeft = (ml: number | null, dailyMl: number) => (ml !== null && dailyMl > 0 ? Math.floor(ml / dailyMl) : null);
+
+// A conditioner's dose stopped midway: what the pump didn't give is owed again.
+function keepOwed(st: DosingState, r: { channel: number; startedAt: number; windowMs: number; ml: number }, now: number) {
+  const ledger = st.water[r.channel];
+  if (ledger) ledger.owedMl += r.ml * Math.max(0, 1 - (now - r.startedAt) / r.windowMs);
 }
 
 // A level table is valid when each next point reads higher than the one before (a reading that didn't

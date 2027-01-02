@@ -91,7 +91,7 @@ services:
     logging: *logging
     container_name: rasbora-aquarium-edgex-names
     build:
-      context: ${RASBORA_SOURCE_PATH:-${NEXUS_EDGE_SOURCE_PATH}}
+      context: ${RASBORA_SOURCE_PATH:-${NEXUS_EDGE_SOURCE_PATH:-}}
       dockerfile: apps/api/Dockerfile
     restart: "no"
     depends_on:
@@ -315,7 +315,7 @@ services:
     logging: *logging
     container_name: rasbora-aquarium-device-service
     build:
-      context: ${RASBORA_SOURCE_PATH:-${NEXUS_EDGE_SOURCE_PATH}}
+      context: ${RASBORA_SOURCE_PATH:-${NEXUS_EDGE_SOURCE_PATH:-}}
       dockerfile: apps/device-service/Dockerfile
     restart: unless-stopped
     depends_on:

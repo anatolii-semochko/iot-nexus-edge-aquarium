@@ -8144,3 +8144,17 @@ with it - migration 051).
   display's text - a 32-byte VISIBLE_STRING over segmented SDO (the 1.x gap
   "no CAN scheme for a string" closed); node-ID 11. Builds (flash 57 %),
   the host check passes; its devices stay virtual on the Pi (no board yet).
+
+## The leak sensor and the conditioner by the liter (2027-01-02)
+
+- **Leak sensor** - role `leak` of the base node (type `level-switch`, wet = true; `migrations/054` for the seeded
+  aquariums with level switches). `SAFETY_RULES` `leak`: `waterExchange` stop, fixed; `filtration` stop by
+  `control.leak.pump` (off by default - the biofilter starves without flow). Error `leak_floor` (a running dose -
+  `dose_leak`), MESSAGE_KINDS `leak`, critical. No sensor - no row, no rule. The simulation's `leak` fault wets it.
+- **A dosing channel by the fresh water** - `channels[].mode: "freshWater"` + `mlPer100L` (default `"daily"`).
+  `conditioner.ts` (pure, `conditioner.test.ts`): the liters of `fresh-water-counter` since the last turn -> ml owed,
+  once the meter stands 30 s or each 50 L while it runs; through the same queue as the daily doses. Owed ml are kept in
+  the process's state (`water[]`), never more than one tank volume's worth; a replaced meter starts anew; a stop midway
+  (low level, no flow) owes the rest; under 1 s of the pump - waits for more water. `metrics.channels[].dailyMl` of such
+  a channel is an estimate by the daily water change. No meter reading - warning `conditioner_no_meter_`.
+- Tests: `node --experimental-strip-types --test plugins/aquarium/conditioner.test.ts`.

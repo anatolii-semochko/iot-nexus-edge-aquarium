@@ -86,6 +86,11 @@ nutzen können, und überwacht die ganze CO2-Leitung.
   Photosynthese im Wasser ist. Jede Dosis bestätigt der Füllstand der
   Flasche - eine Dosis, die er nicht bestätigt, gibt einen Fehler („Pumpe
   neu kalibrieren oder den Schlauch prüfen“).
+- **Ein Wasseraufbereiter** - ein Kanal, der von **Once a day** auf **By the
+  fresh water** gestellt ist, gibt seine ml je 100 L des zugelaufenen
+  Wassers, nach jedem Wasserwechsel. Die Liter zählt der Frischwasserzähler,
+  von Hand nachgefülltes Wasser zählt also mit. Eine Dosis unter einer
+  Sekunde Pumpzeit wartet auf das nächste Wasser - verdünnen Sie das Mittel.
 
 Die Zeiten kommen aus **Service - Settings - Schedules** (Wasserwechsel -
 die Zeiten der Dosen; Pflanzenernährung - „Daily at 09:00“).

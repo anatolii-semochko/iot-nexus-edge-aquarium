@@ -82,6 +82,14 @@ deviceList:
       backend: { mode: "virtual" }
       virtual: { "initial.Level": true }
 
+  - name: "aquarium-control-10-leak"
+    profileName: "Rasbora-LevelSwitch"
+    description: "Leak sensor on the floor under the cabinet"
+    labels: [ "sensor" ]
+    protocols:
+      backend: { mode: "virtual" }
+      virtual: { "initial.Level": false }
+
   - name: "aquarium-control-10-fresh-water-counter"
     profileName: "Rasbora-VolumeCounter"
     description: "Fresh-water meter, cumulative liters"

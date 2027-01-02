@@ -52,6 +52,7 @@ const NODE_DEVICES = [
   ['airPump', CONTROL, ['aeration'], t('Air pump (O2)'), 'airPump'],
   ['uv', CONTROL, ['uv'], t('UV sterilizer'), 'uv'],
   ['level', CONTROL, ['level-high', 'level-low'], t('Water level switches'), 'level'],
+  ['leak', CONTROL, ['leak'], t('Leak sensor'), 'level'],
   ['refill', CONTROL, ['fresh-water-valve', 'fresh-water-counter'], t('Fresh water refill'), 'tap'],
   ['supply', CONTROL, ['fresh-water-pressure'], t('Supply pressure sensor'), 'gauge'],
   // the internal filters' pumps - the k-th internal filter row (Profile) on its relay

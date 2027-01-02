@@ -111,11 +111,16 @@ Docker with Compose, and the core beside this repository:
 git clone https://github.com/anatolii-semochko/rasbora.git rasbora
 git clone https://github.com/anatolii-semochko/rasbora-aquarium.git rasbora-aquarium
 cd rasbora-aquarium
-cp .env.example .env      # set the passwords, the ports, TZ and RASBORA_SOURCE_PATH
+../rasbora/scripts/first-env.sh .      # .env with random passwords and this computer's time zone
 docker compose -f docker-compose.yml -f docker-compose.edgex.yml up -d --build
+../rasbora/scripts/wait-ready.sh .     # says when it is ready, and where
 ```
 
-The first build takes a while. `UI_PORT` in `.env` is the web interface's port.
+The first build takes a while. Sign in as `admin`; the password is `ADMIN_DEFAULT_PASSWORD` in `.env`, the web
+interface's port - `UI_PORT` there (8081).
+
+Ten test tanks are there, all simulated, and the Dashboard opens one of them. What it shows is yours to choose:
+**Service** -> **Config** -> **Dashboard** -> **+ Component**.
 `Makefile.dist` is for a Raspberry Pi that takes ready images instead of building
 them.
 

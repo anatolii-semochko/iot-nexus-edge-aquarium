@@ -88,6 +88,7 @@ const failSafe = (i: Inputs): Inputs => ({
 const IMMEDIATE_ROLES = new Set([
   "level-high",
   "level-low",
+  "leak",
   "bubble-counter",
   ...[1, 2, 3, 4, 5].map((n) => `pump-${n}-current`),
 ]);

@@ -282,5 +282,12 @@
   "{{name}}: the level didn't rise after a portion - no point stored, the portion is counted; not poured - start the calibration again": "{{name}}: Der Füllstand ist nach einer Portion nicht gestiegen - kein Punkt gespeichert, die Portion wird mitgezählt; falls nichts eingefüllt wurde, die Kalibrierung neu starten",
   "{{i}}: level dropped {{drop}} ml, dispensed {{dispensed}} ml ({{diff}} %) - recalibrate the pump or check the hose": "{{i}}: Füllstand um {{drop}} ml gesunken, dosiert wurden {{dispensed}} ml ({{diff}} %) - Pumpe neu kalibrieren oder Schlauch prüfen",
   "{{name}}: {{value}} {{unit}} - out of the safe range": "{{name}}: {{value}} {{unit}} - außerhalb des sicheren Bereichs",
-  "{{name}}: {{value}} {{unit}} - outside the normal range": "{{name}}: {{value}} {{unit}} - außerhalb des Normalbereichs"
+  "{{name}}: {{value}} {{unit}} - outside the normal range": "{{name}}: {{value}} {{unit}} - außerhalb des Normalbereichs",
+  "{{channel}}: the fresh-water meter doesn't answer - not dosed": "{{channel}}: Der Frischwasserzähler antwortet nicht - keine Dosierung",
+  "by the fresh water": "nach dem Frischwasser",
+  "Conditioner by the liter: no fresh-water meter": "Wasseraufbereiter nach Litern: kein Frischwasserzähler",
+  "Leak sensor": "Lecksensor",
+  "Water change stopped - water on the floor": "Wasserwechsel gestoppt - Wasser auf dem Boden",
+  "Water on the floor": "Wasser auf dem Boden",
+  "Water on the floor - check the joints, filters and hoses. Fresh water stopped": "Wasser auf dem Boden - Anschlüsse, Filter und Schläuche prüfen. Frischwasser gestoppt"
 }

@@ -39,6 +39,8 @@ devices:
     type: level-switch
   - role: level-low
     type: level-switch
+  - role: leak
+    type: level-switch
   - role: fresh-water-counter
     type: volume-counter
   - role: fresh-water-pressure

@@ -197,7 +197,7 @@ function valueOf(id, live) {
     case 'nutrition': {
       const m = live.dosing?.metrics
       if (!m?.channels) return null
-      const due = m.channels.map((ch, i) => (ch.enabled && ch.dailyMl > 0 ? i : null)).filter((i) => i !== null)
+      const due = m.channels.map((ch, i) => (ch.enabled && ch.mode !== 'freshWater' && ch.dailyMl > 0 ? i : null)).filter((i) => i !== null)
       const today = (m.daily ?? []).find((d) => d.date === localDate())
       const done = due.filter((i) => (today?.ml?.[i] ?? 0) > 0).length
       return tr('{{done}}/{{length}} doses', { done, length: due.length })

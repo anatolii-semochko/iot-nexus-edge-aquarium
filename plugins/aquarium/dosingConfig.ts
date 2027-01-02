@@ -12,12 +12,14 @@ import { configSchema, type ConfigRules } from "./configSchema.ts";
 export const CHANNELS = 5;
 
 export const DEFAULT_DOSING_CONFIG = {
+  // `mode`: "daily" - dailyMl once a day; "freshWater" - a water conditioner, mlPer100L of the liters the
+  // fresh-water meter counted (conditioner.ts), after every water change
   channels: [
-    { name: "N", dailyMl: 20, enabled: true },
-    { name: "P", dailyMl: 5, enabled: true },
-    { name: "K", dailyMl: 10, enabled: true },
-    { name: "Fe", dailyMl: 3, enabled: true },
-    { name: "Micro", dailyMl: 5, enabled: true },
+    { name: "N", dailyMl: 20, enabled: true, mode: "daily", mlPer100L: 2 },
+    { name: "P", dailyMl: 5, enabled: true, mode: "daily", mlPer100L: 2 },
+    { name: "K", dailyMl: 10, enabled: true, mode: "daily", mlPer100L: 2 },
+    { name: "Fe", dailyMl: 3, enabled: true, mode: "daily", mlPer100L: 2 },
+    { name: "Micro", dailyMl: 5, enabled: true, mode: "daily", mlPer100L: 2 },
   ],
   // catchUpMin - a dose missed (the system was down) is caught up within this, else skipped
   timing: { mode: "schedule", time: "09:00", beforeLightMin: 30, catchUpMin: 120 },
@@ -40,6 +42,8 @@ export type DosingConfig = typeof DEFAULT_DOSING_CONFIG;
 // The fields' rules (configSchema.ts - the server checks edits, the UI takes its limits).
 export const DOSING_CONFIG_RULES: ConfigRules = {
   "channels[].dailyMl": { min: 0, max: 1000 },
+  "channels[].mode": { enum: ["daily", "freshWater"] },
+  "channels[].mlPer100L": { min: 0, max: 100 },
   "timing.mode": { enum: ["schedule", "beforeLight"] },
   "timing.time": { time: true },
   "timing.beforeLightMin": { min: 0, max: 600 },

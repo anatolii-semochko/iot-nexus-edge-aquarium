@@ -86,6 +86,11 @@ pueden usarlo, y vigila toda la línea de CO2.
   cuando empieza la fotosíntesis. El nivel de la botella confirma cada
   dosis; una dosis que el nivel no confirma da un error («recalibre la bomba
   o revise la manguera»).
+- **Un acondicionador de agua** - un canal que pasa de **Once a day** a **By
+  the fresh water** da sus ml por cada 100 L del agua que entró, después de
+  cada cambio. Los litros los mide el contador de agua nueva, así que el agua
+  añadida a mano también cuenta. Una dosis de menos de un segundo de bomba
+  espera a la siguiente agua: diluya el producto.
 
 Las horas vienen de **Service - Settings - Schedules** (cambio de agua - las
 horas de las dosis; nutrición de las plantas - «Daily at 09:00»).

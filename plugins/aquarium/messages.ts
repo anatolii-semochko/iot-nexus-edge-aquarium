@@ -31,6 +31,7 @@ export const MESSAGE_KINDS: MessageKind[] = [
   // the safety rules (safety.ts)
   { id: "lowLevel", name: "Low water level", service: "aquarium", types: ["error", "warning"], codes: ["level_low", "stopped_low_level", "skipped_low_level", "dose_low_level", "low_level"], rule: "lowLevel" },
   { id: "overflow", name: "Overflow", service: "waterExchange", types: ["error"], codes: ["level_overflow", "dose_overflow"], rule: "overflow", critical: true },
+  { id: "leak", name: "Water on the floor", service: "aquarium", types: ["error"], codes: ["leak_floor", "dose_leak"], rule: "leak", critical: true },
   { id: "noFlow", name: "No circulation flow", service: "filtration", types: ["error"], codes: ["no_flow", "dose_no_flow"], rule: "noFlow" },
   { id: "o2Emergency", name: "O2 critically low", service: "aeration", types: ["error"], codes: ["o2_emergency"], rule: "o2Emergency", critical: true },
   { id: "o2Low", name: "O2 low for CO2", service: "co2", types: ["error"], codes: ["o2_min"], rule: "o2Low", critical: true },
@@ -53,6 +54,7 @@ export const MESSAGE_KINDS: MessageKind[] = [
   { id: "dosingCheck", name: "Fertilizer daily check mismatch", service: "nutrition", types: ["warning", "error"], codes: ["check_warn_", "check_"] },
   { id: "dosingParent", name: "Fertilizer dosing waits / skipped (parent not running)", service: "nutrition", types: ["warning"], codes: ["waiting_parent", "skipped_parent", "stopped_parent"] },
   { id: "dosingSetup", name: "Fertilizer level / pump not calibrated", service: "nutrition", types: ["warning", "error"], codes: ["level_uncal_", "pump_uncal_", "uncalibrated_"] },
+  { id: "conditionerMeter", name: "Conditioner by the liter: no fresh-water meter", service: "nutrition", types: ["warning"], codes: ["conditioner_no_meter_"], role: "fresh-water-counter" },
   { id: "uvLamp", name: "UV lamp near its end", service: "uv", types: ["warning"], codes: ["uv_lamp"], role: "uv" },
   // supplies
   { id: "bottleReserve", name: "Fertilizer bottle low", service: "nutrition", types: ["warning", "error"], codes: ["reserve_"] },

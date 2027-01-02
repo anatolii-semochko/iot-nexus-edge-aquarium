@@ -80,6 +80,11 @@ watches the whole CO2 line.
   comes on: fertilizers work when they are in the water as photosynthesis
   starts. Each dose is confirmed by the bottle's level - a dose the level
   doesn't confirm raises an error ("recalibrate the pump or check the hose").
+- **A water conditioner** - a channel switched from **Once a day** to **By the
+  fresh water** gives its ml per 100 L of the water that came in, after every
+  water change. The fresh-water meter counts the litres, so water filled by
+  hand counts too. A dose shorter than one second of the pump waits for the
+  next water - dilute the conditioner.
 
 The times come from **Service - Settings - Schedules** (water exchange - the
 doses' times; plant nutrition - "Daily at 09:00").

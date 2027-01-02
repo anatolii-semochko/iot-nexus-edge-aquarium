@@ -27,6 +27,7 @@
  * - UV: by schedule; lamp hours counted, replacement reminder (a
  *   treatment is a manual operation by a specialist - no schedule of its
  *   own, 2026-10-13);
+ * - water on the floor (the leak sensor): stops fresh water, the pump if chosen;
  * - water level: overflow stops fresh water; low level stops what
  *   `lowLevel` selects (pump, heater, water change, UV; dosing reads it
  *   too);
@@ -276,6 +277,7 @@ export function registerAquariumControl(register: any, ctx: any): void {
       ["circulation-flow", NODE_TYPES.control],
       ["level-high", NODE_TYPES.control],
       ["level-low", NODE_TYPES.control],
+      ["leak", NODE_TYPES.control],
       ["fresh-water-counter", NODE_TYPES.control],
       ["fresh-water-pressure", NODE_TYPES.control],
       ["do-saturation", NODE_TYPES.waterQuality],
@@ -287,7 +289,7 @@ export function registerAquariumControl(register: any, ctx: any): void {
     for (const { role, minutes } of dropStale(values, ages, SENSORS.map(([role], i) => ({ role, id: ids[i] })), process.config?.gauges, now)) {
       warnings.push({ code: `stale_${role}`, level: 1, ...wem("{{role}}: no fresh reading for {{minutes}} min - treated as failed", { role, minutes }) });
     }
-    const [tempRaw, roomRaw, flowRaw, levelHigh, levelLow, counterRaw, supplyRaw, o2Raw] = ids.map((id) =>
+    const [tempRaw, roomRaw, flowRaw, levelHigh, levelLow, leakRaw, counterRaw, supplyRaw, o2Raw] = ids.map((id) =>
       id === undefined ? undefined : values.get(id),
     );
     const temp = validNumber(tempRaw, 0, 45);
@@ -305,6 +307,7 @@ export function registerAquariumControl(register: any, ctx: any): void {
       {
         "level-low": reading("level-low", typeof levelLow === "boolean" ? levelLow : null),
         "level-high": reading("level-high", typeof levelHigh === "boolean" ? levelHigh : null),
+        leak: reading("leak", typeof leakRaw === "boolean" ? leakRaw : null),
         "circulation-flow": reading("circulation-flow", flow),
         "do-saturation": reading("do-saturation", o2),
         "water-temperature": reading("water-temperature", temp),
@@ -367,6 +370,8 @@ export function registerAquariumControl(register: any, ctx: any): void {
     // --- level
     if (safety.active.includes("overflow")) errors.push({ code: "level_overflow", level: 1, subject: "waterExchange", ...wem("Water level above the overflow - drain blocked? Fresh water stopped") });
     if (safety.active.includes("lowLevel")) errors.push({ code: "level_low", level: 1, ...wem("Water level low - leak? Selected equipment stopped") });
+
+    if (safety.active.includes("leak")) errors.push({ code: "leak_floor", level: 1, ...wem("Water on the floor - check the joints, filters and hoses. Fresh water stopped") });
 
     // --- pump: calibration sweep or closed flow loop
     let pumpPower = st.pumpPower ?? 0;
@@ -536,6 +541,7 @@ export function registerAquariumControl(register: any, ctx: any): void {
       let stop: Msg | null = null;
       const exchangeStops = stops("waterExchange");
       if (exchangeStops.includes("overflow")) stop = { code: "dose_overflow", level: 1, subject: "waterExchange", ...wem("Water change stopped - overflow") };
+      else if (exchangeStops.includes("leak")) stop = { code: "dose_leak", level: 1, subject: "waterExchange", ...wem("Water change stopped - water on the floor") };
       else if (exchangeStops.length > 0) stop = { code: "dose_low_level", level: 1, subject: "waterExchange", ...wem("Water change stopped - {{v}}", { v: ruleName(exchangeStops[0]).toLowerCase() }) };
       else if (elapsedS > cfg.waterChange.noProgressS && delivered < 0.05) stop = { code: "dose_no_flow", level: 1, subject: "waterExchange", ...wem("Water change: the meter doesn't move with the valve open - no fresh water?") };
       else if (now - st.dose.startedAt > st.dose.windowMs) stop = { code: "dose_timeout", level: 1, subject: "waterExchange", ...wem("Water change dose timed out at {{delivered}} of {{doseL}} L", { delivered: delivered.toFixed(1), doseL: st.dose.doseL.toFixed(1) }) };
@@ -574,7 +580,7 @@ export function registerAquariumControl(register: any, ctx: any): void {
           if (gates.waterExchange.why === "parent")
             warnings.push({ code: "dose_skipped", level: 1, subject: "waterExchange", ...wem("Water change {{due}} skipped - {{reason}}", { due, reason: gates.waterExchange.reason }) });
         } else if (stops("waterExchange").length > 0) {
-          warnings.push({ code: "dose_skipped", level: 1, subject: "waterExchange", ...wem("Water change {{due}} skipped - water level", { due }) });
+          warnings.push({ code: "dose_skipped", level: 1, subject: "waterExchange", ...wem("Water change {{due}} skipped - {{reason}}", { due, reason: ruleName(stops("waterExchange")[0]).toLowerCase() }) });
         } else if (supply === null || supply < cfg.waterChange.minSupplyBar) {
           errors.push({ code: "dose_no_pressure", level: 1, subject: "waterExchange", ...wem("Water change {{due}} skipped - supply pressure {{v}} bar", { due, v: supply ?? "?" }) });
         } else if (counter === null) {
@@ -692,6 +698,8 @@ export function registerAquariumControl(register: any, ctx: any): void {
       uvLampSetupNeeded: uvSetupNeeded,
       filterCleanedAt: st.filterCleanedAt ?? null,
       level: overflow ? "overflow" : low ? "low" : "normal",
+      // water on the floor (null - no leak sensor)
+      leak: has("leak") ? safety.active.includes("leak") : null,
       supplyBar: supply,
       freshTotalL: counter,
       cartridges,

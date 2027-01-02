@@ -310,7 +310,9 @@ const DosingPanel = ({ process }) => {
           {channels.map((c, i) => (
             <CTableRow key={i}>
               <CTableDataCell className="fw-semibold">{c.name}</CTableDataCell>
-              <CTableDataCell className="text-end">{c.enabled === false ? t('off') : c.dailyMl}</CTableDataCell>
+              <CTableDataCell className="text-end">{c.enabled === false ? t('off') : c.dailyMl}
+                {c.mode === 'freshWater' && <div className="small text-body-secondary">{t('by the fresh water')}</div>}
+              </CTableDataCell>
               <CTableDataCell className="text-end">
                 {c.ml === null || c.ml === undefined ? (
                   <span className="text-body-secondary">{t('raw')} {c.raw ?? '-'}</span>

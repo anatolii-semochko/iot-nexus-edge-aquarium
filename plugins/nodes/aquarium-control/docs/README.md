@@ -22,6 +22,7 @@ simulated mode. Going physical is the node's simulated/physical switch.
 | `uv` | `relay` | UV sterilizer relay |
 | `level-high` | `level-switch` | Upper level detector - overflow (drain blocked) |
 | `level-low` | `level-switch` | Lower level detector - low level (leak) |
+| `leak` | `level-switch` | Leak sensor on the floor under the cabinet - wet = true |
 | `fresh-water-counter` | `volume-counter` | Fresh-water meter, cumulative liters |
 | `fresh-water-pressure` | `gauge-pressure` | Fresh-water supply pressure |
 | `fresh-water-valve` | `timed-output` | Fresh-water valve - open window, the node closes it itself |
@@ -68,6 +69,9 @@ Back to normal automatically when the orchestrator is heard again.
 - **Water level** - two discrete detectors: overflow (drain blocked)
   stops fresh water; low (leak) stops what the settings select (pump,
   heater, dosing, water change, UV).
+- **Water on the floor** - the leak sensor (optional) wet: the fresh
+  water stops at once (always), the circulation pump too if chosen in
+  Service -> System. An error calls the person.
 
 ## Procedures
 

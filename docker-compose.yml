@@ -4,7 +4,7 @@
 # SOURCE_PATH (.env) points at wherever Rasbora is checked out - not
 # required to be a sibling directory. api/orchestrator/device-service
 # reuse Rasbora's own Dockerfiles directly (build context:
-# ${RASBORA_SOURCE_PATH:-${NEXUS_EDGE_SOURCE_PATH}}) since they load extensions at runtime
+# ${RASBORA_SOURCE_PATH:-${NEXUS_EDGE_SOURCE_PATH:-}}) since they load extensions at runtime
 # (env-driven directory scans) - no npm dependency needed. The ui
 # service is different: Vite bundles everything at build time, so it
 # needs its OWN Dockerfile (apps/ui/Dockerfile) and BuildKit's
@@ -71,7 +71,7 @@ services:
   orchestrator:
     logging: *logging
     build:
-      context: ${RASBORA_SOURCE_PATH:-${NEXUS_EDGE_SOURCE_PATH}}
+      context: ${RASBORA_SOURCE_PATH:-${NEXUS_EDGE_SOURCE_PATH:-}}
       dockerfile: apps/orchestrator/Dockerfile
     container_name: rasbora-aquarium-orchestrator
     restart: unless-stopped
@@ -104,7 +104,7 @@ services:
   api:
     logging: *logging
     build:
-      context: ${RASBORA_SOURCE_PATH:-${NEXUS_EDGE_SOURCE_PATH}}
+      context: ${RASBORA_SOURCE_PATH:-${NEXUS_EDGE_SOURCE_PATH:-}}
       dockerfile: apps/api/Dockerfile
     container_name: rasbora-aquarium-api
     restart: unless-stopped
@@ -178,7 +178,7 @@ services:
   messaging-gateway:
     logging: *logging
     build:
-      context: ${RASBORA_SOURCE_PATH:-${NEXUS_EDGE_SOURCE_PATH}}
+      context: ${RASBORA_SOURCE_PATH:-${NEXUS_EDGE_SOURCE_PATH:-}}
       dockerfile: apps/messaging-gateway/Dockerfile
     container_name: rasbora-aquarium-messaging-gateway
     restart: unless-stopped
@@ -202,7 +202,7 @@ services:
       context: .
       dockerfile: apps/ui/Dockerfile
       additional_contexts:
-        rasbora: ${RASBORA_SOURCE_PATH:-${NEXUS_EDGE_SOURCE_PATH}}
+        rasbora: ${RASBORA_SOURCE_PATH:-${NEXUS_EDGE_SOURCE_PATH:-}}
       args:
         VITE_PROJECT_NAME: ${PROJECT_NAME}
         VITE_NODE_ENV: ${NODE_ENV:-production}

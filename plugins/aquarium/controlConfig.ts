@@ -53,6 +53,9 @@ export const DEFAULT_CONTROL_CONFIG = {
   optionalFilter: { present: true, inLine: false },
   // on low water level, stop: (the heater - heater.stopOnLowLevel)
   lowLevel: { pump: true, dosing: true, waterChange: true, uv: true, internalFilters: true },
+  // on water on the floor (the leak sensor) the fresh water always stops; the circulation pump - only if chosen:
+  // without it the biofilter starves in hours, with it an external filter's leak goes on
+  leak: { pump: false },
   // Fresh-water filter (AQUARIUM V3.png, 2026-10-10): three cartridges,
   // each its own capacity, counter and replacement - like the fertilizer
   // channels. Warning / error when its share left drops to the percents -
