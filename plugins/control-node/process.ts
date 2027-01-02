@@ -31,6 +31,8 @@ import { wem } from "../aquarium/wem.ts";
  * off (no commands - the node decides, i.e. 100 %).
  */
 
+// the pulse's pace the firmware counts on (config.h PULSE_EXPECTED_INTERVAL_MS)
+const PULSE_EVERY_MS = 1000;
 const THERMAL_ZONES_DIR = "/sys/class/thermal";
 // defaults of the settings a config may lack (an instance seeded before them)
 const DEFAULTS = {
@@ -45,9 +47,9 @@ const DEFAULTS = {
     { t: 65, p: 70 },
     { t: 75, p: 100 },
   ],
-  // ticks the node may report its failsafe while commands go out before it
+  // seconds the node may report its failsafe while commands go out before it
   // is a warning (the node's own 10 s command timeout + a margin)
-  fanFailsafeGraceTicks: 15,
+  fanFailsafeGraceS: 15,
 };
 
 // the series the panel's chart draws (process:<id>:<key>)
@@ -110,11 +112,11 @@ export function fanPercent(curve: CurvePoint[], t: number, hysteresis: number, l
   return Math.max(0, Math.min(100, Math.min(last, falling)));
 }
 
-export default function registerControlNode(register: any, { apiClient, logger }: any): void {
+export default function registerControlNode(register: any, { apiClient, logger, keepAlive }: any): void {
   const lastHeartbeat = new Map<number, number>();
   const heartbeatChangedAt = new Map<number, number>();
   const lastFan = new Map<number, number>();
-  const failsafeTicks = new Map<number, number>();
+  const failsafeSince = new Map<number, number>();
   const declared = new Set<number>();
 
   register("control-node", async (process: any) => {
@@ -139,7 +141,8 @@ export default function registerControlNode(register: any, { apiClient, logger }
 
     if (pulseDeviceId !== undefined && pulseDeviceId !== null) {
       try {
-        await apiClient.setDeviceAuto(pulseDeviceId, true, { always: true });
+        // the firmware raises its alarm after 2 s without it - repeated between the turns of a longer tick
+        await keepAlive(`control-node:${process.id}:pulse`, PULSE_EVERY_MS, () => apiClient.setDeviceAuto(pulseDeviceId, true, { always: true }));
       } catch (err) {
         // the readings and the messages go on (the node raises its own alarm)
         logger.warn({ processId: process.id, err }, "control-node: pulse write failed");
@@ -249,9 +252,10 @@ export default function registerControlNode(register: any, { apiClient, logger }
       [cfg.supplyVoltMin, cfg.supplyVoltMax, cfg.supplyVoltWarnMin, cfg.supplyVoltWarnMax], 2);
 
     // the node overrides our commands for long - they don't reach it
-    const ticks = fanCommand !== undefined && fanFailsafe === 1 ? (failsafeTicks.get(process.id) ?? 0) + 1 : 0;
-    failsafeTicks.set(process.id, ticks);
-    if (ticks > Number(cfg.fanFailsafeGraceTicks)) {
+    if (fanCommand === undefined || fanFailsafe !== 1) failsafeSince.delete(process.id);
+    else if (!failsafeSince.has(process.id)) failsafeSince.set(process.id, Date.now());
+    const overriddenAt = failsafeSince.get(process.id);
+    if (overriddenAt !== undefined && Date.now() - overriddenAt > Number(cfg.fanFailsafeGraceS) * 1000) {
       warnings.push({ code: "fan_failsafe", level: 1, ...wem("The fan runs at 100 % on the node's own failsafe - the speed commands don't reach it") });
     }
 

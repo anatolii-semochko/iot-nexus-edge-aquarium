@@ -25,7 +25,8 @@ import { channelPairs, createNodeRoleCache } from "../aquarium-light-control/lig
 import { wem } from "../aquarium/wem.ts";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- registry/apiClient/logger types live in Rasbora's own orchestrator package, not importable here (see aquarium-light-control/process.ts's own file header for the full reasoning - same dependency-free plugin mechanism).
-export default function registerAquariumLightSimulation(register: any, { apiClient, logger, onEntityChange }: any): void {
+export default function registerAquariumLightSimulation(register: any, { apiClient, logger, onEntityChange, tickIntervalMs }: any): void {
+  const steppedAt = new Map<number, number>(); // process id -> its last turn
   // Per-channel in-memory "last simulated actual" (resets cleanly on
   // orchestrator restart, same defensive stance as aquarium-light-
   // control.ts's own in-memory maps) - avoids a getDevice round trip for
@@ -87,7 +88,11 @@ export default function registerAquariumLightSimulation(register: any, { apiClie
     // 0->20W ramp at 8W/s finishes in 2.5s, comfortably inside the 5s
     // grace window so a legitimate target change never trips that
     // process's own tolerance check while this one is still catching up.
-    const step = rampWattsPerSecond ?? 8;
+    // the ramp is per second - the step is for the time since the last turn (one tick after a pause)
+    const now = Date.now();
+    const since = now - (steppedAt.get(process.id) ?? 0);
+    steppedAt.set(process.id, now);
+    const step = ((rampWattsPerSecond ?? 8) * (since < tickIntervalMs * 3 ? since : tickIntervalMs)) / 1000;
 
     // Error casting (AGENTS_TO_DO.md, 2026-08-29) - a simulation process
     // is still just a process: if the data it depends on (here, the
